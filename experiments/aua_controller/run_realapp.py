@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from experiments.aua_controller.action_evidence import judge_action_history
+from experiments.aua_controller.action_evidence import judge_action_history, scroll_already_at_end
 from experiments.aua_controller.agent_loop import definitive_selector_miss, run_agent
 from experiments.aua_controller.bounded_navigator import BoundedNavigator
 from experiments.aua_controller.compaction import FrameCompactor
@@ -883,7 +883,7 @@ async def export_primary_flow(call, output: Path) -> dict[str, Any]:
             raise ControllerJournalError("primary flow contains an unsupported controller action")
         if (not isinstance(action, dict) or action.get("ok") is not True
                 or action.get("error") or action.get("mcp_is_error")):
-            if definitive_selector_miss(action) and terminal_claim:
+            if (definitive_selector_miss(action) or scroll_already_at_end(action)) and terminal_claim:
                 recovered_misses += 1
                 continue
             raise ControllerJournalError("primary flow contains a failed or unverified controller action")

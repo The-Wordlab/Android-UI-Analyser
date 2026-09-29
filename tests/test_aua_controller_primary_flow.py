@@ -116,6 +116,24 @@ def test_definitive_unsent_miss_then_successful_route_and_terminal_claim_only_om
     assert not (tmp_path / "flow.yaml").exists()
 
 
+def test_a_scroll_already_at_the_end_is_a_no_action_step_not_a_failed_one(tmp_path):
+    """A third scroll to a chat's oldest message found it already showing (2026-09-29): AUA said
+    `ok: false`, `already-at-end steps=0`, and the export called the journal unproved."""
+    _recovered_journal(tmp_path)
+    lines = (tmp_path / "controller/tool-calls.jsonl").read_text().splitlines()
+    lines[0] = json.dumps({"step": 0, "tool": "scroll_and_analyze", "executed": True,
+                           "result": {"ok": False, "action": "scroll",
+                                      "detail": "already-at-end steps=0 direction=down scrollable=true"}})
+    (tmp_path / "controller/tool-calls.jsonl").write_text("\n".join(lines) + "\n")
+
+    async def forbidden(*args):
+        pytest.fail("a recovered journal is not a clean replay suffix")
+
+    with pytest.raises(PrimaryFlowUnavailable) as error:
+        asyncio.run(export_primary_flow(forbidden, tmp_path))
+    assert error.value.recovered_no_action == 1
+
+
 @pytest.mark.parametrize("corruption", ["unknown", "no_claim", "no_report", "unrecovered", "ambiguous",
                                        "no_observation", "possibly_sent", "cleanup", "entry_unknown", "sent_evidence"])
 def test_recovered_selector_exception_refuses_any_unproved_execution(tmp_path, corruption):

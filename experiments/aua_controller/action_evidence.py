@@ -108,6 +108,18 @@ def definitive_selector_miss(result: Any) -> bool:
             and bool(observation["meta"].get("fingerprint")))
 
 
+def scroll_already_at_end(result: Any) -> bool:
+    """AUA's report that a scroll's very first swipe moved nothing: the list was already at its end.
+
+    AUA returns it as `ok: false` with `detail: already-at-end steps=0` and no error. Counted as a
+    failed action, a third scroll that found the oldest message already showing turned a rename
+    row both judges could read into QA_ERROR (2026-09-29).
+    """
+    return (isinstance(result, dict) and result.get("ok") is False and result.get("action") == "scroll"
+            and not result.get("error") and not result.get("mcp_is_error")
+            and str(result.get("detail") or "").startswith("already-at-end steps=0"))
+
+
 def judge_action_history(
     records: Sequence[dict[str, Any]],
     initial_observation: Any,

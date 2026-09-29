@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- A scroll AUA reports as `already-at-end steps=0` counts as a step that did nothing, like a
+  selector that matched nothing, so the flow export omits the flow instead of voiding the verdict.
+  A run replaying a saved route scrolled up a chat that was already at its top, and a run both
+  judges had passed on every criterion was reported as QA_ERROR.
+
 ## [0.55.0] - 2026-12-18
 
 ### Added

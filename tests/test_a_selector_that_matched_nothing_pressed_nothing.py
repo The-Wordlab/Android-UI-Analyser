@@ -42,3 +42,16 @@ def test_anything_that_may_have_pressed_or_lacks_the_screen_is_not() -> None:
     blind = miss("selector_not_found", "nearest: x")
     blind["error"]["observation"] = None
     assert not definitive_selector_miss(blind)
+
+
+def test_a_scroll_that_found_the_list_already_at_its_end_moved_nothing() -> None:
+    """A third scroll to a chat's oldest message found it already showing; AUA reported `ok: false`
+    with `already-at-end steps=0`, and a judged pass was turned into QA_ERROR (2026-09-29)."""
+    from experiments.aua_controller.action_evidence import scroll_already_at_end
+
+    at_end = {"ok": False, "action": "scroll", "detail": "already-at-end steps=0 direction=down scrollable=true",
+              "observation": dict(OBSERVATION)}
+    assert scroll_already_at_end(at_end)
+    assert not scroll_already_at_end({**at_end, "detail": "moved steps=1 direction=down"})
+    assert not scroll_already_at_end({**at_end, "error": {"code": "device"}})
+    assert not scroll_already_at_end({**at_end, "action": "tap"})
