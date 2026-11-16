@@ -200,6 +200,16 @@ CAPABILITIES: tuple[Capability, ...] = (
         cleanup="aua network restore",
     ),
     Capability(
+        "file_selection",
+        "Give a page local files with no native dialog: through a file input (also hidden), its "
+        "label or the button that asks for one. Works in isolated, CDP and signed-in Chrome.",
+        ("upload", "file input", "file-input", "filechooser", "photo", "video", "attach file"),
+        3, "aua --platform chrome upload-and-analyze --text 'Add photo' /absolute/path/image.png",
+        "upload_and_analyze",
+        risk="shares the selected files with the app, which may upload immediately",
+        cleanup="--clear clears selection but cannot undo a completed app upload",
+    ),
+    Capability(
         "browser_lab",
         "Inspect and control browser diagnostics, storage/cache, network/CORS/proxy, HAR, "
         "request mocks, pages/frames, and traces through one isolated web context.",

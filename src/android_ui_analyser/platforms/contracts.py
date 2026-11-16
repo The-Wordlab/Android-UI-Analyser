@@ -53,6 +53,7 @@ def _spec(
 # can ship hierarchy/input first and explicitly refuse features it cannot support.
 RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.target_tap": _spec("ui.target_tap", CapabilityScope.RUNTIME, "click_element"),
+    "ui.files": _spec("ui.files", CapabilityScope.RUNTIME, "set_files"),
     "ui.select": _spec("ui.select", CapabilityScope.RUNTIME, "select_option"),
     "device.development_tools": _spec(
         "device.development_tools", CapabilityScope.RUNTIME,

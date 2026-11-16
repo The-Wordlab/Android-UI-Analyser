@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Upload files on the web with `aua upload-and-analyze --text "Add photo" /abs/a.png`
+  or MCP `upload_and_analyze`. It sets visible or hidden file inputs and answers a
+  button's file request without opening the system's file window. Works in isolated,
+  CDP and signed-in Chrome sessions, also with files over 50 MB.
+
 ## [0.68.0] - 2026-12-21
 
 ### Added

@@ -445,6 +445,21 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         'Use `aua has "<text>"` (exit 0/1) to branch cheaply without parsing JSON.',
     ),
     (
+        "Give a page local files (upload)",
+        "`aua upload-and-analyze --text 'Add photo' /abs/a.png /abs/b.mp4` (MCP "
+        "`upload_and_analyze` with `files`) works in isolated, CDP and signed-in Chrome sessions. "
+        "Do not tap an upload button yourself: in a visible browser that opens the system's file "
+        "window, which web sessions cannot control. Name the file field, its label or the button that asks "
+        "for a file with `--id`, `--rid`, `--text`, `--desc` or `--point X,Y`. AuA sets a field "
+        "directly. It clicks a button once and answers the page's request. `--rid` also finds a "
+        "hidden file input by id or name. With no target, the page must have exactly one. "
+        "`web_no_file_chooser` means the click did something else, often a menu: name the menu item "
+        "next. Paths are absolute, on the AuA host. `--clear` (MCP `files: []`) empties the field. "
+        "The app may upload at once. AuA reports what the page received, not what a server stored, "
+        "so add `--until text:Uploaded` or check the preview. Paths are redacted from journals and "
+        "never saved into flows.",
+    ),
+    (
         "Select a native choice without typing",
         "`aua select-option <id> --value blue` (MCP `select_option`) chooses one native "
         "single-select control and returns its resulting screen. Supply exactly one `--value` "

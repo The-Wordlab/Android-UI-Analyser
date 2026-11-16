@@ -341,6 +341,7 @@ _SELECTOR_PROPS: dict[str, Any] = {
 _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "tap": "tap_and_analyze",
     "input": "input_and_analyze",
+    "set_files": "upload_and_analyze",
     "swipe": "swipe_and_analyze",
     "key": "key_and_analyze",
     "back_gesture": "back_gesture_and_analyze",
@@ -1449,6 +1450,28 @@ def _tool_definitions() -> list[types.Tool]:
                     {"required": ["text"]},
                     {"required": ["desc"]},
                 ],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="set_files",
+            description=(
+                "Give the page local files without a native dialog. Target a file input, its label, "
+                "or the button that asks for a file (clicked once). rid also finds a hidden input. "
+                "No target: the page's only file input. Success is not proof of a server upload."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "files": {"type": "array", "items": {"type": "string"},
+                              "description": "Absolute paths on the AuA host. [] clears the selection."},
+                    "id": _ELEMENT_ID_PROP,
+                    **{key: _SELECTOR_PROPS[key] for key in ("rid", "text", "desc", "index", "first")},
+                    "point": {**_XY_PROP, "items": {"type": "integer", "minimum": 0}},
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["files"],
                 "additionalProperties": False,
             },
         ),
@@ -4022,7 +4045,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
-    await_arrival = internal_name in {"tap", "input", "scroll", "key"} and bool(args.get("until"))
+    await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files"} and bool(args.get("until"))
     if internal_name in {"scroll", "scroll_to"} and "id" in args:
         anchor = args["id"]
         if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
@@ -4344,6 +4367,12 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 _await_arrival=await_arrival,
             )
         )
+    if name == "set_files":
+        return _dump(engine.set_files(
+            _ordinal(args.get("id")), files=args["files"], point=args.get("point"),
+            selector=_selector_from_args(args),
+            observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
+        ))
     if name == "select_option":
         return _dump(engine.select_option(
             _ordinal(args.get("id")), selector=_selector_from_args(args),

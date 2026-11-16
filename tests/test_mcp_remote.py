@@ -44,6 +44,7 @@ COVERED_OUTPUTS = {
     ("preview_render", "output"),
 }
 COVERED_INPUTS = {
+    ("upload_and_analyze", "files"),
     ("session_start", "apk"),
     ("journey_start", "apk"),
     ("journey_start", "file"),

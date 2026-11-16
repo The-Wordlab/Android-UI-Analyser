@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -143,6 +144,19 @@ class WebRuntime(TargetRuntime):
             )
             for query, by in queries
         ]
+
+    def set_files(
+        self,
+        files: list[str],
+        *,
+        element: Element | None = None,
+        point: tuple[int, int] | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        operation = getattr(self._connection, "set_files", None)
+        if not callable(operation):
+            raise UnsupportedPlatformCapabilityError("web", "ui.files")
+        return dict(operation(files, element=element, point=point, name=name))
 
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None

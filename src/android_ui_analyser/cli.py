@@ -3152,6 +3152,53 @@ def tap(
     _run(ctx, go)
 
 
+@app.command(name="upload-and-analyze", cls=AnalyzeCommand)
+def upload_cmd(
+    ctx: typer.Context,
+    files: list[str] | None = typer.Argument(None, metavar="[FILE]...", help="Absolute paths of local files."),
+    id_opt: str | None = typer.Option(
+        None, "--id", help="Published id of the file field or of the button that asks for a file."
+    ),
+    rid: str | None = typer.Option(
+        None, "--rid", help="Resource/test id. Also finds a hidden file input by id or name."
+    ),
+    text: str | None = _SEL_TEXT,
+    desc: str | None = _SEL_DESC,
+    index: int | None = _SEL_INDEX,
+    first: bool = _SEL_FIRST,
+    point: str | None = typer.Option(None, "--point", metavar="X,Y", help="The control at this coordinate."),
+    clear: bool = typer.Option(False, "--clear", help="Clear the current selection instead."),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Give a page local files without opening the native file dialog.
+
+    `aua upload-and-analyze --text "Add photo" /abs/a.png /abs/b.mp4` clicks that button once and
+    answers its file request. A file input, its label or a hidden input (`--rid`) is set directly.
+    With no target, the page must hold exactly one file input. The app may upload at once, so
+    check its own receipt or preview, for example with `--until text:Uploaded`.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        if clear == bool(files):
+            raise UsageError("upload-and-analyze needs either file paths or --clear")
+        if sum(value is not None for value in (id_opt, rid, text, desc, point)) > 1:
+            raise UsageError("name one target: --id, --rid, --text, --desc or --point")
+        xy = _parse_point(point) if point is not None else None
+        if point is not None and xy is None:
+            raise UsageError(f"--point wants two non-negative numbers like 412,733 — got {point!r}")
+        named = any(value is not None for value in (id_opt, rid, text, desc))
+        selector = _selector(
+            ident=id_opt, rid=rid, text=text, desc=desc, index=index, first=first,
+        ) if named else None
+        _emit(_route(
+            engine, "set_files", element_id=_element_id(id_opt, selector) if named else None,
+            selector=selector, files=files or [], point=xy, observe=observe,
+            with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
+        ), fmt)
+    _run(ctx, go)
+
+
 @app.command(name="select-option")
 def select_option_cmd(
     ctx: typer.Context,
@@ -6702,7 +6749,8 @@ def datastore_restore_cmd(
 
 
 browser_app = typer.Typer(
-    help="Browser storage, diagnostics, network, request, page, and trace controls.",
+    help="Browser storage, diagnostics, network, request, page, and trace controls. "
+         "For local file uploads, use the top-level upload-and-analyze command.",
     no_args_is_help=True,
 )
 app.add_typer(browser_app, name="browser")

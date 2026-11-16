@@ -436,7 +436,7 @@ def test_launcher_disconnects_on_finish_and_failed_selection(monkeypatch, fail):
     else:
         connection = CdpLauncher().launch(options)
         connection.session_finish("s1")
-    assert calls == [(ENDPOINT, {"timeout": 30_000, "no_defaults": True})]
+    assert calls == [(ENDPOINT, {"timeout": 30_000, "no_defaults": True, "is_local": True})]
     assert stopped == [True]
     assert not page.closed
 

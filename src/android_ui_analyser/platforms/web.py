@@ -114,6 +114,7 @@ class WebPlatform(PlatformAdapter):
             "ui.query_batch",
             "ui.select",
             "ui.target_tap",
+            "ui.files",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.tree",

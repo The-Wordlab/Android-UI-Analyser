@@ -1129,6 +1129,11 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "Undo interrupted first installs. Explicitly verified installations are retained "
         "for later sessions. A renewal must never remove an existing helper.",
     ),
+    "file_selection": Mutation(
+        "file_selection", "engine_actions.py:set_files", None,
+        "Explicit app form interaction may upload immediately. Automatic clearing could retrigger "
+        "application actions and cannot undo a server upload; no device setting is retained.",
+    ),
     "native_choice": Mutation(
         "native_choice", "engine_actions.py:select_option", None,
         "Native selection is an explicit application interaction, like a tap. Reversing it "

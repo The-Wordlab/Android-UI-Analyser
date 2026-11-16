@@ -60,6 +60,7 @@ def test_web_profile_is_exact_and_preserves_schemas():
         "tap_and_analyze",
         "input_and_analyze",
         "select_option",
+        "upload_and_analyze",
         "clear_and_analyze",
         "swipe_and_analyze",
         "drag_and_analyze",

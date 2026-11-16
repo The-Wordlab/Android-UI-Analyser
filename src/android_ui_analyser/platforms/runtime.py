@@ -119,6 +119,24 @@ class TargetRuntime(ABC):
 
     # -- capability-gated input ------------------------------------------
 
+    def set_files(
+        self,
+        files: list[str],
+        *,
+        element: Element | None = None,
+        point: tuple[int, int] | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Answer an app's request for local files without leaving a native dialog open.
+
+        ``ui.files`` is optional. Paths are absolute files on the AuA host and ``[]`` clears.
+        ``element`` or ``point`` is the file field or the control that asks for one. ``name``
+        is a field the screen does not show. With none of them, the app must have exactly one
+        pending request. Return ``received``: True or False when the app shows what it
+        got, None when it cannot be told.
+        """
+        raise DeviceError("file selection is unsupported by this target", code="unsupported_capability")
+
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
     ) -> str:

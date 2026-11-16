@@ -93,6 +93,7 @@ def _type_name(node: dict[str, Any]) -> str:
     input_type = (_text(node.get("input_type")) or "").casefold()
     if tag == "input":
         return {
+            "file": "FileInput",
             "checkbox": "Checkbox",
             "radio": "RadioButton",
             "range": "Slider",

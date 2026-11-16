@@ -307,6 +307,7 @@ class SessionArtifactStore:
                         "<redacted>"
                         if (command in {"input", "input_text"} and key == "text")
                         or (command == "session_walk" and key == "steps")
+                        or (command in {"set_files", "upload_and_analyze"} and key == "files")
                         or (command == "select_option" and key in {"label", "value"})
                         else value
                     )

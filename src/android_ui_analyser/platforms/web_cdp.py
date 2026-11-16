@@ -281,6 +281,9 @@ class CdpLauncher:
                     options.endpoint,
                     timeout=options.attach_timeout_ms,
                     no_defaults=True,
+                    # Lets a file be passed as a path. web_files checks first that this
+                    # browser really reads it, since the port may lead to another machine.
+                    is_local=True,
                 )
                 return playwright, browser
             except BaseException:

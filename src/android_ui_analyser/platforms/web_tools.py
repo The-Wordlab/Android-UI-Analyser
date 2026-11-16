@@ -460,7 +460,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       // The form submission value (often "on") is neither visible text nor a state.
       text = '';
     } else if (tag === 'input') {
-      text = inputType === 'password' ? compact(element.getAttribute('placeholder')) :
+      text = inputType === 'file' ? '' : inputType === 'password' ? compact(element.getAttribute('placeholder')) :
         compact(element.value || element.getAttribute('placeholder'));
     } else if (tag === 'textarea') {
       text = compact(element.value || element.getAttribute('placeholder'));
@@ -1337,6 +1337,76 @@ class PlaywrightConnection:
 
     def screenshot_png(self) -> bytes:
         return self._call(self._page_png)
+
+    def set_files(
+        self,
+        files: list[str],
+        *,
+        element: Element | None = None,
+        point: tuple[int, int] | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Set files on an input, or click an upload button once and answer its file request."""
+        from . import web_files
+
+        timeout = self._options.action_timeout_ms
+
+        def give() -> dict[str, Any]:
+            with ExitStack() as handles:
+                asked = False
+                if element is None and point is None:
+                    control = web_files.find_input(handles, list(self._page.frames), name)
+                else:
+                    found = (
+                        self._locate_observed(element) if element is not None
+                        else self._locate_point(handles, *(point or (0, 0)))
+                    )
+                    handles.callback(found.dispose)
+                    target, control, position = web_files.file_input(handles, found)
+                    if control is None:
+                        asked = True
+                        control = web_files.ask_for_files(
+                            handles, self._page, target,
+                            lambda: self._click_target(target, position), timeout,
+                        )
+                return {**web_files.give_files(handles, control, files, timeout), "asked": asked}
+
+        return self._send_input(
+            lambda: web_files.private_errors(give, lambda: self._page_retired(self._page))
+        )
+
+    def _locate_observed(self, element: Element) -> Any:
+        from .web_files import FIND_OBSERVED
+
+        viewport = self._snapshot_viewport()
+        binding = binding_for(self._tap_bindings, element, (viewport["width"], viewport["height"]))
+        if binding.frame.page != self._page or binding.frame.is_detached():
+            raise refused()
+        script = f"req => ({_DOM_SNAPSHOT_SCRIPT})(req.clip, cs => ({FIND_OBSERVED})(cs, req))"
+        found = binding.frame.evaluate_handle(script, binding.request(element, *element.center))
+        if not found.evaluate("f => Boolean(f)"):
+            found.dispose()
+            raise refused()
+        return found
+
+    def _locate_point(self, handles: ExitStack[bool | None], x: float, y: float) -> Any:
+        from .web_files import FIND_AT_POINT
+
+        frame, clip = self._page.main_frame, None
+        while True:
+            found = frame.evaluate_handle(FIND_AT_POINT, [x, y])
+            item = found.get_property("element")
+            handles.callback(item.dispose)
+            embed = item.as_element()
+            child = embed.content_frame() if embed is not None else None
+            if child is None:
+                return found
+            found.dispose()
+            geometry = embed.evaluate(_FRAME_GEOMETRY_SCRIPT, clip)
+            if not geometry:
+                raise refused()
+            x, y = (x - geometry["left"]) / geometry["sx"], (y - geometry["top"]) / geometry["sy"]
+            frame, clip = child, geometry["clip"]
 
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None

@@ -9,6 +9,7 @@ it in ``Engine``.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import time
@@ -853,6 +854,108 @@ def _tap_point(self: Engine, el: Element, needle: str | None) -> tuple[int, int]
         "aiming at %r inside %r: x=%d instead of the line centre %d", want, text[:40], x, cx
     )
     return x, cy
+
+
+def _local_files(files: Any) -> tuple[list[str], str]:
+    """Checked paths and a readable list of names and sizes, before any target is touched."""
+    if not isinstance(files, list) or not all(isinstance(name, str) and name for name in files):
+        raise UsageError("upload needs a list of absolute file paths; [] clears the selection")
+    described = []
+    for index, name in enumerate(files):
+        path = Path(name)
+        problem, size = "", 0
+        try:
+            if not path.is_absolute():
+                problem = "is not an absolute path"
+            elif not path.exists():
+                problem = "does not exist"
+            elif not path.is_file():
+                problem = "is not a regular file"
+            else:
+                size = path.stat().st_size
+                with path.open("rb"):
+                    pass
+        except (OSError, ValueError):
+            problem = "cannot be read"
+        if problem:
+            # The journal keeps error text, so the path itself stays out of it.
+            raise UsageError(
+                f"file {index + 1} of {len(files)} {problem}; nothing was sent to the app",
+                hint="Give full paths of existing files on the computer that runs AuA.",
+            )
+        described.append(f"{path.name} ({_file_size(size)})")
+    return [os.path.normpath(name) for name in files], ", ".join(described)
+
+
+def _file_size(size: int) -> str:
+    if size < 1000:
+        return f"{size} B"
+    return f"{size / 1000:.1f} kB" if size < 1_000_000 else f"{size / 1_000_000:.1f} MB"
+
+
+def set_files(
+    self: Engine,
+    element_id: ElementId | None = None,
+    *,
+    files: list[str],
+    selector: dict[str, Any] | None = None,
+    point: Sequence[int] | None = None,
+    observe: bool = True,
+    with_image: bool | str | None = None,
+    _await_arrival: bool = False,
+) -> ActionResult:
+    """Give the app local files through its own file field, with no native dialog left open."""
+    if not self.platform.supports("ui.files"):
+        raise UnsupportedPlatformCapabilityError(self.platform.name, "ui.files")
+    if point is not None and (element_id is not None or selector):
+        raise UsageError("point names a coordinate, so it cannot be combined with an id or selector")
+    paths, described = _local_files(files)
+    runtime = self.platform.runtime_capability("ui.files", self.device)
+    element: Element | None = None
+    place = None if point is None else (int(point[0]), int(point[1]))
+    name: str | None = None
+    if element_id is not None or selector:
+        try:
+            element = self._target(element_id, selector, verb="upload")
+        except SelectorNotFoundError:
+            # A page often keeps its real file field hidden, so no screen can list it.
+            name = (selector or {}).get("rid")
+            if not name:
+                raise
+    published = element
+    if element is not None and (element.source != Source.hierarchy or element.id == -1):
+        # Pixels named this control, or it is a bare container that no screen lists.
+        place, element = element.center, None
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    try:
+        with self._acting(
+            _action_mark("upload", element) if element else "upload",
+            capture_pre_action=not defer, prefetch=not defer,
+        ):
+            outcome = runtime.set_files(paths, element=element, point=place, name=name)
+    except InterruptedInputError as exc:
+        if observe:
+            _attach_interrupted_observation(self, exc)
+        raise
+    received = outcome.get("received")
+    detail = f"{len(paths)} file{'s' if len(paths) != 1 else ''} selected: {described}." if paths else (
+        "File selection cleared."
+    )
+    if paths and received is not None:
+        detail += " The app reports these files." if received else (
+            " The app reports a different selection. Check the screen."
+        )
+    elif paths:
+        detail += " The app did not say what it received. Check the screen."
+    # Deliberately not recorded into flows: a replay could hand over private files.
+    return self._observe(
+        ActionResult(
+            ok=received is not False, action="upload", id=_published_id(published),
+            target=list(place) if place else None,
+            detail=detail + " This does not prove that a server stored them." if paths else detail,
+        ),
+        observe, with_image, defer_until=defer,
+    )
 
 
 def select_option(

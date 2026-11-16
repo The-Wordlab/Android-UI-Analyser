@@ -129,6 +129,36 @@ per-worker `AUA_DAEMON_SOCKET` before starting the session and keep it throughou
 For attached work, `AUA_FAST_REQUIRE_DAEMON=1` prevents falling back to a
 second client. `AUA_FAST_COMPACT=1` requests the compact response.
 
+### Upload local files
+
+```sh
+aua upload-and-analyze --text "Add photo" /Users/me/a.png /Users/me/clip.mp4
+aua upload-and-analyze --rid hidden-input-id /Users/me/a.png
+aua upload-and-analyze --point 412,733 /Users/me/a.png --until "text:Uploaded"
+aua upload-and-analyze --rid hidden-input-id --clear
+```
+
+MCP `upload_and_analyze` takes `files` and the same targets. AuA never leaves a native
+file window open, because it takes the page's file request before the browser shows one.
+
+- A file input, its label, or an element holding exactly one file input is set directly.
+- Any other control is clicked once. If the page asks for no file, the error
+  `web_no_file_chooser` carries the current screen and is not safe to repeat.
+- `--rid` also finds an input the page hides, by id, test id or form name. Without a
+  target, the page must have exactly one file input.
+- Folder inputs are refused. Pages that call `showOpenFilePicker()` or accept only
+  dropped files are not supported.
+
+AuA first checks, outside the page, that the browser can read the paths. If it can, only
+the paths are passed. If not, AuA copies the contents into the page in small pieces, up to
+256 MB in total. Microsoft's extension needs this copy unless you turn on **Allow access
+to file URLs** for it in `chrome://extensions`.
+
+The result lists names and sizes and says whether the page received them. It does not prove
+that a server stored them. Paths and the resulting screen are redacted in the journal and
+left out of recorded flows. A remote MCP client can only use files inside its workspace,
+its uploads and `remote.input_roots`.
+
 ### Unnamed buttons
 
 If you expect icon-only controls, add `"with_icons":true` to the same MCP call.

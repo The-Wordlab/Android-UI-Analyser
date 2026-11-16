@@ -44,6 +44,7 @@ INPUT_PATHS: dict[str, tuple[str, ...]] = {
     "flow_run": ("file",),
     "install_app": ("bundle",),
     "media_add": ("path",),
+    "upload_and_analyze": ("files",),
     "mic_inject_and_analyze": ("path",),
     "flags_apply_and_analyze": ("path",),
     "suite_run": ("path",),
@@ -80,8 +81,11 @@ def confine(name: str, args: Mapping[str, Any], config: Config) -> dict[str, Any
         if args.get(arg):
             confined[arg] = _inside(arg, args[arg], workspace, [workspace])
     for arg in INPUT_PATHS.get(name, ()):
-        if args.get(arg):
-            confined[arg] = _inside(arg, args[arg], workspace, readable)
+        value = args.get(arg)
+        if isinstance(value, list):
+            confined[arg] = [_inside(arg, item, workspace, readable) for item in value]
+        elif value:
+            confined[arg] = _inside(arg, value, workspace, readable)
     # mock_replay takes a saved cassette's name or, failing that, a file path.
     cassette = str(args.get("name") or "") if name == "mock_replay" else ""
     if "/" in cassette or cassette.endswith((".yaml", ".yml")):
