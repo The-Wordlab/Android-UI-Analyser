@@ -400,19 +400,30 @@ class WebPlatform(PlatformAdapter):
 
     def lease_conflict_hint(self) -> str:
         if self._connection_mode() != "isolated":
-            return (
+            hint = (
                 "This existing browser is exclusive to its owning agent. Let that agent finish "
-                "its session, or configure a different browser attachment. Inspect `aua lease list`."
+                "its session, or configure a different browser attachment."
             )
-        return (
-            "Finish an owned session, or configure platforms.web.url with more context_slots "
-            "and omit --serial to claim a separate browser. Inspect `aua lease list`."
-        )
+        else:
+            hint = (
+                "Finish an owned session, or configure platforms.web.url with more context_slots "
+                "and omit --serial to claim a separate browser."
+            )
+        idle_s = self.lease_idle_expiry_s()
+        if idle_s:
+            hint += f" A lease its agent has not used for {idle_s / 60:g} min frees by itself."
+        return hint + " Inspect `aua lease list`."
 
     def retain_runtime_on_lease_change(self) -> bool:
         # Isolated runtimes discard the old agent's cookies, controls and buffered events.
         # Attached runtimes only detach their transport, preserving the user's app/profile.
         return False
+
+    def lease_idle_expiry_s(self) -> float | None:
+        # An agent that stopped using its browser must not keep it from the next agent for as
+        # long as its process happens to live. The idle limit that retires an emulator applies.
+        idle_s = self.config.teardown.effective_virtual_target_idle_stop_s()
+        return idle_s if idle_s > 0 else None
 
     def daemon_idle_ttl_s(self) -> int:
         # A visible browser may be waiting for a person to finish sign-in or verification.

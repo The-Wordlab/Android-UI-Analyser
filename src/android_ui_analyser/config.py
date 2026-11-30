@@ -269,7 +269,8 @@ class TeardownCfg(BaseModel):
     emulator_idle_stop_s: float = 1200.0
     # Neutral override for platform plugins. ``None`` keeps the established Android setting as
     # the fallback, so old configuration and output remain exact while another platform does not
-    # need to expose an option named after emulators.
+    # need to expose an option named after emulators. Web leases also free after this long
+    # without AUA use, even while their agent process lives.
     virtual_target_idle_stop_s: float | None = None
 
     def effective_virtual_target_idle_stop_s(self) -> float:

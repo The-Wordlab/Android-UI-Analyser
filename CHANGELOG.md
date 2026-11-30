@@ -11,6 +11,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- A web lease (isolated, `existing-chrome` or `existing-cdp`) its agent has not used for
+  `teardown.emulator_idle_stop_s` (20 minutes by default) now frees by itself, even while that
+  agent's process is still running, so a forgotten session no longer blocks the next agent until
+  someone runs `aua lease release --force`. Set `teardown.virtual_target_idle_stop_s: 0` to keep
+  web leases for as long as their agent lives. Android and iOS leases are unchanged.
+
 ### Fixed
 
 - Attached Chrome (`existing-chrome`) keeps working while its window is covered or minimized.

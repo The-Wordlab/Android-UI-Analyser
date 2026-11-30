@@ -146,6 +146,14 @@ class PlatformAdapter(ABC):
 
         return True
 
+    def lease_idle_expiry_s(self) -> float | None:
+        """Free a lease unused this long even while its owner process lives; None never does.
+
+        Native devices keep the owner's lease for as long as that process runs.
+        """
+
+        return None
+
     def daemon_idle_ttl_s(self) -> int:
         """How long a warm daemon for this platform idles before exiting.
 

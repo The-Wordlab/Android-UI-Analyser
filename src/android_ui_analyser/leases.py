@@ -845,6 +845,10 @@ def _expired(entry: dict[str, Any], *, now: float | None = None) -> bool:
         # A transfer token is a short reservation: the source may die after spawning the child,
         # but no third agent may take the device in the gap before that child accepts it.
         return False
+    # A platform may free a lease its owner stopped using, even while that owner process lives.
+    idle_expiry_s = float(entry.get("idle_expiry_s") or 0)
+    if idle_expiry_s and now - float(entry.get("last_activity") or 0) > idle_expiry_s:
+        return True
     owner_pid = entry.get("owner_pid")
     owner_started = entry.get("owner_started")
     if isinstance(owner_pid, int) and owner_pid > 1:
@@ -1095,6 +1099,7 @@ def acquire(
     app: str | None = None,
     allow_additional: bool = False,
     platform: str = LEGACY_PLATFORM,
+    idle_expiry_s: float | None = None,
 ) -> bool:
     """Claim *serial* for *owner*. True when held afterwards (including a sticky re-claim)."""
 
@@ -1123,6 +1128,7 @@ def acquire(
             app=app,
             role="replacement" if replacement else "primary",
             replacement_from=others if replacement else None,
+            idle_expiry_s=idle_expiry_s,
         )
         return acquired
 
@@ -1138,6 +1144,7 @@ def _acquire_unlocked(
     role: str = "primary",
     replacement_from: list[str] | None = None,
     platform: str = LEGACY_PLATFORM,
+    idle_expiry_s: float | None = None,
 ) -> bool:
     ref = target_ref(serial, platform=platform)
     path = _lease_path(cache_dir, ref)
@@ -1159,6 +1166,8 @@ def _acquire_unlocked(
         entry["scope"] = scope
     if replacement_from:
         entry["replacement_from"] = list(replacement_from)
+    if idle_expiry_s:
+        entry["idle_expiry_s"] = float(idle_expiry_s)
     owner_process = _owner_process(owner)
     if owner_process is None and _claims_process_identity(owner):
         # The caller names a specific process, and that process is gone (or its pid was
@@ -1198,6 +1207,8 @@ def _acquire_unlocked(
         current.pop("handoff", None)  # discard an expired, never-accepted offer
         current["last_activity"] = _now()
         current["ttl_s"] = int(ttl_s)
+        if idle_expiry_s:
+            current["idle_expiry_s"] = float(idle_expiry_s)
         if owner_process is not None:
             current["owner_pid"], current["owner_started"] = owner_process
         if app:
@@ -1819,6 +1830,7 @@ def choose_device(
     ttl_s: int = DEFAULT_TTL_S,
     allow_replacement: bool = False,
     platform: str = LEGACY_PLATFORM,
+    idle_expiry_s: float | None = None,
 ) -> tuple[str, str]:
     with _owner_guard(cache_dir, owner):
         return _choose_device_unlocked(
@@ -1830,6 +1842,7 @@ def choose_device(
             ttl_s=ttl_s,
             allow_replacement=allow_replacement,
             platform=platform,
+            idle_expiry_s=idle_expiry_s,
         )
 
 
@@ -1843,6 +1856,7 @@ def _choose_device_unlocked(
     ttl_s: int = DEFAULT_TTL_S,
     allow_replacement: bool = False,
     platform: str = LEGACY_PLATFORM,
+    idle_expiry_s: float | None = None,
 ) -> tuple[str, str]:
     """Pick and claim a device. Returns ``(serial, why)``; raises when nothing is available.
 
@@ -1977,6 +1991,7 @@ def _choose_device_unlocked(
             needs=needs,
             allow_additional=allow_replacement,
             platform=platform,
+            idle_expiry_s=idle_expiry_s,
         ):
             raise DeviceLeasedError(
                 f"{explicit} lease changed while it was being selected",
@@ -1999,6 +2014,7 @@ def _choose_device_unlocked(
             needs=needs,
             allow_additional=True,
             platform=platform,
+            idle_expiry_s=idle_expiry_s,
         ):
             raise DeviceLeasedError(f"reserved replacement {reserved} could not be renewed")
         return reserved, "replacement_reserved"
@@ -2053,6 +2069,7 @@ def _choose_device_unlocked(
             needs=needs,
             allow_additional=allow_replacement,
             platform=platform,
+            idle_expiry_s=idle_expiry_s,
         ):
             return serial, "assigned"
 
@@ -2106,6 +2123,7 @@ def wait_for_device(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     platform: str = LEGACY_PLATFORM,
+    idle_expiry_s: float | None = None,
 ) -> tuple[str, str, int]:
     """Choose a device, optionally waiting without redirecting explicit intent.
 
@@ -2131,6 +2149,7 @@ def wait_for_device(
                 ttl_s=ttl_s,
                 allow_replacement=allow_replacement,
                 platform=platform,
+                idle_expiry_s=idle_expiry_s,
             )
             return serial, why, int(max(0.0, monotonic() - started) * 1000)
         except DeviceLeasedError as exc:

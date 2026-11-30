@@ -111,6 +111,10 @@ assigns a free slot to the calling agent and keeps later commands on that target
 records its owner and target; finish releases only that lease. Start each agent with a distinct
 agent process, or the usual per-worker `AUA_CACHE__DIR` when workers share an ancestor process.
 Keep the default shared lease registry. Do not impersonate an owner or force another agent's lease.
+A web lease its agent has not used for `teardown.emulator_idle_stop_s` (20 minutes by default,
+`teardown.virtual_target_idle_stop_s` overrides it, `0` turns it off) frees by itself, even while
+that agent's process still runs; the next `session start` takes it, and the idle agent's next
+command fails with `device_leased` until it starts a session again.
 
 Increase `context_slots` if the pool is full, or wait for a session to finish. Slot identities are
 stable for a configured URL, even when the page navigates. A URL passed as `--serial` remains an

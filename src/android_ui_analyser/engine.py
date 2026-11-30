@@ -670,6 +670,7 @@ class Engine:
                     allow_replacement=self._lease_allow_replacement,
                     wait_s=self._lease_wait_s,
                     platform=platform_name,
+                    idle_expiry_s=self.platform.lease_idle_expiry_s(),
                 )
                 self._lease_waited_ms = waited_ms
             else:
@@ -682,6 +683,7 @@ class Engine:
                     ttl_s=int(getattr(cfg.lease, "ttl_s", leases.DEFAULT_TTL_S)),
                     allow_replacement=self._lease_allow_replacement,
                     platform=platform_name,
+                    idle_expiry_s=self.platform.lease_idle_expiry_s(),
                 )
                 self._lease_waited_ms = 0
         except DeviceLeasedError as exc:
