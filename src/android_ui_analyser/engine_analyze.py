@@ -20,7 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import read_budget, routing
 from .engine_support import logger
-from .errors import ElementNotFoundError, JobCancelledError, ProviderError, UsageError
+from .errors import (
+    ElementNotFoundError,
+    JobCancelledError,
+    ProviderError,
+    ScreenNotDrawnError,
+    UsageError,
+)
 from .memory import NavHints, _id_tail, screen_skips_ocr
 from .platforms.identity import TargetRef
 from .platforms.runtime import TargetRuntime as Device
@@ -221,7 +227,10 @@ def _start_hierarchy_ocr(self: Engine, *, with_ocr: bool | None) -> _PendingOcr 
         )
         if provider is None:
             return None
-        image = self._screenshot(max_reuse_ms=250.0)
+        try:
+            image = self._screenshot(max_reuse_ms=250.0)
+        except ScreenNotDrawnError:
+            return None
 
         def recognize(provider: OcrProvider, image: ScreenImage) -> list[TextBox]:
             if not provider.is_available().ok:
@@ -1696,7 +1705,11 @@ def _with_raw_image(
     *,
     image: ScreenImage | None = None,
 ) -> AnalyzeResult:
-    img = image or self._screenshot(max_reuse_ms=80.0)
+    try:
+        img = image or self._screenshot(max_reuse_ms=80.0)
+    except ScreenNotDrawnError as exc:
+        result.meta.image_unavailable = exc.message
+        return result
     explicit = isinstance(with_image, str)
     out = (
         with_image

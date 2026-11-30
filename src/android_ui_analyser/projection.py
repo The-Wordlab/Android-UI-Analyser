@@ -147,6 +147,7 @@ OBSERVATION_META_PRESETS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "changed": (
             # the frame a reader can actually look at, first
             "raw_image",
+            "image_unavailable",
             # protocol obligations — never trimmed for budget, never buried
             "ask",
             "goal_progress",

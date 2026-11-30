@@ -227,6 +227,10 @@ Attached mode intentionally has a narrower authority boundary:
   values are not made durable.
 - Page actions are real user actions. Review any operation that posts, sends, buys, deletes,
   follows, or otherwise changes external state just as you would when driving the UI yourself.
+- Chrome does not draw a tab whose window is covered by another window or minimized, so there
+  are no pixels to capture. Reads and actions still return the DOM, without an image, and say so
+  in `meta.image_unavailable`; `screenshot` fails with `screen_not_drawn`. Each command waits at
+  most two seconds for a frame. Uncover the window to get screenshots again.
 
 The native bridge uses a freshly generated secret in a mode-0600 config file plus a mode-0600
 Unix socket, and the native-host manifest accepts only the bundled extension's stable ID. Current
@@ -440,4 +444,5 @@ when another adapter does not provide them.
 | A service worker bypasses a mock/HAR rule | Configure `service_workers: block` for deterministic request interception. |
 | Bandwidth throttling is rejected | Use Chromium, or keep only `--latency-ms` on Firefox/WebKit. |
 | `chrome_extension_not_attached` | Retry once (an older extension updates itself on the first try); otherwise install and load the extension once with `aua browser extension install`. |
+| `screen_not_drawn`, or `meta.image_unavailable` in attached mode | Chrome is not drawing the tab because its window is covered or minimized. Uncover it for screenshots; element reads, taps and typing keep working. |
 | The extension immediately detaches | Run `aua browser extension install`, restart Chrome after native-host installation, and confirm `aua browser extension status` is green. |

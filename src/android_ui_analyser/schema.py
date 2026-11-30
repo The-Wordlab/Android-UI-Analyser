@@ -498,6 +498,8 @@ class Meta(BaseModel):
     ocr_repaired: int = 0
     annotated_image: str | None = None
     raw_image: str | None = None  # unannotated screenshot saved on request (--with-image)
+    # Why there is no `raw_image`: the target is not drawing. The key appearing is the note.
+    image_unavailable: str | None = None
     device_serial: str | None = None
     device_locale: str | None = None  # BCP-47 UI locale (e.g. "es-ES"); labels render in it
     observation_contract: ObservationContract | None = None

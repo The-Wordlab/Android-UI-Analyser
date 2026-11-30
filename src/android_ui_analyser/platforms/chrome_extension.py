@@ -30,7 +30,13 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 from PIL import Image
 
-from ..errors import ConfigError, DeviceError, UnsupportedPlatformCapabilityError, UsageError
+from ..errors import (
+    ConfigError,
+    DeviceError,
+    ScreenNotDrawnError,
+    UnsupportedPlatformCapabilityError,
+    UsageError,
+)
 from ..schema import Element
 from .drag_path import drag_path
 from .web_tools import _DOM_SNAPSHOT_SCRIPT
@@ -86,6 +92,20 @@ _SELECT_CHOOSE_SCRIPT = r"""request => {
 BRIDGE_PROTOCOL = 1
 BRIDGE_HOST_NAME = "com.aua.chrome_bridge"
 ATTACHED_TARGET_ID = "existing-chrome"
+# Chrome answers a capture in well under a second while it draws the tab. A tab it is not
+# drawing (its window covered or minimized) leaves the capture pending until it draws again.
+CAPTURE_TIMEOUT_MS = 2_000
+# The other captures of the same command would wait for that same missing frame.
+NOT_DRAWN_RETRY_S = 5.0
+
+
+def _not_drawn() -> ScreenNotDrawnError:
+    return ScreenNotDrawnError(
+        "Chrome is not drawing this tab (its window is covered or minimized), so there is "
+        "no screenshot",
+        hint="Uncover the Chrome window to get pixels; element reads, taps and typing keep "
+        "working while it is covered.",
+    )
 
 
 def _diagnostic_event(event: Mapping[str, Any]) -> dict[str, Any]:
@@ -490,6 +510,7 @@ class ChromeExtensionConnection:
         self._bridge = bridge
         self._closed = False
         self._marks: dict[str, int] = {}
+        self._not_drawn_at: float | None = None
         if self._bridge is None:
             server = ChromeBridgeServer(
                 socket_path=(
@@ -552,7 +573,20 @@ class ChromeExtensionConnection:
         return json.dumps(value, ensure_ascii=False)
 
     def screenshot_png(self) -> bytes:
-        value = self._request("capture_screenshot")
+        if (self._not_drawn_at is not None
+                and time.monotonic() - self._not_drawn_at < NOT_DRAWN_RETRY_S):
+            raise _not_drawn()
+        try:
+            value = self._request(
+                "capture_screenshot",
+                timeout_ms=min(CAPTURE_TIMEOUT_MS, self._options.action_timeout_ms),
+            )
+        except DeviceError as exc:
+            if exc.code != "chrome_extension_timeout":
+                raise
+            self._not_drawn_at = time.monotonic()
+            raise _not_drawn() from None
+        self._not_drawn_at = None
         encoded = value.get("data") if isinstance(value, dict) else None
         if not isinstance(encoded, str):
             raise DeviceError("Chrome returned no PNG screenshot", code="screencap_failed")

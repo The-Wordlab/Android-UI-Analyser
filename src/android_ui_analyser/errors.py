@@ -103,6 +103,16 @@ class DeviceError(AuaError):
     code = "device"
 
 
+class ScreenNotDrawnError(DeviceError):
+    """The target is reachable but is not drawing, so there are no pixels to capture.
+
+    Element reads and actions still work, so a read that does not need pixels returns its
+    observation without an image instead of failing.
+    """
+
+    code = "screen_not_drawn"
+
+
 class DevelopmentToolError(DeviceError):
     """A platform development tool failed with bounded diagnostics for the caller."""
 

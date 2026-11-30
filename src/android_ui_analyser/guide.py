@@ -1863,7 +1863,9 @@ def render_markdown(*, brief: bool = False) -> str:
         "profile; install it with `aua browser extension install`. Attached mode cannot read or "
         "reset profile storage, change proxy/CORS/network controls, close tabs, or inspect tabs "
         "the user did not approve. App install/lifecycle and private native databases return "
-        "`platform_capability_unsupported`. "
+        "`platform_capability_unsupported`. Chrome does not draw a tab whose window is covered "
+        "or minimized: reads and actions then return the DOM without an image and say why in "
+        "`meta.image_unavailable`, and `screenshot` fails with `screen_not_drawn`. "
         "Details: `docs/web.md`."
     )
 

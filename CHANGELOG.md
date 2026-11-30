@@ -11,6 +11,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Attached Chrome (`existing-chrome`) keeps working while its window is covered or minimized.
+  Chrome does not draw such a tab, and every command used to fail with
+  `chrome_extension_timeout` after five seconds, even reads that need no pixels. Reads, `has`, text
+  waits and actions now return the DOM without an image and say why in `meta.image_unavailable`;
+  `screenshot` fails after at most two seconds with `screen_not_drawn` and a hint to uncover the
+  window.
+
 ## [0.50.0] - 2026-11-28
 
 ### Added

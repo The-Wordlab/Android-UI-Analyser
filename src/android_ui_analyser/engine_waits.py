@@ -35,6 +35,7 @@ from .errors import (
     DeviceError,
     JobCancelledError,
     ProviderError,
+    ScreenNotDrawnError,
     SelectorAmbiguousError,
     StabilityTimeout,
     UsageError,
@@ -546,17 +547,22 @@ def has(
         remaining_ms = (
             max(0, int((deadline - time.monotonic()) * 1000)) if deadline is not None else None
         )
-        hit = (
-            self._ocr_contains(
-                device,
-                text,
-                mode,
-                ignore_case,
-                timeout_ms=remaining_ms,
+        try:
+            hit = (
+                self._ocr_contains(
+                    device,
+                    text,
+                    mode,
+                    ignore_case,
+                    timeout_ms=remaining_ms,
+                )
+                if remaining_ms is None or remaining_ms > 0
+                else None
             )
-            if remaining_ms is None or remaining_ms > 0
-            else None
-        )
+        except ScreenNotDrawnError:
+            if src == "vision":
+                raise
+            hit = None
         if hit is not None:
             return self._has_wait_result(
                 HasResult(found=True, source="ocr", bounds=hit, text=text),
