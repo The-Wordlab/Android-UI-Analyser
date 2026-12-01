@@ -1384,18 +1384,19 @@ providers over Playwright's native viewport screenshot for canvas or incomplete 
 `aua browser` adds console/network diagnostics, cookies and web storage, cache/session reset,
 offline/throttling, scoped CORS, context proxy, HAR record/replay, request mocks, popup/tab/frame
 inspection, and Playwright traces. URL path/query identities feed the same maps and flows, and goal
-cleanup restores the starting browser context. A second opt-in mode can instead attach to one
-user-approved tab in an existing, logged-in Chrome profile:
+cleanup restores the starting browser context. A second opt-in mode can instead drive one tab
+of your existing, logged-in Chrome profile through Microsoft's Playwright Extension:
 
 ```bash
-aua browser extension install
-# Load the printed directory once from chrome://extensions, then configure:
+aua browser extension install   # opens the Playwright Extension in the Chrome Web Store
+# then configure:
 # platforms.web.connection: existing-chrome
+# platforms.web.chrome_profile: Default   # folder name from chrome://version
 # device.serial: existing-chrome
 ```
 
-It preserves the personal profile and detaches automatically; profile-wide storage, network,
-proxy/CORS, tracing, tab closing, and access to unapproved tabs are disabled. For a running Chromium
+AUA opens its own tab in an AUA tab group and closes it at finish; profile-wide storage, cookies,
+network, proxy/CORS, tracing, and your other tabs are out of reach. For a running Chromium
 or Electron app exposing a local debugging endpoint, `connection: existing-cdp` attaches to one
 HTTP(S)/file page and leaves the app running at finish.
 

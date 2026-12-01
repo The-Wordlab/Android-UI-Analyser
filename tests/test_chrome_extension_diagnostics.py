@@ -10,14 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from android_ui_analyser.engine import Engine
 from android_ui_analyser.platforms.chrome_extension import (
     ChromeAttachOptions,
     ChromeBridgeServer,
     ChromeExtensionConnection,
 )
-from android_ui_analyser.platforms.web import WebPlatform
-from test_chrome_extension import FakeBridge, FakeExtensionLauncher, _config
 
 WORKER = Path(__file__).parents[1] / "src/android_ui_analyser/chrome_extension/worker.js"
 
@@ -72,49 +69,6 @@ def _server(tmp_path: Path, messages: list[dict]) -> ChromeBridgeServer:
     payload = "".join(json.dumps(message) + "\n" for message in messages)
     server._read_messages(io.BytesIO(payload.encode()))
     return server
-
-
-def test_extension_network_events_are_structured_private_and_inline(tmp_path: Path) -> None:
-    result = _worker("""
-      const url = "https://user:secret@api.example.test/data?token=secret#private";
-      emit("Network.requestWillBeSent", {
-        requestId: "one", type: "Fetch",
-        request: {url, method: "POST", headers: {Authorization: "secret"}, postData: "secret"}
-      });
-      emit("Network.responseReceived", {
-        requestId: "one", type: "Fetch", response: {url, status: 503, headers: {"Set-Cookie": "secret"}}
-      });
-      emit("Network.loadingFailed", {requestId: "one", type: "Fetch", errorText: "net::ERR_FAILED"});
-      emit("Network.webSocketCreated", {url: "wss://user:secret@api.example.test/socket?token=secret"});
-      emit("Runtime.consoleAPICalled", {type: "log", args: [{value: "hello"}]});
-      emit("Network.requestWillBeSent", {requestId: "foreign", request: {url, method: "GET"}}, 99);
-    """)
-    assert result["pending"] == 0
-    assert "secret" not in json.dumps(result)
-    server = _server(tmp_path, result["messages"])
-    bridge = FakeBridge()
-    bridge.events = server.event_snapshot()
-    connection = ChromeExtensionConnection(ChromeAttachOptions(), bridge=bridge)
-    platform = WebPlatform(_config(tmp_path), extension_launcher=FakeExtensionLauncher(connection))
-    platform.options = platform.validate_options(platform.config.platform_options("web"))
-    engine = Engine(platform.config, platform=platform)
-    try:
-        diagnostic = engine.analyze(source="hierarchy", with_ocr=False).meta.browser_diagnostics
-        assert diagnostic is not None and diagnostic["count"] == 5
-        request, response, failed, websocket, console = diagnostic["events"]
-        for event in (request, response, failed):
-            assert event["url"] == "https://api.example.test/data"
-            assert event["method"] == "POST"
-            assert event["resource_type"] == "fetch"
-            assert "headers" not in event and "postData" not in event
-        assert request["message"] == "POST https://api.example.test/data"
-        assert response["status"] == 503 and response["level"] == "error"
-        assert response["message"] == "503 https://api.example.test/data"
-        assert failed["kind"] == "request_failed"
-        assert websocket["url"] == "wss://api.example.test/socket"
-        assert console["message"] == "hello"
-    finally:
-        engine.close()
 
 
 def test_request_correlation_is_bounded_and_reset_when_attachment_ends() -> None:

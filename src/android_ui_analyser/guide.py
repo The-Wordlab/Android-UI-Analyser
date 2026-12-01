@@ -1881,15 +1881,14 @@ def render_markdown(*, brief: bool = False) -> str:
         "popup document with `open-and-analyze chrome-extension://<id>/popup.html`, then use ordinary "
         "stable-ID actions and assertions. Session finish/reset discard extension storage; "
         "profile paths, installed Chrome/Edge, attached mode and service_workers:block are refused. "
-        "An opt-in `platforms.web.connection: existing-chrome` mode uses the "
-        "bundled extension to drive one explicitly approved tab in an already logged-in Chrome "
-        "profile; install it with `aua browser extension install`. Attached mode cannot read or "
-        "reset profile storage, change proxy/CORS/network controls, close tabs, or inspect tabs "
-        "the user did not approve. App install/lifecycle and private native databases return "
-        "`platform_capability_unsupported`. Chrome does not draw a tab whose window is covered "
-        "or minimized: reads and actions then return the DOM without an image and say why in "
-        "`meta.image_unavailable`, and `screenshot` fails with `screen_not_drawn`. "
-        "Details: `docs/web.md`."
+        "An opt-in `platforms.web.connection: existing-chrome` mode drives one AUA tab in an "
+        "already logged-in Chrome profile (`chrome_profile`, default `Default`) through "
+        "Microsoft's Playwright Extension. When attach fails with `web_extension_unavailable`, "
+        "ask the user to install it (`aua browser extension install` opens its Web Store page) "
+        "and approve AUA, or to export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. Attached mode cannot "
+        "read or reset profile storage, change proxy/CORS/network controls, or touch the user's "
+        "other tabs. App install/lifecycle and private native databases return "
+        "`platform_capability_unsupported`. Details: `docs/web.md`."
     )
 
     p.append("")
@@ -2397,8 +2396,8 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   leaving the simulator booted. iPhone screenshots: `--platform ios-device`.
 - Web: configure `platforms.web.url`; omit `device.serial` for agent slots.
   Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
-  Attach via `existing-chrome` (extension only) or `existing-cdp` (local endpoint,
-  `web` extra, no browser download). Attachments are exclusive.
+  Attach (`web` extra, no browser download): `existing-chrome` (Playwright
+  Extension) or `existing-cdp` (local endpoint). Both are exclusive.
   Read `meta.browser_diagnostics`. MCP: `--tool-profile web`.
 
 ## Operating loop

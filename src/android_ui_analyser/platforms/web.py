@@ -17,11 +17,6 @@ from ..providers.base import ScreenImage
 from ..schema import TargetInfo, TargetStatus
 from . import web_tree
 from .base import DiscoveredTarget, NormalizedTree, PlatformAdapter
-from .chrome_extension import (
-    ATTACHED_TARGET_ID,
-    ChromeAttachOptions,
-    ChromeExtensionLauncher,
-)
 from .contracts import normalize_capability
 from .diagnostics import (
     DiagnosticEvent,
@@ -31,6 +26,13 @@ from .diagnostics import (
 )
 from .geometry import DisplayGeometry
 from .identity import TargetRef
+from .playwright_extension import (
+    ATTACHED_TARGET_ID,
+    INSTALL_HINT,
+    TOKEN_ENV,
+    PlaywrightExtensionLauncher,
+    PlaywrightExtensionOptions,
+)
 from .registry import register_platform
 from .runtime import TargetRuntime
 from .web_cdp import CdpAttachOptions, CdpLauncher, cdp_endpoint, cdp_page_url, cdp_target_id
@@ -108,7 +110,8 @@ class WebPlatform(PlatformAdapter):
     ) -> None:
         super().__init__(config)
         self._launcher = launcher or PlaywrightLauncher()
-        self._extension_launcher = extension_launcher or ChromeExtensionLauncher()
+        self._extension_launcher = extension_launcher or PlaywrightExtensionLauncher()
+        self._uses_default_extension_launcher = extension_launcher is None
         self._cdp_launcher = cdp_launcher or CdpLauncher()
         self._uses_default_cdp_launcher = cdp_launcher is None
         self._uses_default_launcher = launcher is None
@@ -154,6 +157,7 @@ class WebPlatform(PlatformAdapter):
             "attach_timeout_ms",
             "cdp_endpoint",
             "page_url",
+            "chrome_profile",
             "context_slots",
         }
         unknown = sorted(str(key) for key in options if key not in known)
@@ -176,6 +180,16 @@ class WebPlatform(PlatformAdapter):
                 normalized["page_url"] = cdp_page_url(options["page_url"])
         elif "cdp_endpoint" in options or "page_url" in options:
             raise ConfigError("cdp_endpoint and page_url require connection: existing-cdp")
+        if connection == "existing-chrome":
+            profile = str(options.get("chrome_profile", "Default")).strip()
+            if not profile or "/" in profile or "\\" in profile:
+                raise ConfigError(
+                    "web option chrome_profile must be a Chrome profile folder name",
+                    hint="chrome://version shows it at the end of Profile Path, e.g. Profile 1.",
+                )
+            normalized["chrome_profile"] = profile
+        elif "chrome_profile" in options:
+            raise ConfigError("chrome_profile requires connection: existing-chrome")
         if "url" in options:
             normalized["url"] = _url(options["url"])
         browser = str(options.get("browser", "chromium")).strip().casefold()
@@ -313,23 +327,12 @@ class WebPlatform(PlatformAdapter):
             values["proxy_password"] = password
         return WebLaunchOptions(**values)
 
-    def _attach_options(self) -> ChromeAttachOptions:
-        return ChromeAttachOptions(
-            attach_timeout_ms=int(self.options.get("attach_timeout_ms", 30_000)),
-            action_timeout_ms=int(self.options.get("action_timeout_ms", 5_000)),
-            open_url=self.options.get("url"),
-        )
-
     def prepare_host(self) -> None:
-        uses_playwright = (
-            self._uses_default_cdp_launcher if self._connection_mode() == "existing-cdp"
-            else self._uses_default_launcher
-        )
-        if (
-            self._connection_mode() != "existing-chrome"
-            and uses_playwright
-            and importlib.util.find_spec("playwright") is None
-        ):
+        uses_playwright = {
+            "existing-cdp": self._uses_default_cdp_launcher,
+            "existing-chrome": self._uses_default_extension_launcher,
+        }.get(self._connection_mode(), self._uses_default_launcher)
+        if uses_playwright and importlib.util.find_spec("playwright") is None:
             raise DeviceError(
                 "web support needs the optional Playwright dependency",
                 code="web_driver_missing",
@@ -353,7 +356,7 @@ class WebPlatform(PlatformAdapter):
                     target_id=ATTACHED_TARGET_ID,
                     platform=self.name,
                     status=TargetStatus.online,
-                    model="Chrome extension",
+                    model="Chrome (Playwright Extension)",
                     os_name="web",
                 )
             ]
@@ -466,7 +469,14 @@ class WebPlatform(PlatformAdapter):
                     hint="Set platforms.web.url; AUA opens that page in a new tab of your Chrome.",
                 )
             self.prepare_host()
-            connection = self._extension_launcher.launch(ATTACHED_TARGET_ID, self._attach_options())
+            connection = self._extension_launcher.launch(
+                PlaywrightExtensionOptions(
+                    profile=str(self.options.get("chrome_profile", "Default")),
+                    url=str(self.options["url"]),
+                    attach_timeout_ms=int(self.options.get("attach_timeout_ms", 30_000)),
+                    action_timeout_ms=int(self.options.get("action_timeout_ms", 5_000)),
+                )
+            )
             runtime = WebRuntime(connection, ATTACHED_TARGET_ID, home_url=connection.url)
             self._runtimes[ATTACHED_TARGET_ID] = runtime
             return runtime
@@ -654,9 +664,12 @@ class WebPlatform(PlatformAdapter):
                 },
             }
         if self._connection_mode() == "existing-chrome":
-            from ..chrome_extension_setup import chrome_extension_status
-
-            extension = chrome_extension_status()
+            installed = importlib.util.find_spec("playwright") is not None
+            profile = str(self.options.get("chrome_profile", "Default"))
+            hint = INSTALL_HINT + (
+                "" if os.environ.get(TOKEN_ENV)
+                else f" Export {TOKEN_ENV} (the extension shows it) to connect without approving."
+            )
             attached_configured = self.config.device.serial in {None, ATTACHED_TARGET_ID}
             return {
                 "platform": {
@@ -667,14 +680,15 @@ class WebPlatform(PlatformAdapter):
                         capability for capability in self.capabilities if self.supports(capability)
                     ),
                 },
+                "playwright": {
+                    "ok": installed,
+                    "detail": "installed" if installed else "not installed",
+                    **({} if installed else {"hint": "Install `android-ui-analyser[web]`."}),
+                },
                 "chrome_extension": {
-                    "ok": bool(extension["ok"]),
-                    "detail": extension["extension_path"],
-                    **(
-                        {}
-                        if extension["ok"]
-                        else {"hint": "Run `aua browser extension install`, then load it in Chrome."}
-                    ),
+                    "ok": True,
+                    "detail": f"Playwright Extension in Chrome profile {profile!r}",
+                    "hint": hint,
                 },
                 "target": {
                     "ok": attached_configured,

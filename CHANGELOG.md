@@ -11,6 +11,17 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `existing-chrome` now drives your Chrome through Microsoft's
+  [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+  instead of AUA's own extension. It runs full Playwright against the page and keeps AUA's tab
+  in its own **AUA** tab group, closing it at finish. Install the extension
+  (`aua browser extension install` opens its Web Store page) in the profile named by the new
+  `platforms.web.chrome_profile` option (default `Default`; see chrome://version), and export
+  `PLAYWRIGHT_MCP_EXTENSION_TOKEN` to skip Chrome's approval page. Needs the `web` extra. A
+  failed attach says how to install it.
+
 ## [0.52.1] - 2026-12-01
 
 ### Changed

@@ -6639,7 +6639,7 @@ browser_app = typer.Typer(
 app.add_typer(browser_app, name="browser")
 
 browser_extension_app = typer.Typer(
-    help="Install or inspect existing-Chrome tab attachment.",
+    help="Get the Playwright Extension that existing-Chrome attachment uses.",
     no_args_is_help=True,
 )
 browser_app.add_typer(browser_extension_app, name="extension")
@@ -6667,43 +6667,25 @@ def _browser_pairs(values: list[str], *, label: str) -> dict[str, str]:
 @browser_extension_app.command("install")
 def browser_extension_install_cmd(
     ctx: typer.Context,
-    browser: str = typer.Option("chrome", "--browser"),
     show: bool = typer.Option(
-        True,
-        "--open/--no-open",
-        help="macOS: open chrome://extensions and show the folder, its path on the clipboard.",
+        True, "--open/--no-open", help="macOS: open the Web Store page in Chrome."
     ),
 ) -> None:
-    """Install the native host and the extension; load it once in Chrome, it updates itself."""
+    """Open Microsoft's Playwright Extension in the Chrome Web Store to add it to your profile."""
 
-    from pathlib import Path
+    from .platforms.playwright_extension import INSTALL_URL, TOKEN_ENV, open_install_page
 
-    from .chrome_extension_setup import install_chrome_extension, show_extension_for_loading
-
-    try:
-        result = install_chrome_extension(browser)
-        if show:
-            result["opened"] = show_extension_for_loading(Path(result["extension_path"]))
-        _emulator_emit(result, ctx)
-    except AuaError as err:
-        emit_error(err)
-        raise typer.Exit(int(err.exit_code)) from err
-
-
-@browser_extension_app.command("status")
-def browser_extension_status_cmd(
-    ctx: typer.Context,
-    browser: str = typer.Option("chrome", "--browser"),
-) -> None:
-    """Show the extension path and native-host registration state."""
-
-    from .chrome_extension_setup import chrome_extension_status
-
-    try:
-        _emulator_emit(chrome_extension_status(browser), ctx)
-    except AuaError as err:
-        emit_error(err)
-        raise typer.Exit(int(err.exit_code)) from err
+    _emulator_emit(
+        {
+            "ok": True,
+            "action": "browser-extension-install",
+            "install_url": INSTALL_URL,
+            "opened": open_install_page() if show else False,
+            "next": "Add it to the Chrome profile in platforms.web.chrome_profile. Export "
+            f"{TOKEN_ENV} with the token it shows to connect without approving each time.",
+        },
+        ctx,
+    )
 
 
 @browser_app.command("status")

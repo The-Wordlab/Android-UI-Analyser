@@ -227,12 +227,6 @@ def test_attached_mode_without_a_url_fails_at_once(tmp_path) -> None:
     assert error.value.code == "no_target"
 
 
-def test_attached_mode_accepts_a_url_to_open(tmp_path) -> None:
-    platform = PlatformFactory(_config(tmp_path, url="https://example.com/")).create("web")
-
-    assert platform._attach_options().open_url == "https://example.com/"
-
-
 OPEN_PAGE = Path(__file__).parents[1] / "src/android_ui_analyser/chrome_extension/open.js"
 
 

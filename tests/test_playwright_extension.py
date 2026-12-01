@@ -1,0 +1,227 @@
+"""existing-chrome drives one AUA tab in the user's Chrome through Microsoft's Playwright Extension."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import unquote
+
+import pytest
+
+from android_ui_analyser.config import Config
+from android_ui_analyser.engine import Engine
+from android_ui_analyser.errors import ConfigError, DeviceError
+from android_ui_analyser.platforms import playwright_extension
+from android_ui_analyser.platforms.playwright_extension import (
+    ATTACHED_TARGET_ID,
+    INSTALL_URL,
+    TOKEN_ENV,
+    PlaywrightExtensionLauncher,
+    PlaywrightExtensionOptions,
+    extension_endpoint,
+    extension_headers,
+)
+from android_ui_analyser.platforms.registry import PlatformFactory
+from android_ui_analyser.platforms.web import WebPlatform
+from test_web_platform import FakeConnection
+
+URL = "https://example.test/"
+
+
+def _config(tmp_path: Path, **web_options) -> Config:
+    return Config.model_validate(
+        {
+            "device": {"platform": "web", "serial": None},
+            "platforms": {"web": {"connection": "existing-chrome", "url": URL, **web_options}},
+            "cache": {"dir": str(tmp_path / "cache")},
+            "memory": {"enabled": False},
+            "lease": {"enabled": False, "registry_dir": str(tmp_path / "leases")},
+            "teardown": {"enabled": False},
+            "capture": {"enabled": False},
+            "ocr": {"enabled": False},
+            "perf": {"prefetch": False, "predictive_prefetch": False, "auto_daemon": False},
+        }
+    )
+
+
+class FakeLauncher:
+    def __init__(self, connection) -> None:
+        self.connection = connection
+        self.calls: list[PlaywrightExtensionOptions] = []
+
+    def launch(self, options: PlaywrightExtensionOptions):
+        self.calls.append(options)
+        return self.connection
+
+
+class Page:
+    def __init__(self) -> None:
+        self.url = "about:blank"
+        self.closed = False
+        self.frames: list = []
+        self.main_frame = self
+        self.captures: list[dict] = []
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+    def on(self, event, callback) -> None:
+        pass
+
+    def opener(self):
+        return None
+
+    def set_default_timeout(self, timeout) -> None:
+        pass
+
+    def set_default_navigation_timeout(self, timeout) -> None:
+        pass
+
+    def goto(self, url) -> None:
+        self.url = url
+
+    def screenshot(self, **options) -> bytes:
+        self.captures.append(options)
+        return b"png"
+
+
+def _fake_playwright(monkeypatch, connect):
+    stopped: list[bool] = []
+    playwright = SimpleNamespace(
+        _impl_obj=SimpleNamespace(_connection=object()),
+        chromium=SimpleNamespace(connect_over_cdp=connect),
+        stop=lambda: stopped.append(True),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "playwright.sync_api",
+        SimpleNamespace(sync_playwright=lambda: SimpleNamespace(start=lambda: playwright)),
+    )
+    monkeypatch.setattr(
+        "android_ui_analyser.platforms.playwright_extension.require_cancellable_driver",
+        lambda: None,
+    )
+    return stopped
+
+
+def test_the_endpoint_names_the_profile_and_on_macos_hands_chrome_to_launch_services(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(playwright_extension.sys, "platform", "linux")
+    assert extension_endpoint("Profile 1") == "extension://chrome/Profile%201"
+
+    monkeypatch.setattr(playwright_extension.sys, "platform", "darwin")
+    endpoint = extension_endpoint("Profile 1")
+    prefix, launcher = endpoint.split("?executablePath=")
+    assert prefix == "extension://chrome/Profile%201"
+    path = Path(unquote(launcher))
+    assert path == tmp_path / "android-ui-analyser" / "open-chrome"
+    assert os.access(path, os.X_OK)
+    assert '/usr/bin/open $background -n -a "Google Chrome"' in path.read_text()
+
+
+def test_the_token_comes_only_from_the_environment(monkeypatch):
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    headers = extension_headers()
+    assert "x-playwright-extension-token" not in headers
+    assert headers["x-playwright-extension-tab-group-title"] == "AUA"
+
+    monkeypatch.setenv(TOKEN_ENV, "secret")
+    assert extension_headers()["x-playwright-extension-token"] == "secret"
+
+
+def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finish(monkeypatch):
+    page = Page()
+    context = SimpleNamespace(pages=[page], new_page=lambda: pytest.fail("reuses the blank tab"))
+    calls = []
+
+    def connect(endpoint, **kwargs):
+        calls.append((endpoint, kwargs))
+        return SimpleNamespace(contexts=[context])
+
+    stopped = _fake_playwright(monkeypatch, connect)
+    monkeypatch.setattr(playwright_extension.sys, "platform", "linux")
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Profile 1", url=URL, attach_timeout_ms=180_000)
+    )
+
+    assert page.url == URL
+    assert connection.screenshot_png() == b"png"
+    assert page.captures == [{"type": "png", "scale": "css"}]
+    endpoint, kwargs = calls[0]
+    assert endpoint == "extension://chrome/Profile%201"
+    assert kwargs["timeout"] == 45_000
+    connection.session_finish("s1")
+    assert page.closed
+    assert stopped == [True]
+
+
+def test_a_failed_connection_suggests_installing_the_extension(monkeypatch):
+    def connect(endpoint, **kwargs):
+        raise TimeoutError("no extension answered")
+
+    stopped = _fake_playwright(monkeypatch, connect)
+    with pytest.raises(DeviceError) as failure:
+        PlaywrightExtensionLauncher().launch(PlaywrightExtensionOptions(profile="Default", url=URL))
+
+    assert failure.value.code == "web_extension_unavailable"
+    assert INSTALL_URL in (failure.value.hint or "")
+    assert TOKEN_ENV in (failure.value.hint or "")
+    assert stopped == [True]
+
+
+def test_existing_chrome_drives_the_extension_tab_through_the_engine(tmp_path):
+    connection = FakeConnection()
+    launcher = FakeLauncher(connection)
+    config = _config(tmp_path, chrome_profile="Profile 1")
+    platform = WebPlatform(config, extension_launcher=launcher)
+    platform.options = platform.validate_options(config.platform_options("web"))
+    engine = Engine(config, platform=platform)
+    try:
+        assert platform.list_targets()[0].target_id == ATTACHED_TARGET_ID
+        assert not platform.supports("browser.storage")
+        assert engine.tap(selector={"rid": "submit"}, observe=False).ok
+        assert ("click", 100, 185) in connection.calls
+        assert launcher.calls[0].profile == "Profile 1"
+        assert launcher.calls[0].url == URL
+    finally:
+        engine.close()
+
+
+def test_the_profile_defaults_to_default_and_belongs_to_existing_chrome(tmp_path):
+    platform = PlatformFactory(_config(tmp_path)).create("web")
+    assert platform.options["chrome_profile"] == "Default"
+
+    with pytest.raises(ConfigError, match="profile folder name"):
+        platform.validate_options({"connection": "existing-chrome", "chrome_profile": "a/b"})
+    with pytest.raises(ConfigError, match="requires connection: existing-chrome"):
+        platform.validate_options({"chrome_profile": "Default"})
+
+
+def test_doctor_suggests_installing_the_extension(tmp_path, monkeypatch):
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    platform = PlatformFactory(_config(tmp_path)).create("web")
+    check = platform.doctor_checks()["chrome_extension"]
+    assert "'Default'" in check["detail"]
+    assert INSTALL_URL in check["hint"]
+    assert TOKEN_ENV in check["hint"]
+
+
+def test_the_install_command_points_to_the_web_store():
+    import json
+
+    from typer.testing import CliRunner
+
+    from android_ui_analyser.cli import app
+
+    result = CliRunner().invoke(app, ["browser", "extension", "install", "--no-open"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["install_url"] == INSTALL_URL
+    assert payload["opened"] is False

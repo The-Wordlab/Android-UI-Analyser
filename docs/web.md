@@ -179,21 +179,10 @@ Use the extension mode when a task needs a login or browser state that already e
 normal Chrome profile. Isolated Playwright remains the default and is still the right mode for
 repeatable QA, storage/network controls, and untrusted automation.
 
-Install the native host and copy the bundled extension into a stable user directory:
-
-```bash
-aua browser extension install
-aua browser extension status
-```
-
-On macOS the install command opens `chrome://extensions`, shows the extension folder in Finder
-and copies its path. Load it once: turn on Developer mode, choose **Load unpacked**, press
-Cmd+Shift+G, paste and press Enter. Elsewhere, select the printed `extension_path`.
-
-That is the only manual step. A newer AUA refreshes the installed copy when attached mode
-starts, and the extension reloads itself the next time it is idle, so updates need no click.
-
-Configure a separate profile for attached operation:
+AUA attaches through Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+and needs `android-ui-analyser[web]` (Playwright 1.66 or later; no browser download). Install the
+extension in the Chrome profile AUA should use; `aua browser extension install` opens its Web
+Store page. Then configure:
 
 ```yaml
 device:
@@ -204,46 +193,36 @@ platforms:
   web:
     connection: existing-chrome
     url: https://example.com/
+    chrome_profile: Default      # the folder chrome://version shows at the end of Profile Path
     attach_timeout_ms: 30000
     action_timeout_ms: 5000
 ```
 
-AUA opens `url` in a new background tab of your Chrome and attaches to it by itself; there is
-nothing to click. Use `aua open-and-analyze <url>` to move that tab to other pages. The warm
-daemon keeps the tab for later commands, and the tab stays open after the session; the next
-session on the same site reuses it instead of opening another. `attach_timeout_ms` is capped at 45 s, so a failed attach reports its reason within the CLI's
-60 s call budget. The Chrome
-debugger banner is expected. **Detach** in the extension popup, `session finish`, stopping the
-daemon or closing the AUA process releases it; a killed process also closes the authenticated
-native bridge, which makes the extension detach automatically. If the loaded extension predates
-this, the first run updates it and asks you to retry.
+On each session start AUA opens `url` in a new tab, in its own **AUA** tab group, and drives only
+that tab. Use `aua open-and-analyze <url>` to move it to other pages. `session finish`, or the
+daemon stopping, closes the tab. `attach_timeout_ms` is capped at 45 s, so a failed attach reports
+its reason within the CLI's 60 s call budget.
+
+Chrome asks you to approve every new connection. To skip that, export the token the extension
+shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AUA runs in (for example your shell
+profile); AUA then connects without asking and keeps its tab in the background. Never put the
+token in AUA's config. On macOS AUA hands the connect page to Chrome through Launch Services
+(`open -a "Google Chrome"`), because a Chrome that a terminal starts cannot read its own profile.
 
 Attached mode intentionally has a narrower authority boundary:
 
-- The extension receives `debugger` and `nativeMessaging`; it has no cookie, history, broad
-  host, downloads, clipboard, or all-tabs permission.
-- AUA opens its tab through the extension's `open.html` page, which websites cannot load; it
-  opens only http(s) pages and drives only the tab it opened. Your other tabs are never touched.
-- That tab can be analyzed, pictured, focused, navigated, clicked, dragged, typed into,
-  scrolled, or have its native dropdowns changed. `browser pages` reports only that tab. The AUA
-  toolbar icon is grey until a tab is attached and turns blue and green while one is.
-- AUA cannot silently select another tab, close a personal tab, export/clear storage or cache,
-  reset the profile, change offline/throttle/proxy/CORS rules, mock traffic, record HAR, or start a
-  Playwright trace. Those calls return `platform_capability_unsupported`.
-- Goal sessions do not snapshot or restore the personal profile. `session finish` only detaches
-  the tab. Maps retain AUA's existing redacted structural skeleton; dynamic page content and form
-  values are not made durable.
+- AUA drives only the tab it opened. Your other tabs are never touched, and `browser pages`
+  reports only that tab.
+- AUA cannot export/clear storage or cache, read cookies, reset the profile, change
+  offline/throttle/proxy/CORS rules, mock traffic, record HAR, or start a Playwright trace. Those
+  calls return `platform_capability_unsupported`. The extension itself also refuses cookie writes
+  and permission grants.
+- Goal sessions do not snapshot or restore the personal profile. Maps retain AUA's existing
+  redacted structural skeleton; dynamic page content and form values are not made durable.
 - Page actions are real user actions. Review any operation that posts, sends, buys, deletes,
   follows, or otherwise changes external state just as you would when driving the UI yourself.
-- Chrome does not draw a tab whose window is covered by another window or minimized, so there
-  are no pixels to capture. Reads and actions still return the DOM, without an image, and say so
-  in `meta.image_unavailable`; `screenshot` fails with `screen_not_drawn`. Each command waits at
-  most two seconds for a frame. Uncover the window to get screenshots again.
-
-The native bridge uses a freshly generated secret in a mode-0600 config file plus a mode-0600
-Unix socket, and the native-host manifest accepts only the bundled extension's stable ID. Current
-extension attachment supports Chrome/Chromium on macOS and Linux. It does not require Playwright
-or a remote-debugging port, so it works with Chrome's normal default profile.
+- Chrome's own pages (`chrome://`), the Chrome Web Store and other extensions' pages are out of
+  reach of every extension; use `aua --platform macos` for those.
 
 ### Existing Electron or Chromium window
 
@@ -278,8 +257,7 @@ logs, Node requests and child-process output need separate instrumentation.
 ## Perception stack
 
 In isolated mode, Playwright owns browser launch, navigation, input, and the native viewport
-screenshot. Extension attachment uses Chrome's debugger API; CDP attachment uses Playwright
-against the existing page. Both provide navigation, trusted input, a DOM snapshot and the native
+screenshot. Extension and CDP attachment use Playwright against the attached page. Both provide navigation, trusted input, a DOM snapshot and the native
 viewport screenshot. AUA then uses the same layered perception stack as
 its device adapters:
 
@@ -451,6 +429,4 @@ when another adapter does not provide them.
 | A control has no stable `rid:` | Add `data-testid` or an HTML `id`; text/ARIA labels still receive semantic stable keys. |
 | A service worker bypasses a mock/HAR rule | Configure `service_workers: block` for deterministic request interception. |
 | Bandwidth throttling is rejected | Use Chromium, or keep only `--latency-ms` on Firefox/WebKit. |
-| `chrome_extension_not_attached` | Retry once (an older extension updates itself on the first try); otherwise install and load the extension once with `aua browser extension install`. |
-| `screen_not_drawn`, or `meta.image_unavailable` in attached mode | Chrome is not drawing the tab because its window is covered or minimized. Uncover it for screenshots; element reads, taps and typing keep working. |
-| The extension immediately detaches | Run `aua browser extension install`, restart Chrome after native-host installation, and confirm `aua browser extension status` is green. |
+| `web_extension_unavailable` | Install the Playwright Extension in the configured `chrome_profile` and approve AUA when Chrome asks, or export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. |

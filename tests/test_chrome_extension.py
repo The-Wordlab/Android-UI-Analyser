@@ -26,7 +26,6 @@ from android_ui_analyser.chrome_extension_setup import (
 )
 from android_ui_analyser.chrome_native_host import read_native_message, write_native_message
 from android_ui_analyser.config import Config
-from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import (
     ConfigError,
     UnsupportedPlatformCapabilityError,
@@ -186,55 +185,12 @@ def test_attached_screenshot_is_normalized_to_css_viewport() -> None:
         assert screenshot.size == (320, 240)
 
 
-def test_web_platform_keeps_isolated_mode_but_can_select_existing_chrome(tmp_path: Path) -> None:
-    bridge = FakeBridge()
-    connection = ChromeExtensionConnection(ChromeAttachOptions(), bridge=bridge)
-    launcher = FakeExtensionLauncher(connection)
-    platform = WebPlatform(_config(tmp_path), extension_launcher=launcher)
-    platform.options = platform.validate_options(
-        platform.config.platform_options("web")
-    )
-
-    assert platform.list_targets()[0].target_id == ATTACHED_TARGET_ID
-    assert platform.supports("ui.tree")
-    assert platform.supports("browser.diagnostics")
-    assert not platform.supports("browser.storage")
-    assert not platform.supports("browser.network")
-    assert platform.supports("session.state")
-
-    runtime = platform.connect()
-    assert runtime.target_id == ATTACHED_TARGET_ID
-    assert runtime.current_app().app_id == "example.test"
-    assert launcher.calls[0][0] == ATTACHED_TARGET_ID
-    runtime.close()
-
-
 def test_platform_factory_normalizes_existing_chrome_without_playwright(tmp_path: Path) -> None:
     platform = PlatformFactory(_config(tmp_path)).create("web")
 
     assert platform.options["connection"] == "existing-chrome"
     assert platform.list_targets()[0].target_id == ATTACHED_TARGET_ID
     assert not platform.supports("browser.storage")
-
-
-def test_attached_tab_reuses_engine_analysis_and_action_path(tmp_path: Path) -> None:
-    bridge = FakeBridge()
-    connection = ChromeExtensionConnection(ChromeAttachOptions(), bridge=bridge)
-    launcher = FakeExtensionLauncher(connection)
-    platform = WebPlatform(_config(tmp_path), extension_launcher=launcher)
-    platform.options = platform.validate_options(platform.config.platform_options("web"))
-    engine = Engine(platform.config, platform=platform)
-
-    try:
-        result = engine.analyze(source="hierarchy", with_ocr=False)
-        assert result.screen.package == "example.test"
-        assert result.elements[0].stable_key == "rid:continue"
-
-        action = engine.tap(selector={"rid": "continue"}, observe=False)
-        assert action.ok is True
-        assert ("click", {"x": 65, "y": 40}) in bridge.calls
-    finally:
-        engine.close()
 
 
 def test_existing_chrome_rejects_profile_mutating_launch_options(tmp_path: Path) -> None:

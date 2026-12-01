@@ -25,8 +25,8 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   leaving the simulator booted. iPhone screenshots: `--platform ios-device`.
 - Web: configure `platforms.web.url`; omit `device.serial` for agent slots.
   Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
-  Attach via `existing-chrome` (extension only) or `existing-cdp` (local endpoint,
-  `web` extra, no browser download). Attachments are exclusive.
+  Attach (`web` extra, no browser download): `existing-chrome` (Playwright
+  Extension) or `existing-cdp` (local endpoint). Both are exclusive.
   Read `meta.browser_diagnostics`. MCP: `--tool-profile web`.
 
 ## Operating loop
