@@ -39,6 +39,7 @@ from ..errors import (
 )
 from ..schema import Element
 from .drag_path import drag_path
+from .macos_tools import macos_fallback_hint
 from .web_tools import _DOM_SNAPSHOT_SCRIPT
 from .web_tree import _bounds as _snapshot_bounds
 
@@ -326,6 +327,7 @@ class ChromeBridgeServer:
                     f"AUA opened {self.open_url} in Chrome, but the extension did not attach it. "
                     "Retry once: an older extension updates itself on the first try. If it "
                     "still fails, install the AUA extension (`aua browser extension install`)."
+                    + macos_fallback_hint()
                 )
                 raise DeviceError(
                     "timed out waiting for a tab approved in the AUA Chrome extension",
@@ -359,7 +361,7 @@ class ChromeBridgeServer:
                     "the Chrome extension connected but did not attach the page",
                     code="chrome_extension_no_tab",
                     hint="AUA attaches only http(s) pages; some pages, such as the Chrome Web Store, "
-                    "refuse every extension.",
+                    "refuse every extension." + macos_fallback_hint(),
                 )
         except BaseException:
             self.close()

@@ -24,6 +24,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- When the Chrome extension cannot attach a page, the error now points at `--platform macos` if
+  Peekaboo is installed: it reaches Chrome's own pages, file pickers and system prompts.
 - `aua doctor` now prints every platform check, such as `xcrun` and `axe` on iOS, instead of only
   the Android ones.
 

@@ -25,7 +25,7 @@ from android_ui_analyser.platforms.geometry import DisplayGeometry
 from android_ui_analyser.platforms.ios_tools import CommandResult
 from android_ui_analyser.platforms.macos import MacPlatform
 from android_ui_analyser.platforms.macos_runtime import MacRuntime
-from android_ui_analyser.platforms.macos_tools import MacTools
+from android_ui_analyser.platforms.macos_tools import MacTools, macos_fallback_hint
 
 APP_ID = "com.example.Notes"
 PID = 501
@@ -506,6 +506,17 @@ def test_find_text_reads_the_same_elements_as_analyze() -> None:
         160,
     )
     assert macos_tree.find_bounds(raw, (800, 600), geometry=geometry, query="Missing") is None
+
+
+def test_web_errors_suggest_the_mac_only_when_peekaboo_is_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("shutil.which", lambda name: "/fake/bin/peekaboo")
+    assert "--platform macos" in macos_fallback_hint()
+
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert macos_fallback_hint() == ""
 
 
 def test_doctor_fix_opens_the_settings_pane_of_a_missing_permission(

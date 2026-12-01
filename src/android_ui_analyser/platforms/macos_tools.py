@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from typing import Any
 
 from ..errors import DeviceError
@@ -17,6 +18,17 @@ PEEKABOO_INSTALL_HINT = (
     "Install Peekaboo: `brew install openclaw/tap/peekaboo`, or unpack peekaboo-macos-arm64.tar.gz "
     "from https://github.com/openclaw/Peekaboo/releases onto PATH."
 )
+
+
+def macos_fallback_hint() -> str:
+    """Point at --platform macos when this Mac can already run it, else say nothing."""
+
+    if sys.platform != "darwin" or shutil.which("peekaboo") is None:
+        return ""
+    return (
+        " Chrome's own pages, system dialogs and file pickers are reachable through "
+        "`aua --platform macos` (set platforms.macos.app: com.google.Chrome)."
+    )
 
 
 class MacTools:
@@ -74,4 +86,4 @@ class MacTools:
         return result.text.strip() or None
 
 
-__all__ = ["PEEKABOO_INSTALL_HINT", "MacTools"]
+__all__ = ["PEEKABOO_INSTALL_HINT", "MacTools", "macos_fallback_hint"]
