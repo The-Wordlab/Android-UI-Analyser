@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-01
+
 ### Changed
 
 - A web lease (isolated, `existing-chrome` or `existing-cdp`) its agent has not used for
@@ -2158,5 +2160,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.49.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.49.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.50.0...HEAD
 [0.50.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.50.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.51.0
