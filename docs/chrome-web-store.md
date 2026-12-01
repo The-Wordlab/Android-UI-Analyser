@@ -68,6 +68,8 @@ Chrome opens example.com in a new tab, the AUA icon turns blue and the command p
   DevTools Protocol. Used on the one attached tab only.
 - **nativeMessaging:** Exchanges commands and results with the AUA program the user installed
   on the same computer. There is no server.
+- **storage:** Remembers the id of the tab the extension opened last, for this browser session
+  only, so the next test reuses that tab instead of opening another one.
 - **Remote code:** No. The extension runs only its packaged code. The page scripts it evaluates
   come from the AUA program installed on the user's computer, never from a server.
 - **Data usage:** Website content and User activity, handled on the user's computer only, never sold, never used

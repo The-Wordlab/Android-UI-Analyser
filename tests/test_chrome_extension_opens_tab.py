@@ -29,6 +29,9 @@ globalThis.chrome = {
     onDetach: {addListener() {}},
     async attach(target) { calls.push(["attach", target.tabId]); },
     async detach() {},
+    async getTargets() {
+      return Object.entries(OPEN_TABS).map(([tabId, url]) => ({tabId: Number(tabId), url}));
+    },
     async sendCommand(_target, method, params) {
       if (method !== "Runtime.evaluate") return {};
       const value = params.expression === "location.protocol" ? "https:" :
@@ -45,9 +48,18 @@ globalThis.chrome = {
       return {id: 42};
     },
     async get(tabId) { return {id: tabId, status: "loading"}; },
+    async update(tabId, props) {
+      calls.push(["update", tabId, props.url]);
+      setTimeout(() => onUpdated(tabId, {status: "complete"}));
+      return {id: tabId};
+    },
     async remove(tabId) { calls.push(["remove", tabId]); },
     async query() { return []; }
   },
+  storage: {session: {
+    async get(key) { return key in SESSION ? {[key]: SESSION[key]} : {}; },
+    async set(values) { Object.assign(SESSION, values); calls.push(["store", values]); }
+  }},
   action: {setIcon: async () => {}, setTitle: async () => {}},
   runtime: {
     id: "aua",
@@ -67,11 +79,15 @@ globalThis.chrome = {
 """
 
 
-def _send(message: dict, sender: dict) -> dict:
+def _send(
+    message: dict, sender: dict, *, session: dict | None = None, open_tabs: dict | None = None
+) -> dict:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node not installed")
-    source = HARNESS + WORKER.read_text(encoding="utf-8") + f"""
+    state = f"const SESSION = {json.dumps(session or {})};\n"
+    state += f"const OPEN_TABS = {json.dumps(open_tabs or {})};\n"
+    source = state + HARNESS + WORKER.read_text(encoding="utf-8") + f"""
     onMessage({json.dumps(message)}, {json.dumps(sender)}, response => {{
       console.log(JSON.stringify({{response, calls}}));
     }});
@@ -92,6 +108,37 @@ def test_the_extension_opens_the_url_in_its_own_tab_and_attaches_it() -> None:
     assert ["attach", 42] in result["calls"]
     assert ["remove", 7] in result["calls"]
     assert ["native", "hello"] in result["calls"]
+    assert ["store", {"lastTabId": 42}] in result["calls"]
+
+
+def test_the_next_session_on_the_same_site_reuses_the_tab_aua_opened() -> None:
+    sender = {"id": "aua", "tab": {"id": 7, "windowId": 3}, "url": "chrome-extension://aua/open.html#x"}
+
+    result = _send(
+        {"action": "open", "url": "https://example.com/app"},
+        sender,
+        session={"lastTabId": 9},
+        open_tabs={"9": "https://example.com/done"},
+    )
+
+    assert result["response"]["attached"] is True
+    assert ["update", 9, "https://example.com/app"] in result["calls"]
+    assert ["attach", 9] in result["calls"]
+    assert not any(call[0] == "create" for call in result["calls"])
+
+
+def test_a_tab_the_user_took_to_another_site_is_left_alone() -> None:
+    sender = {"id": "aua", "tab": {"id": 7, "windowId": 3}, "url": "chrome-extension://aua/open.html#x"}
+
+    result = _send(
+        {"action": "open", "url": "https://example.com/"},
+        sender,
+        session={"lastTabId": 9},
+        open_tabs={"9": "https://mail.example.org/inbox"},
+    )
+
+    assert ["create", 3, "https://example.com/"] in result["calls"]
+    assert not any(call[0] == "update" for call in result["calls"])
 
 
 @pytest.mark.parametrize(

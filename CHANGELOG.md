@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `existing-chrome` reuses the tab it opened when the next session is on the same site, instead
+  of opening a new tab every time. A tab you took to another site is left alone. The extension
+  gains the `storage` permission to remember that one tab id until Chrome closes.
+
 ### Fixed
 
 - `existing-chrome`: a failed attach now reports its reason within 45 s, inside the CLI's 60 s

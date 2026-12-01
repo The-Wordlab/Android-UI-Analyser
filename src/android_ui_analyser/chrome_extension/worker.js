@@ -97,7 +97,7 @@ async function reloadIfUpdated() {
   return true;
 }
 
-function waitForLoad(tabId) {
+function waitForLoad(tabId, {navigating = false} = {}) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       stop();
@@ -113,6 +113,8 @@ function waitForLoad(tabId) {
       resolve();
     }
     chrome.tabs.onUpdated.addListener(listener);
+    // A tab sent to a new URL still reports its old page as complete; wait for the new one.
+    if (navigating) return;
     chrome.tabs.get(tabId).then(tab => {
       if (tab.status !== "complete") return;
       stop();
@@ -121,12 +123,33 @@ function waitForLoad(tabId) {
   });
 }
 
-// AUA opens open.html#<url> in Chrome. The extension opens the URL in a new tab beside it and
+// The tab AUA opened last, if it still shows the same site: the next session reuses it, so
+// sessions do not pile up tabs. A tab now on another site is left to the user. Without the
+// `tabs` permission Chrome hides tab URLs; the debugger's target list still has them.
+async function previousTabId(url) {
+  const {lastTabId} = await chrome.storage.session.get("lastTabId");
+  if (lastTabId === undefined) return null;
+  const targets = await chrome.debugger.getTargets();
+  const target = targets.find(candidate => candidate.tabId === lastTabId);
+  if (!target?.url || !/^https?:\/\//i.test(target.url)) return null;
+  return new URL(target.url).origin === new URL(url).origin ? lastTabId : null;
+}
+
+// AUA opens open.html#<url> in Chrome. The extension opens the URL in a tab beside it and
 // attaches that tab, so AUA only ever drives a tab it opened itself.
 async function openAndAttach(windowId, url) {
   if (!/^https?:\/\//i.test(url)) throw new Error("AUA can open only an http(s) page");
-  const tab = await chrome.tabs.create({windowId, url, active: true});
-  await waitForLoad(tab.id);
+  const previousId = await previousTabId(url);
+  let tab;
+  if (previousId !== null) {
+    const loaded = waitForLoad(previousId, {navigating: true});
+    tab = await chrome.tabs.update(previousId, {url, active: true});
+    await loaded;
+  } else {
+    tab = await chrome.tabs.create({windowId, url, active: true});
+    await waitForLoad(tab.id);
+  }
+  await chrome.storage.session.set({lastTabId: tab.id});
   return attachTab(tab.id);
 }
 

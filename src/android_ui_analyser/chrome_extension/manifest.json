@@ -13,7 +13,8 @@
   },
   "permissions": [
     "debugger",
-    "nativeMessaging"
+    "nativeMessaging",
+    "storage"
   ],
   "background": {
     "service_worker": "worker.js"

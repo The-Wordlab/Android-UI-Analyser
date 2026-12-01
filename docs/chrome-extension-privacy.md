@@ -28,6 +28,7 @@ Nothing. The extension keeps no data of its own; detaching or closing the tab en
 
 - `debugger`: read the attached tab and perform the clicks, typing and scrolling AUA asks for.
 - `nativeMessaging`: talk to the AUA program on your computer.
+- `storage`: remember which tab AUA opened last, until Chrome closes, to reuse it.
 
 ## Contact
 

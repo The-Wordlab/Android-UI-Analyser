@@ -397,7 +397,7 @@ def test_extension_installer_registers_only_the_stable_extension(
         f"chrome-extension://{STORE_EXTENSION_ID}/",
         f"chrome-extension://{EXTENSION_ID}/",
     ]
-    assert extension_manifest["permissions"] == ["debugger", "nativeMessaging"]
+    assert extension_manifest["permissions"] == ["debugger", "nativeMessaging", "storage"]
     assert Path(manifest["path"]).stat().st_mode & 0o100
     assert str(Path(sys.executable).absolute()) in Path(manifest["path"]).read_text(
         encoding="utf-8"
