@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import socket
 import struct
 import sys
@@ -64,14 +65,18 @@ def _socket_to_chrome(peer: socket.socket, output: BinaryIO, lock: threading.Loc
         while True:
             raw = stream.readline()
             if not raw:
-                return
+                break
             value = json.loads(raw.decode("utf-8"))
             if not isinstance(value, dict):
                 continue
             with lock:
                 write_native_message(output, value)
     except (EOFError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        return
+        pass
+    # AUA has gone. The main thread is blocked reading Chrome, so exit here: Chrome then drops the
+    # extension's port at once instead of handing this dead session to the next AUA run.
+    with lock:
+        os._exit(0)
 
 
 def main() -> int:

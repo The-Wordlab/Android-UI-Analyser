@@ -21,6 +21,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Every other attached-Chrome run timed out with `chrome_extension_not_attached`. The native host
+  stayed alive after its AUA process ended, so the extension handed the next run that dead
+  connection. The host now exits as soon as AUA closes, and each run gets a fresh one.
 - Attached Chrome (`existing-chrome`) keeps working while its window is covered or minimized.
   Chrome does not draw such a tab, and every command used to fail with
   `chrome_extension_timeout` after five seconds, even reads that need no pixels. Reads, `has`, text

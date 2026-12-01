@@ -487,3 +487,43 @@ def test_every_extension_icon_ships_with_the_extension() -> None:
     assert paths
     for path in paths:
         assert (root / path).is_file(), path
+
+
+def test_native_host_exits_when_aua_closes_so_chrome_drops_the_stale_port(
+    tmp_path: Path,
+) -> None:
+    socket_path = Path("/tmp") / f"aua-chrome-host-test-{uuid.uuid4().hex[:8]}.sock"
+    config_path = tmp_path / "bridge.json"
+    server = ChromeBridgeServer(
+        socket_path=socket_path,
+        config_path=config_path,
+        attach_timeout_ms=2_000,
+    )
+    server_thread = threading.Thread(target=server.start)
+    server_thread.start()
+    deadline = time.monotonic() + 2
+    while not config_path.is_file() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    environment = dict(os.environ)
+    environment["AUA_CHROME_BRIDGE_CONFIG"] = str(config_path)
+    host = subprocess.Popen(
+        [sys.executable, "-m", "android_ui_analyser.chrome_native_host"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=environment,
+    )
+    assert host.stdin is not None
+    assert host.stdout is not None
+    assert read_native_message(host.stdout) == {"type": "host_ready", "protocol": BRIDGE_PROTOCOL}
+    write_native_message(host.stdin, {"type": "hello", "protocol": BRIDGE_PROTOCOL, "attached": True})
+    server_thread.join(timeout=2)
+
+    server.close()
+
+    try:
+        assert host.wait(timeout=2) == 0
+    finally:
+        if host.poll() is None:
+            host.kill()
+            host.wait(timeout=2)
