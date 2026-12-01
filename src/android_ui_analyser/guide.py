@@ -24,7 +24,7 @@ from .projection import FIELD_ALIASES, TSV_DEFAULT_FIELDS
 # and Codex auto-activate the skill on supported UI tasks.
 SKILL_NAME = "android-ui-analyser"
 SKILL_DESCRIPTION = (
-    "Test, inspect and automate Android apps, iOS simulator apps, websites, web apps and "
+    "Test, inspect and automate Android apps, iOS simulator apps, Mac apps, websites, web apps and "
     "Chromium/Electron UIs with AUA MCP or CLI. Use for UI debugging, screenshots, verifying "
     "new features/fixes and browser console/network diagnostics. "
     "Also use for Compose previews, agent journeys and optional Android CLI tools. "
@@ -1814,7 +1814,8 @@ def render_markdown(*, brief: bool = False) -> str:
         "Flow `prefs_write` accepts an explicit `<bundle-id>.plist`, with the original restored "
         "at session cleanup. Network-offline control remains unsupported. Physical iPhone "
         "screenshots use the separate `ios-device` adapter described below. "
-        "Logs, recording and `virtual-target` provisioning are not available on iOS yet; those "
+        "Logs, recording, microphone injection and `virtual-target` provisioning are not "
+        "available on iOS yet; those "
         "calls return `platform_capability_unsupported`. Details: `docs/ios.md`."
     )
 
@@ -1831,6 +1832,28 @@ def render_markdown(*, brief: bool = False) -> str:
         "Only `ui.screenshot` is supported: no hierarchy, element handles, taps, app identity, "
         "or semantic assertions. Unsupported device/Xcode combinations and locked phones return "
         "typed errors; they never fall back to another device. Details: `docs/ios.md`."
+    )
+    p.append("")
+    p.append("## Mac apps (`--platform macos`)")
+    p.append(
+        "Drives any Mac app's window through Peekaboo, in the background: no cursor moves and the "
+        "user's front app stays in front. The one target is `mac`. Name the app with "
+        "`aua --platform macos app launch <bundle-id>` (it then stays the app under test) or "
+        "`platforms.macos.app`. `aua --platform macos doctor` checks Peekaboo plus Screen "
+        "Recording and Accessibility for the app that runs AUA; `doctor --fix` opens the missing "
+        "Settings pane. Taps press the named element through Accessibility; use `--rid` for the "
+        "app's identifier, `key cmd+o` style chords work. An open sheet or a macOS permission "
+        "prompt replaces the window in `analyze` (prompt elements have `window: system`). AUA "
+        "presses a prompt's decline button on its own, never types into password prompts, and "
+        "presses Allow only with `platforms.macos.allow_os_prompts: true`; prompts about "
+        "terminals or agent apps always go to the user. Terminals and agent apps (Claude, Codex, "
+        "Terminal, iTerm, Ghostty, cmux, Warp) cannot be the app under test. One scroll step "
+        "moves as far as the app's own scroll unit, sometimes more than a screen; check what "
+        "arrived. Some apps ignore shortcuts while in the background: press the on-screen "
+        "control instead. No install, data clearing, permission granting, logs or recording. "
+        "When `--platform web` cannot reach something (Chrome's own pages, file pickers, system "
+        "prompts), switch to `--platform macos` with `platforms.macos.app: com.google.Chrome`. "
+        "Details: `docs/macos.md`."
     )
     p.append("")
     p.append("## Web browsers (`--platform web`)")
@@ -2364,7 +2387,7 @@ AUA MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`; act by ID.
 
 ## Select the platform first
 
-`--platform android|ios|ios-device|web` before every subcommand, or `device.platform`
+`--platform android|ios|ios-device|macos|web` before every subcommand, or `device.platform`
 in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
 
 - Android: default; selects/provisions a free device. `--app` selects; `--apk` installs.
@@ -2374,7 +2397,7 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   leaving the simulator booted. iPhone screenshots: `--platform ios-device`.
 - Web: configure `platforms.web.url`; omit `device.serial` for agent slots.
   Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
-  Attach via `existing-chrome` (approved tab, extension only) or `existing-cdp` (local endpoint,
+  Attach via `existing-chrome` (extension only) or `existing-cdp` (local endpoint,
   `web` extra, no browser download). Attachments are exclusive.
   Read `meta.browser_diagnostics`. MCP: `--tool-profile web`.
 

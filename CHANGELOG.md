@@ -11,6 +11,17 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `--platform macos` drives any Mac app's window through Peekaboo, in the background, with the
+  usual commands: `analyze`, taps by text or `--rid`, typing, key chords such as `cmd+o`, scrolling,
+  and `app launch`/`app stop`. An open sheet or a macOS permission prompt replaces the window in
+  `analyze`. Agents decline prompts on their own and press Allow only with
+  `platforms.macos.allow_os_prompts: true`; they never type into password prompts, never answer a
+  prompt about a terminal or agent app, and never drive terminals or agent apps.
+  `aua --platform macos doctor` checks Peekaboo, Screen Recording and Accessibility, and
+  `doctor --fix` opens the missing Settings pane. See `docs/macos.md`.
+
 ### Changed
 
 - `aua doctor` now prints every platform check, such as `xcrun` and `axe` on iOS, instead of only

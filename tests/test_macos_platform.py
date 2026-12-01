@@ -1,0 +1,522 @@
+"""The macOS adapter drives Peekaboo through one seam and never presses what it must not."""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from android_ui_analyser.config import Config
+from android_ui_analyser.errors import ConfigError, DeviceError
+from android_ui_analyser.platforms import (
+    AttachedTargetCase,
+    PlatformFactory,
+    macos_tree,
+    registry,
+    run_attached_target_conformance,
+)
+from android_ui_analyser.platforms.geometry import DisplayGeometry
+from android_ui_analyser.platforms.ios_tools import CommandResult
+from android_ui_analyser.platforms.macos import MacPlatform
+from android_ui_analyser.platforms.macos_runtime import MacRuntime
+from android_ui_analyser.platforms.macos_tools import MacTools
+
+APP_ID = "com.example.Notes"
+PID = 501
+WINDOW_ID = 77
+WINDOW = (100, 50, 400, 300)  # global points: x, y, width, height
+SCALE = 2
+
+
+def _png(width: int, height: int, shade: int) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), (shade, shade, shade)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _element(
+    elem_id: str,
+    ax_role: str,
+    bounds: tuple[float, float, float, float],
+    *,
+    label: str | None = None,
+    role_description: str | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    x, y, width, height = bounds
+    node: dict[str, Any] = {
+        "id": elem_id,
+        "ax_role": ax_role,
+        "role": ax_role.removeprefix("AX").lower(),
+        "label": label,
+        "role_description": role_description,
+        "bounds": {"x": x, "y": y, "width": width, "height": height},
+    }
+    node.update(extra)
+    return node
+
+
+class FakeMac:
+    """A scripted Mac: answers Peekaboo, sw_vers, open and the pasteboard from memory."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.inputs: dict[int, bytes] = {}
+        self.frontmost = APP_ID
+        self.scroll_offset = 0.0
+        self.field_value = ""
+        self.clipboard = ""
+        self.snapshots = 0
+        self.prompt: dict[str, Any] | None = None
+        self.sheet = False
+        self.failures: dict[str, dict[str, Any]] = {}
+        self.permissions = {"Screen Recording": True, "Accessibility": True}
+
+    # -- the seam --------------------------------------------------------------------------
+
+    def run(
+        self, argv: Sequence[str], *, timeout_s: float, input_bytes: bytes | None = None
+    ) -> CommandResult:
+        argv = tuple(argv)
+        self.calls.append(argv)
+        if input_bytes is not None:
+            self.inputs[len(self.calls) - 1] = input_bytes
+        tool = Path(argv[0]).name
+        if tool == "peekaboo":
+            return self._peekaboo(argv, argv[1:])
+        if tool == "sw_vers":
+            return self._ok(argv, b"27.2.1\n")
+        if tool == "open":
+            return self._ok(argv)
+        if tool == "pbcopy":
+            self.clipboard = (input_bytes or b"").decode()
+            return self._ok(argv)
+        if tool == "pbpaste":
+            return self._ok(argv, self.clipboard.encode())
+        raise AssertionError(f"unexpected host tool {argv!r}")
+
+    @staticmethod
+    def _ok(argv: tuple[str, ...], stdout: bytes = b"") -> CommandResult:
+        return CommandResult(argv=argv, returncode=0, stdout=stdout, stderr=b"")
+
+    def _reply(self, argv: tuple[str, ...], data: dict[str, Any]) -> CommandResult:
+        return self._ok(argv, json.dumps({"success": True, "data": data}).encode())
+
+    def _error(self, argv: tuple[str, ...], error: dict[str, Any]) -> CommandResult:
+        return CommandResult(
+            argv=argv,
+            returncode=1,
+            stdout=json.dumps({"success": False, "error": error}).encode(),
+            stderr=b"",
+        )
+
+    def _peekaboo(self, argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
+        if args == ("--version",):
+            return self._ok(argv, b"Peekaboo 4.9.10\n")
+        assert args[-1] == "--json", args
+        command = " ".join(args[:2])
+        if command in self.failures:
+            return self._error(argv, self.failures[command])
+        if args[0] == "see":
+            return self._see(argv, args)
+        if command == "dialog list":
+            if self.prompt is None:
+                return self._error(argv, {"code": "UNKNOWN_ERROR", "message": "No active dialog"})
+            return self._reply(argv, {"discovery": {"dialogs": [self.prompt]}})
+        if command == "window list":
+            sheet = {"window_id": 91, "bounds": {"x": 200, "y": 80, "width": 200, "height": 120}}
+            main = {"window_id": WINDOW_ID, "bounds": dict(zip("xy", WINDOW[:2], strict=True))}
+            return self._reply(argv, {"windows": [main, sheet]})
+        if command == "app list":
+            return self._reply(argv, {"apps": [{"bundle_id": self.frontmost, "is_active": True}]})
+        if command in {"app launch", "app quit"}:
+            return self._reply(argv, {})
+        if command == "permissions --json":
+            entries = [
+                {"name": name, "isGranted": granted} for name, granted in self.permissions.items()
+            ]
+            return self._reply(argv, {"permissions": entries})
+        if args[0] == "type":
+            self.field_value = args[1]
+            return self._reply(argv, {})
+        if args[0] == "scroll":
+            ticks = int(args[args.index("--amount") + 1])
+            direction = args[args.index("--direction") + 1]
+            self.scroll_offset += ticks * 20 * (1 if direction == "down" else -1)
+            return self._reply(argv, {})
+        if args[0] in {"click", "press"}:
+            return self._reply(argv, {})
+        raise AssertionError(f"unexpected peekaboo call {args!r}")
+
+    def _app_elements(self) -> list[dict[str, Any]]:
+        elements = [
+            _element("elem_0", "AXWindow", WINDOW, label="Notes"),
+            _element(
+                "elem_1",
+                "AXButton",
+                (120, 100, 60, 30),
+                label="Continue",
+                identifier="continue",
+                is_actionable=True,
+            ),
+            _element(
+                "elem_2",
+                "AXTextField",
+                (120, 150, 200, 24),
+                label="Email",
+                value=self.field_value or None,
+                is_actionable=True,
+            ),
+            _element(
+                "elem_3",
+                "AXScrollArea",
+                (100, 200, 400, 150),
+                label="scroll area",
+                role_description="scroll area",
+                identifier="_NS:12",
+            ),
+            _element(
+                "elem_4", "AXGroup", (100, 200, 400, 40), label="group", role_description="group"
+            ),
+            _element(
+                "elem_5", "AXStaticText", (110, 220 - self.scroll_offset, 100, 20), label="Row 1"
+            ),
+            _element(
+                "elem_6",
+                "AXCheckBox",
+                (300, 100, 20, 20),
+                label="Bold",
+                value="1",
+                is_actionable=True,
+            ),
+            _element("elem_7", "AXRulerMarker", (300, 130, 4, 4), label="12.5"),
+        ]
+        if self.sheet:
+            elements.append(_element("elem_8", "AXSheet", (200, 80, 200, 120), label="save"))
+        return elements
+
+    def _see(self, argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
+        self.snapshots += 1
+        path = Path(args[args.index("--path") + 1])
+        if "--window-id" in args and args[args.index("--window-id") + 1] != str(WINDOW_ID):
+            window = (200, 80, 200, 120)
+            elements = [
+                _element(
+                    "elem_1", "AXButton", (220, 160, 60, 24), label="Delete", is_actionable=True
+                )
+            ]
+            if self.prompt is not None:
+                window = (300, 200, 260, 223)
+                elements = [
+                    _element(
+                        "elem_1",
+                        "AXStaticText",
+                        (320, 300, 200, 20),
+                        label=self.prompt["elements"]["staticTexts"][0],
+                    ),
+                    _element(
+                        "elem_2",
+                        "AXButton",
+                        (315, 378, 112, 30),
+                        label="Don’t Allow",
+                        is_actionable=True,
+                    ),
+                    _element(
+                        "elem_3", "AXButton", (433, 378, 112, 30), label="Allow", is_actionable=True
+                    ),
+                ]
+        else:
+            window = WINDOW
+            elements = self._app_elements()
+        x, y, width, height = window
+        path.write_bytes(_png(width * SCALE, height * SCALE, 200 + int(self.scroll_offset) % 50))
+        return self._reply(
+            argv,
+            {
+                "snapshot_id": f"ps1_{self.snapshots}",
+                "coordinate_context": {
+                    "logical_bounds": [[x, y], [width, height]],
+                    "window": {"window_id": WINDOW_ID},
+                },
+                "target_receipt": {"pid": PID, "window_id": WINDOW_ID},
+                "ui_elements": elements,
+            },
+        )
+
+    def argv_of(self, *prefix: str) -> list[tuple[str, ...]]:
+        named = [(Path(call[0]).name, *call[1:]) for call in self.calls]
+        return [call for call in named if call[: len(prefix)] == prefix]
+
+
+def _prompt(text: str, owner: str = "com.apple.UserNotificationCenter") -> dict[str, Any]:
+    return {
+        "owner": {"bundleIdentifier": owner, "processIdentifier": 900},
+        "elements": {
+            "buttons": [{"title": "Don’t Allow"}, {"title": "Allow"}],
+            "staticTexts": [text],
+            "resolvedTarget": {"target": {"identity": {"windowID": 4229}}},
+        },
+    }
+
+
+def _config(tmp_path: Path, **platform_options: Any) -> Config:
+    return Config.model_validate(
+        {
+            "device": {"platform": "macos"},
+            "platforms": {"macos": platform_options},
+            "cache": {"dir": str(tmp_path / "cache")},
+            "memory": {"enabled": False},
+            "lease": {"enabled": False},
+            "teardown": {"enabled": False},
+            "ocr": {"enabled": False},
+            "perf": {"prefetch": False, "predictive_prefetch": False, "auto_daemon": False},
+        }
+    )
+
+
+@pytest.fixture
+def mac(monkeypatch: pytest.MonkeyPatch) -> FakeMac:
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: pytest.fail(f"real process invoked: {a!r}")
+    )
+    monkeypatch.setattr("android_ui_analyser.platforms.macos.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("shutil.which", lambda name: f"/fake/bin/{name}")
+    return FakeMac()
+
+
+def _adapter(tmp_path: Path, mac: FakeMac, **options: Any) -> MacPlatform:
+    platform = MacPlatform(_config(tmp_path), runner=mac)
+    platform.options = platform.validate_options({"app": APP_ID, **options})
+    platform.validate_declared_capabilities()
+    return platform
+
+
+def _runtime(tmp_path: Path, mac: FakeMac, **options: Any) -> MacRuntime:
+    runtime = _adapter(tmp_path, mac, **options).connect("mac")
+    assert isinstance(runtime, MacRuntime)
+    return runtime
+
+
+def _center(runtime: MacRuntime, text: str) -> tuple[int, int]:
+    bounds = runtime.find_text(text, match="exact")
+    assert bounds is not None, text
+    return (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
+
+
+def test_macos_is_a_built_in_platform(tmp_path: Path, mac: FakeMac) -> None:
+    assert "macos" in registry.available_platforms()
+    assert isinstance(PlatformFactory(_config(tmp_path)).create(), MacPlatform)
+
+
+def test_macos_options_are_closed_and_typed(tmp_path: Path) -> None:
+    platform = MacPlatform(_config(tmp_path))
+
+    assert dict(platform.validate_options({"app": " TextEdit ", "allow_os_prompts": True})) == {
+        "app": "TextEdit",
+        "allow_os_prompts": True,
+    }
+    with pytest.raises(ConfigError, match="does not accept options: url"):
+        platform.validate_options({"url": "x"})
+    with pytest.raises(ConfigError, match="allow_os_prompts"):
+        platform.validate_options({"allow_os_prompts": "yes"})
+
+
+def test_the_attached_target_profile_passes_through_the_engine(
+    tmp_path: Path, mac: FakeMac
+) -> None:
+    report = run_attached_target_conformance(
+        _adapter(tmp_path, mac),
+        AttachedTargetCase(
+            target_id="mac",
+            element_text="Continue",
+            expected_bounds=(40, 100, 160, 160),
+            expected_app_id=APP_ID,
+            require_non_identity_geometry=True,
+            input_element_text="Email",
+            key_name="enter",
+            expected_scrollable_bounds=(0, 300, 800, 600),
+            unsupported_capability="device.logs",
+        ),
+    )
+
+    assert report.screenshot_size == (800, 600)
+    assert "engine-verified-swipe" in report.checks
+    # A tap on a named control presses that element in the background, not a point.
+    assert mac.argv_of("peekaboo", "click", "--on", "elem_1")
+    assert mac.argv_of("peekaboo", "press")[0][:3] == ("peekaboo", "press", "return")
+    typed = mac.argv_of("peekaboo", "type")[0]
+    assert typed[:5] == ("peekaboo", "type", "aua conformance", "--window-id", str(WINDOW_ID))
+
+
+def test_the_tree_keeps_named_and_actionable_elements_only(tmp_path: Path, mac: FakeMac) -> None:
+    runtime = _runtime(tmp_path, mac)
+    tree = macos_tree.normalize(
+        runtime.dump_hierarchy(), runtime.window_size(), geometry=runtime.display_geometry()
+    )
+
+    texts = [element.text for element in tree.elements]
+    assert "Notes" not in texts  # the window itself
+    assert "group" not in texts and "12.5" not in texts  # role-name fallbacks and rulers
+    scroll = next(element for element in tree.elements if element.type == "ScrollArea")
+    assert scroll.text is None and scroll.resource_id is None and scroll.scrollable
+    bold = next(element for element in tree.elements if element.text == "Bold")
+    assert bold.checkable and bold.checked
+
+
+def test_a_swipe_up_scrolls_the_content_down(tmp_path: Path, mac: FakeMac) -> None:
+    runtime = _runtime(tmp_path, mac)
+    runtime.dump_hierarchy()
+
+    runtime.swipe(400, 560, 400, 360)
+
+    scroll = mac.argv_of("peekaboo", "scroll")[0]
+    assert scroll[scroll.index("--direction") + 1] == "down"
+    assert scroll[scroll.index("--amount") + 1] == "1"
+    assert scroll[scroll.index("--on") + 1] == "elem_3"
+
+
+def test_agent_hosts_and_terminals_are_never_driven(tmp_path: Path, mac: FakeMac) -> None:
+    mac.frontmost = "com.cmuxterm.app"
+    runtime = _adapter(tmp_path, mac).connect("mac")
+    runtime._app = None  # type: ignore[attr-defined]
+
+    with pytest.raises(DeviceError) as observed:
+        runtime.dump_hierarchy()
+    assert observed.value.code == "app_not_allowed"
+    with pytest.raises(DeviceError):
+        runtime.launch_app("com.anthropic.claudefordesktop")
+    assert not mac.argv_of("peekaboo", "app", "launch")
+
+
+def test_a_permission_prompt_is_observed_instead_of_the_app(tmp_path: Path, mac: FakeMac) -> None:
+    mac.prompt = _prompt("“Notes” would like to access your contacts.")
+    runtime = _runtime(tmp_path, mac)
+
+    envelope = json.loads(runtime.dump_hierarchy())
+
+    assert envelope["system"] is True
+    assert envelope["app_id"] == "com.apple.UserNotificationCenter"
+    assert mac.argv_of("peekaboo", "see", "--window-id", "4229")
+
+
+def test_declining_a_prompt_needs_no_opt_in_but_allowing_does(tmp_path: Path, mac: FakeMac) -> None:
+    mac.prompt = _prompt("“Notes” would like to access your contacts.")
+    runtime = _runtime(tmp_path, mac)
+    runtime.dump_hierarchy()
+
+    with pytest.raises(DeviceError) as refused:
+        runtime.click(*_center(runtime, "Allow"))
+    assert refused.value.code == "os_prompt_needs_user"
+
+    runtime.click(*_center(runtime, "Don’t Allow"))
+    assert len(mac.argv_of("peekaboo", "click")) == 1
+
+
+def test_allow_os_prompts_lets_agents_press_allow(tmp_path: Path, mac: FakeMac) -> None:
+    mac.prompt = _prompt("“Notes” would like to access your contacts.")
+    runtime = _runtime(tmp_path, mac, allow_os_prompts=True)
+    runtime.dump_hierarchy()
+
+    runtime.click(*_center(runtime, "Allow"))
+
+    assert mac.argv_of("peekaboo", "click", "--on", "elem_3")
+
+
+def test_a_prompt_about_a_terminal_or_agent_app_is_left_to_the_user(
+    tmp_path: Path, mac: FakeMac
+) -> None:
+    mac.prompt = _prompt("“Terminal” wants access to control “System Events”.")
+    runtime = _runtime(tmp_path, mac, allow_os_prompts=True)
+    runtime.dump_hierarchy()
+
+    with pytest.raises(DeviceError) as refused:
+        runtime.click(*_center(runtime, "Allow"))
+    assert refused.value.code == "os_prompt_needs_user"
+    assert not mac.argv_of("peekaboo", "click")
+
+
+def test_agents_never_type_into_a_password_prompt(tmp_path: Path, mac: FakeMac) -> None:
+    mac.prompt = _prompt("Notes wants to make changes.", owner="com.apple.SecurityAgent")
+    runtime = _runtime(tmp_path, mac, allow_os_prompts=True)
+    runtime.dump_hierarchy()
+
+    with pytest.raises(DeviceError) as refused:
+        runtime.send_text("hunter2")
+    assert refused.value.code == "os_password_refused"
+    assert not mac.argv_of("peekaboo", "type")
+
+
+def test_an_open_sheet_is_observed_as_its_own_window(tmp_path: Path, mac: FakeMac) -> None:
+    mac.sheet = True
+    runtime = _runtime(tmp_path, mac)
+
+    envelope = json.loads(runtime.dump_hierarchy())
+
+    assert [element["label"] for element in envelope["elements"]] == ["Delete"]
+    assert runtime.window_size() == (400, 240)
+    assert mac.argv_of("peekaboo", "see", "--window-id", "91")
+
+
+def test_a_button_that_closes_its_window_still_counts_as_pressed(mac: FakeMac) -> None:
+    mac.failures["click --on"] = {
+        "code": "INTERACTION_FAILED",
+        "message": "Snapshot is stale",
+        "mutation_dispatched": True,
+    }
+    tools = MacTools(mac)
+
+    assert tools.peekaboo("click", "--on", "elem_1") == {}
+
+    mac.failures["click --on"]["mutation_dispatched"] = False
+    with pytest.raises(DeviceError, match="Snapshot is stale"):
+        tools.peekaboo("click", "--on", "elem_1")
+
+
+def test_doctor_points_at_the_missing_permission(tmp_path: Path, mac: FakeMac) -> None:
+    mac.permissions["Accessibility"] = False
+
+    checks = _adapter(tmp_path, mac).doctor_checks()
+
+    assert checks["peekaboo"]["ok"]
+    assert checks["screen_recording"]["ok"]
+    assert not checks["accessibility"]["ok"]
+    assert "Privacy_Accessibility" in checks["accessibility"]["hint"]
+
+
+def test_find_text_reads_the_same_elements_as_analyze() -> None:
+    raw = macos_tree.envelope(
+        [_element("elem_1", "AXButton", (120, 100, 60, 30), label="Continue", is_actionable=True)],
+        app_id=APP_ID,
+        window=WINDOW,
+    )
+    geometry = DisplayGeometry.scaled(
+        native_size=(400, 300), canonical_size=(800, 600), offset=(-200, -100)
+    )
+
+    assert macos_tree.find_bounds(raw, (800, 600), geometry=geometry, query="Cont") == (
+        40,
+        100,
+        160,
+        160,
+    )
+    assert macos_tree.find_bounds(raw, (800, 600), geometry=geometry, query="Missing") is None
+
+
+def test_doctor_fix_opens_the_settings_pane_of_a_missing_permission(
+    tmp_path: Path, mac: FakeMac
+) -> None:
+    mac.permissions["Screen Recording"] = False
+
+    report = _adapter(tmp_path, mac).doctor_fix()
+
+    assert [item["steps"][0]["ok"] for item in report["fixed"]] == [True]
+    assert mac.argv_of(
+        "open", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+    )
+    assert "Accessibility is already granted" in report["skipped"]

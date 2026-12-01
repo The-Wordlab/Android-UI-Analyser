@@ -2,7 +2,7 @@
 
 > **The android in the name is your AI agent, not the platform.** Read it as "a UI analyser for
 > androids": the robot is the one looking, and what it looks at can be Android, an iOS simulator,
-> or the web.
+> a Mac app, or the web.
 
 `aua` is a configurable CLI that gives an AI agent structured "what's on screen and where" for
 Android, iOS-simulator, and web UI testing. It reads the native accessibility/view hierarchy or
@@ -59,6 +59,7 @@ You do **not** need Android Studio's IDE, Gradle, or the app's source code — `
 
 Optional, only for specific features:
 - **Xcode 26+ and [AXe](https://github.com/cameroncooke/AXe)** (`./install.sh --with-ios`, or `aua --platform ios doctor --fix`) — only for [iOS simulators](#ios-simulators) via `--platform ios`.
+- **[Peekaboo](https://github.com/openclaw/Peekaboo)** (`brew install openclaw/tap/peekaboo`) — only for [Mac apps](#mac-apps) via `--platform macos`.
 - **Playwright plus a supported browser** — only for [web pages](#web-browsers) via
   `--platform web`; install the `web` extra and run `playwright install chromium`, or use an
   installed Chrome channel.
@@ -1339,6 +1340,27 @@ aua --platform ios-device session finish --phase-done 'phase_1=Current screen ca
 This requires a connected, trusted device with Developer Mode and an Xcode version supporting
 CoreDevice screenshot capture. It exposes only `ui.screenshot`: no UI hierarchy, taps, or app
 navigation. The screenshot preserves the screen currently open on the phone.
+
+## Mac apps
+
+The built-in `macos` platform drives any app on this Mac through
+[Peekaboo](https://github.com/openclaw/Peekaboo), in the background: the cursor does not move and
+your front app stays in front.
+
+```bash
+brew install openclaw/tap/peekaboo
+aua --platform macos doctor                       # Peekaboo, Screen Recording, Accessibility
+aua --platform macos app launch com.apple.TextEdit
+aua --platform macos analyze
+aua --platform macos tap-and-analyze --rid NewDocumentButton
+aua --platform macos key-and-analyze cmd+o
+```
+
+When a sheet or a macOS permission prompt opens, `analyze` shows it instead of the window. Agents
+press a prompt's decline button on their own and press Allow only with
+`platforms.macos.allow_os_prompts: true`. They never type into password prompts and never drive
+terminals or agent apps. It is also the way out when `--platform web` cannot reach something:
+Chrome's own pages, file pickers and system prompts. Details: [docs/macos.md](docs/macos.md).
 
 ## Web browsers
 

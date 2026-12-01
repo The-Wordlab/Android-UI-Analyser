@@ -1,7 +1,7 @@
 ---
 name: android-ui-analyser
 description: >-
-  Test, inspect and automate Android apps, iOS simulator apps, websites, web apps and
+  Test, inspect and automate Android apps, iOS simulator apps, Mac apps, websites, web apps and
   Chromium/Electron UIs with AUA MCP or CLI. Use for UI debugging, screenshots, verifying new
   features/fixes and browser console/network diagnostics. Also use for Compose previews, agent
   journeys and optional Android CLI tools. Not for general web research or backend tests except
@@ -15,7 +15,7 @@ AUA MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`; act by ID.
 
 ## Select the platform first
 
-`--platform android|ios|ios-device|web` before every subcommand, or `device.platform`
+`--platform android|ios|ios-device|macos|web` before every subcommand, or `device.platform`
 in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
 
 - Android: default; selects/provisions a free device. `--app` selects; `--apk` installs.
@@ -25,7 +25,7 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   leaving the simulator booted. iPhone screenshots: `--platform ios-device`.
 - Web: configure `platforms.web.url`; omit `device.serial` for agent slots.
   Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
-  Attach via `existing-chrome` (approved tab, extension only) or `existing-cdp` (local endpoint,
+  Attach via `existing-chrome` (extension only) or `existing-cdp` (local endpoint,
   `web` extra, no browser download). Attachments are exclusive.
   Read `meta.browser_diagnostics`. MCP: `--tool-profile web`.
 
