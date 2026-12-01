@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-01
+
 ### Added
 
 - `--platform macos` drives any Mac app's window through Peekaboo, in the background, with the
@@ -2180,5 +2182,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.50.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.50.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.51.0...HEAD
 [0.51.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.51.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.52.0
