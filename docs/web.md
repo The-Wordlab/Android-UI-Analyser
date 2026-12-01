@@ -210,7 +210,9 @@ platforms:
 
 AUA opens `url` in a new background tab of your Chrome and attaches to it by itself; there is
 nothing to click. Use `aua open-and-analyze <url>` to move that tab to other pages. The warm
-daemon keeps the tab for later commands, and the tab stays open after the session. The Chrome
+daemon keeps the tab for later commands, and the tab stays open after the session.
+`attach_timeout_ms` is capped at 45 s, so a failed attach reports its reason within the CLI's
+60 s call budget. The Chrome
 debugger banner is expected. **Detach** in the extension popup, `session finish`, stopping the
 daemon or closing the AUA process releases it; a killed process also closes the authenticated
 native bridge, which makes the extension detach automatically. If the loaded extension predates

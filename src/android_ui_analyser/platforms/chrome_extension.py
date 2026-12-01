@@ -91,6 +91,7 @@ _SELECT_CHOOSE_SCRIPT = r"""request => {
 }""".replace("SELECTS", _SELECTS)
 
 BRIDGE_PROTOCOL = 1
+_MAX_ATTACH_S = 45.0
 BRIDGE_HOST_NAME = "com.aua.chrome_bridge"
 ATTACHED_TARGET_ID = "existing-chrome"
 # Chrome answers a capture in well under a second while it draws the tab. A tab it is not
@@ -314,7 +315,10 @@ class ChromeBridgeServer:
             listener.bind(str(self.socket_path))
             os.chmod(self.socket_path, 0o600)
             listener.listen(1)
-            listener.settimeout(max(0.1, self.attach_timeout_ms / 1000))
+            # One deadline for the whole attach, inside the CLI's 60 s budget for a daemon call:
+            # past it the caller sees daemon_outcome_unknown instead of the reason.
+            deadline = time.monotonic() + min(self.attach_timeout_ms / 1000, _MAX_ATTACH_S)
+            listener.settimeout(max(0.1, deadline - time.monotonic()))
             token = secrets.token_urlsafe(32)
             self._publish_config(token)
             self._listener = listener
@@ -330,11 +334,11 @@ class ChromeBridgeServer:
                     + macos_fallback_hint()
                 )
                 raise DeviceError(
-                    "timed out waiting for a tab approved in the AUA Chrome extension",
+                    "Chrome did not attach the page AUA opened",
                     code="chrome_extension_not_attached",
                     hint=hint,
                 ) from None
-            peer.settimeout(max(1.0, self.attach_timeout_ms / 1000))
+            peer.settimeout(max(1.0, deadline - time.monotonic()))
             stream = peer.makefile("rb")
             hello = self._read_line(stream)
             if (
@@ -356,7 +360,7 @@ class ChromeBridgeServer:
                 daemon=True,
             )
             self._reader.start()
-            if not self._hello.wait(max(0.1, self.attach_timeout_ms / 1000)):
+            if not self._hello.wait(max(0.1, deadline - time.monotonic())):
                 raise DeviceError(
                     "the Chrome extension connected but did not attach the page",
                     code="chrome_extension_no_tab",

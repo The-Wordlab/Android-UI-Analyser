@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- `existing-chrome`: a failed attach now reports its reason within 45 s, inside the CLI's 60 s
+  budget for a call. An `attach_timeout_ms` set high (agents used 180000, from when a person had
+  to click Attach) made AUA wait that long twice, and the caller saw `daemon_outcome_unknown`
+  instead of the reason. The error no longer talks about approving a tab.
+
 ## [0.52.0] - 2026-12-01
 
 ### Added

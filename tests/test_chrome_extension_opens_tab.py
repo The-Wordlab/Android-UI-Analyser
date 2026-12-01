@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -123,13 +124,33 @@ def test_aua_asks_chrome_to_open_the_configured_url(tmp_path, monkeypatch) -> No
         open_url="https://example.com/a?b=1",
     )
 
-    with pytest.raises(DeviceError, match="timed out") as error:
+    with pytest.raises(DeviceError, match="did not attach") as error:
         server.start()
 
     page = commands[0][-1]
     assert page.startswith(f"chrome-extension://{EXTENSION_ID}/open.html#")
     assert urllib.parse.unquote(page.split("#", 1)[1]) == "https://example.com/a?b=1"
     assert "https://example.com/a?b=1" in str(error.value.hint)
+
+
+def test_a_long_attach_timeout_still_fails_inside_the_cli_call_budget(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "android_ui_analyser.platforms.chrome_extension.subprocess.run", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr("android_ui_analyser.platforms.chrome_extension._MAX_ATTACH_S", 0.3)
+    server = ChromeBridgeServer(
+        socket_path=Path("/tmp") / f"aua-open-test-{uuid.uuid4().hex[:8]}.sock",
+        config_path=tmp_path / "bridge.json",
+        attach_timeout_ms=180_000,
+        open_url="https://example.com/",
+    )
+    started = time.monotonic()
+
+    with pytest.raises(DeviceError, match="did not attach"):
+        server.start()
+
+    assert time.monotonic() - started < 5
 
 
 def test_aua_opens_the_web_store_copy_when_chrome_has_it(tmp_path, monkeypatch) -> None:
