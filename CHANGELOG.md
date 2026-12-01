@@ -11,6 +11,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `aua doctor` now prints every platform check, such as `xcrun` and `axe` on iOS, instead of only
+  the Android ones.
+
 ## [0.51.0] - 2026-12-01
 
 ### Changed

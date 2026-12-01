@@ -9009,6 +9009,14 @@ def _render_doctor_pretty(report: dict[str, Any]) -> str:
     u2 = checks.get("uiautomator2")
     if u2:
         lines.append(f"[{mark(u2.get('ok', False))}] uiautomator2  {u2.get('detail', '')}")
+    rendered = {"platform", "adb", "uiautomator2", "devices", "emulator", "proxy", "skills",
+                "skill", "policy", "providers", "providers_error", "ok"}
+    for name, check in checks.items():
+        if name in rendered or not isinstance(check, dict) or "ok" not in check:
+            continue
+        lines.append(f"[{mark(bool(check['ok']))}] {name:<13} {check.get('detail', '')}")
+        if check.get("hint"):
+            lines.append(f"               hint: {check['hint']}")
     dev = checks.get("devices", {})
     dev_detail = dev.get("detail", "")
     if isinstance(dev_detail, list):
