@@ -22,6 +22,11 @@ notes, so you can check for a newer version — and read what changed — withou
   `PLAYWRIGHT_MCP_EXTENSION_TOKEN` to skip Chrome's approval page. Needs the `web` extra. A
   failed attach says how to install it.
 
+### Removed
+
+- AUA's own Chrome extension, its native messaging host and the `aua browser extension status`
+  command. Remove "AUA" from chrome://extensions; the Playwright Extension replaces it.
+
 ## [0.52.1] - 2026-12-01
 
 ### Changed

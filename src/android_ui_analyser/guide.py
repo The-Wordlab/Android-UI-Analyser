@@ -451,8 +451,8 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "rid/text/desc targeting use the same observed-target checks as taps. Selection fires "
         "normal input/change events; it never types into global focus or replays arrow keys. "
         "Missing, ambiguous, disabled, multiple-select and non-select targets/options fail "
-        "before changing the choice. Isolated web and CDP support `ui.select`; the Chrome "
-        "extension bridge and adapters not declaring it refuse explicitly. Option contents "
+        "before changing the choice. Web supports `ui.select` in every connection; adapters "
+        "not declaring it refuse explicitly. Option contents "
         "are not auto-recorded into flows and are redacted as input in journals.",
     ),
     (
