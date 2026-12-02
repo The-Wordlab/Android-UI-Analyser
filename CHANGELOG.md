@@ -11,6 +11,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- The real-app controller can replay a cached route. A run that passes writes
+  `cached-route.json`, and `--cached-route` replays it on the next run of the same goal before
+  any model is asked, through the controller's own tool path. Each step finds its target again
+  by resource id, text or description. At the first step that no longer fits the screen, the
+  navigator and chat model take over, and the next passing run saves the repaired route.
+
 ### Fixed
 
 - Android session startup checks connected targets once when sweeping old cleanup records.

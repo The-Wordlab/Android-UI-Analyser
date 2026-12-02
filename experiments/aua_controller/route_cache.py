@@ -195,6 +195,12 @@ class RouteReplay:
             if action is not None:
                 self.serving = True
                 return action
+            if self.stopped is None:
+                # Every step fitted. In the run that recorded the route, the next move was the
+                # chat model's own (its checks and its finish claim), so give it this turn
+                # rather than first spending a navigator request on a screen it would decline.
+                self.serving = False
+                return None
         self.serving = False
         return await self.inner(result) if self.inner is not None else None
 

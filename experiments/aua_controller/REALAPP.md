@@ -190,6 +190,28 @@ recording stops → `session_finish allow_incomplete: true` releases the target 
 harness default so guest and limited-access scenarios do not silently receive capabilities their
 persona withholds.
 
+### Cached route (`route_cache.py`)
+
+A run whose judges return `pass` or `pass_with_warning` writes `cached-route.json`: its executed
+actions in order, each target named by what it looked like (resource id, text, description; an
+unlabelled icon by its type and exact bounds) instead of its per-observation `el:` id, and the
+exact goal it was recorded for. `--cached-route <file>` hands that file to the next run of the
+same goal; a file recorded for other goal words is refused and the run starts cold.
+
+The replay is a host: `RouteReplay` answers `host_next` before any model is asked, so each
+replayed action runs through the controller's own tool path and leaves the same journal entry,
+evidence frame, judge input and flow-export suffix as a model-chosen one. It finds each target on
+the screen in front of it and presses its fresh id. A target that is absent gets one
+`wait_and_analyze` (for its text, else for idle) and then ends the replay; so do an ambiguous
+match, a tool this run does not offer, an action AUA reports failed, and a second stale refusal.
+From that screen the run's own navigator and chat model carry on exactly as without a cache, and
+the goal prompt tells the model the replayed actions are done. When every step fitted, the next
+turn goes straight to the chat model, whose checks and finish claim followed the route in the run
+that recorded it, without a navigator request first. `result.route_cache` reports
+`steps`, `replayed` and where and why it `stopped`. Because the next passing run writes its own
+journal, a repaired route - prefix and repair together - replaces the old one; a failing run
+writes nothing.
+
 `--save-primary-flow` requests a replay candidate, not another acceptance criterion.
 If a complete clean controller journal cannot be exported with exact replay scope, the
 runner emits a sanitized `primary_flow_export: {status: unavailable, reason:
