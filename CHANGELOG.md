@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A real-app judge vote that answers `fail` while marking no contract criterion failed is asked
+  again, the same way as a vote that duplicates a criterion. One such vote, with every criterion
+  verified, turned a passing row into QA_ERROR.
 - The real-app judge is told when AUA reported an action failed, such as a swipe lost to a
   device reconnect. It used to read the failed action as done and the unchanged screen after it
   as the app's answer, so one vote refused a criterion that the retried action had proved.

@@ -187,6 +187,12 @@ def normalize_contract_answer(answer: dict[str, Any], expected: Sequence[str]) -
         "criterion_index": index, "result": "not_verified", "evidence": "Judge omitted this criterion; no evidence was supplied.",
     }) for index in range(len(expected))]
     statuses = [item.get("result") for item in result["criteria"]]
+    if result.get("verdict") == "fail" and "failed" not in statuses:
+        # A contract verdict fails on a criterion. Live on 2026-12-02 a vote answered fail at 0.99
+        # with every criterion verified and a reason describing success, and the row became
+        # QA_ERROR. Asked again it can name the criterion that failed or answer what it found.
+        raise RunError("verdict is fail but no criterion is failed: mark the criterion that failed, "
+                       "or give the verdict your criteria support")
     if "failed" in statuses:
         result["verdict"] = "fail"
     elif "not_verified" in statuses and result.get("verdict") in {"pass", "pass_with_warning"}:

@@ -686,6 +686,19 @@ def test_duplicate_criteria_fail_inside_the_repair_loop_not_after_it():
     assert result["verdict"] == "fail" and len(sender.payloads) == 2
 
 
+def test_a_fail_with_every_criterion_verified_is_asked_again():
+    contract = "- First surface.\n- Second surface."
+    shown = [{"criterion_index": 0, "result": "verified", "evidence": "first visible"},
+             {"criterion_index": 1, "result": "verified", "evidence": "second visible"}]
+    contradictory = {**verdict("fail", 0.99, ["Both surfaces are shown."]), "criteria": shown}
+    consistent = {**verdict("pass", 0.98, ["Both surfaces are shown."]), "criteria": shown}
+    sender = Sender([tool_reply("record_verdict", contradictory), tool_reply("record_verdict", consistent)])
+    result = asyncio.run(judge_outcome_votes(decider(sender), votes=1, goal="theme", final_frame=frame(),
+                                             contract=contract))
+    assert result["verdict"] == "pass" and len(sender.payloads) == 2
+    assert "no criterion is failed" in sender.payloads[1]["messages"][-1]["content"]
+
+
 def test_decider_rejects_bad_budgets_and_backends():
     with pytest.raises(RunError):
         Decider(Sender([]), model="m", backend="nowhere")
