@@ -296,15 +296,10 @@ def install_bundle(
     if grant_permissions:
         flags.append("-g")
     done = _adb(serial, "install", *flags, str(bundle), timeout_s=timeout_s)
-    blob = f"{done.stdout}\n{done.stderr}"
-    # Only an explicit `Failure` or a non-zero exit is a failure here. Treating any output
-    # containing "Error" as one misreads a successful install that happened to print a warning,
-    # and it is not needed: the engine re-reads the package manager afterwards, so an install that
-    # silently did not land is caught there rather than by guessing at adb's prose.
-    if done.returncode == 0 and "Failure" not in blob:
+    if not _install_failed(done):
         return
-    match = _FAILURE_RE.search(blob)
-    reason = match.group(1) if match else ""
+    blob = f"{done.stdout}\n{done.stderr}"
+    reason = _failure_reason(done)
     hint = (
         "Reinstall over a different signing key is impossible; pass --fresh to uninstall "
         "first (this wipes app data)."
@@ -319,6 +314,19 @@ def install_bundle(
         code="install_failed",
         hint=hint,
     )
+
+
+def _install_failed(done: subprocess.CompletedProcess[str]) -> bool:
+    # Only an explicit `Failure` or a non-zero exit is a failure here. Treating any output
+    # containing "Error" as one misreads a successful install that happened to print a warning,
+    # and it is not needed: the engine re-reads the package manager afterwards, so an install that
+    # silently did not land is caught there rather than by guessing at adb's prose.
+    return done.returncode != 0 or "Failure" in f"{done.stdout}\n{done.stderr}"
+
+
+def _failure_reason(done: subprocess.CompletedProcess[str]) -> str:
+    match = _FAILURE_RE.search(f"{done.stdout}\n{done.stderr}")
+    return match.group(1) if match else ""
 
 
 __all__ = [
