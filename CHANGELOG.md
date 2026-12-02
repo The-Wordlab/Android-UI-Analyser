@@ -23,6 +23,11 @@ notes, so you can check for a newer version — and read what changed — withou
   observation established, and how long the check waited. A failed readback gives a read-only
   next step.
 - Apple Vision OCR on macOS now passes native options when recognizing screenshot text.
+- An Android install that fails without a reason is tried once more after 10 s. Right after a
+  cold boot the device can drop a streamed install, and adb then prints only
+  `failed to install <apk>:`; the session used to give up there. An install the package manager
+  refuses with a code (no storage, wrong ABI, signature mismatch) still fails at once. If the
+  retry fails too, the error says the device gave no reason twice instead of ending on a colon.
 
 ## [0.52.1] - 2026-12-01
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 import struct
 import subprocess
+import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -295,25 +296,44 @@ def install_bundle(
         flags.append("-d")
     if grant_permissions:
         flags.append("-g")
-    done = _adb(serial, "install", *flags, str(bundle), timeout_s=timeout_s)
+    argv = ("install", *flags, str(bundle))
+    done = _adb(serial, *argv, timeout_s=timeout_s)
+    if _install_failed(done) and not _failure_reason(done):
+        # A failure without a reason is the device dropping the install, not the package manager
+        # refusing the APK: on a 1 GB emulator right after a cold boot, adb printed only
+        # "failed to install <apk>:" and the same install on the same image worked a minute
+        # later. A refusal names its code and is not retried, since trying again cannot change it.
+        time.sleep(_SILENT_FAILURE_PAUSE_S)
+        done = _adb(serial, *argv, timeout_s=timeout_s)
     if not _install_failed(done):
         return
-    blob = f"{done.stdout}\n{done.stderr}"
     reason = _failure_reason(done)
+    if not reason:
+        printed = " ".join(f"{done.stdout}\n{done.stderr}".split())
+        raise DeviceError(
+            f"installing {Path(bundle).name} on {serial} failed twice, "
+            f"{_SILENT_FAILURE_PAUSE_S:.0f} s apart, and the device gave no reason"
+            + (f" (adb printed: {printed})" if printed else ""),
+            code="install_failed",
+            hint="The device stopped answering during the install, which happens while it is "
+            "still settling after a cold boot or is short of memory. Start the session again; "
+            "if it keeps failing, give the emulator more RAM or free storage.",
+        )
     hint = (
         "Reinstall over a different signing key is impossible; pass --fresh to uninstall "
         "first (this wipes app data)."
         if reason == "INSTALL_FAILED_UPDATE_INCOMPATIBLE"
         else "Check the APK's ABI/minSdk against the target, then retry."
-        if reason
-        else "Run the same install by hand to see the package manager's own message."
     )
     raise DeviceError(
-        f"installing {Path(bundle).name} on {serial} failed"
-        + (f": {reason}" if reason else f": {blob.strip() or 'adb install failed'}"),
+        f"installing {Path(bundle).name} on {serial} failed: {reason}",
         code="install_failed",
         hint=hint,
     )
+
+
+#: How long the device gets to settle before the one retry of an install that failed silently.
+_SILENT_FAILURE_PAUSE_S = 10.0
 
 
 def _install_failed(done: subprocess.CompletedProcess[str]) -> bool:

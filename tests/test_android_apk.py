@@ -223,6 +223,48 @@ def test_signature_mismatch_names_the_only_recovery(adb, tmp_path) -> None:
     assert "--fresh" in (raised.value.hint or "")
 
 
+SILENT_FAILURE = (1, "Performing Streamed Install\n\n", "adb: failed to install /tmp/example-debug.apk: \n")
+
+
+def test_an_install_that_fails_without_a_reason_is_tried_once_more(adb, monkeypatch, tmp_path) -> None:
+    # Right after a cold boot the device can drop a streamed install and adb names no reason;
+    # the same install a little later works, so one retry turns a lost run into a slower one.
+    pauses: list[float] = []
+    monkeypatch.setattr(android_apk.time, "sleep", pauses.append)
+    fake = adb([SILENT_FAILURE, (0, "Performing Streamed Install\nSuccess\n", "")])
+
+    android_apk.install_bundle("emulator-5554", tmp_path / "example-debug.apk")
+
+    assert [command[3] for command in fake.commands] == ["install", "install"]
+    assert pauses == [android_apk._SILENT_FAILURE_PAUSE_S]
+
+
+def test_an_install_that_fails_twice_without_a_reason_says_so(adb, monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(android_apk.time, "sleep", lambda _seconds: None)
+    fake = adb([SILENT_FAILURE, SILENT_FAILURE])
+
+    with pytest.raises(DeviceError) as raised:
+        android_apk.install_bundle("emulator-5554", tmp_path / "example-debug.apk")
+
+    assert len(fake.commands) == 2
+    assert raised.value.code == "install_failed"
+    assert "failed twice" in raised.value.message
+    assert "gave no reason" in raised.value.message
+    assert "by hand" not in (raised.value.hint or "")
+
+
+def test_a_refusal_with_a_reason_is_not_retried(adb, monkeypatch, tmp_path) -> None:
+    pauses: list[float] = []
+    monkeypatch.setattr(android_apk.time, "sleep", pauses.append)
+    fake = adb([(1, "", "adb: failed to install: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n")])
+
+    with pytest.raises(DeviceError, match="INSTALL_FAILED_INSUFFICIENT_STORAGE"):
+        android_apk.install_bundle("emulator-5554", tmp_path / "example-debug.apk")
+
+    assert len(fake.commands) == 1
+    assert pauses == []
+
+
 def test_a_successful_install_that_prints_the_word_error_is_still_a_success(adb, tmp_path) -> None:
     # Only an explicit `Failure` or a non-zero exit is a failure; the engine re-reads the package
     # manager afterwards, so guessing at adb's prose would only invent false negatives.
