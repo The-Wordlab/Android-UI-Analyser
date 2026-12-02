@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judge is told when AUA reported an action failed, such as a swipe lost to a
+  device reconnect. It used to read the failed action as done and the unchanged screen after it
+  as the app's answer, so one vote refused a criterion that the retried action had proved.
 - Android session startup checks connected targets once when sweeping old cleanup records.
   Disconnected emulators keep their pending device changes for their next connection.
 - Cleanup preserves newer changes made by a subsequent lease holder. The watchdog backs off

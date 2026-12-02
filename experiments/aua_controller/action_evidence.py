@@ -61,6 +61,24 @@ def reported_app_stop(tool: Any, result: Any) -> bool:
             and result.get("action") == "app-stop")
 
 
+#: Reads and checks: an error from one of them is what it found, not an action that failed.
+NOT_ACTIONS = frozenset({"analyze_screen", "wait_and_analyze", "expect_and_analyze",
+                         "session_progress", "session_finish"})
+
+
+def reported_failure(tool: Any, result: Any) -> str | None:
+    """The error code of an action AUA attempted and reported failed, else None.
+
+    A selector refused before sending is not one: that is ``not_sent``, and nothing happened.
+    """
+    if tool in NOT_ACTIONS or not isinstance(result, dict) or result.get("ok") is True:
+        return None
+    error = result.get("error")
+    if not isinstance(error, dict) or definitive_selector_miss(result):
+        return None
+    return str(error.get("code") or "error")
+
+
 def definitive_selector_miss(result: Any) -> bool:
     """Recognize only AUA's pre-dispatch addressing refusal with a recovery observation."""
     if (not isinstance(result, dict) or result.get("ok") is True or result.get("mcp_is_error")
@@ -116,6 +134,10 @@ def judge_action_history(
             if definitive_selector_miss(record.get("result")):
                 # Dispatched to AUA, which refused it before sending: nothing was pressed.
                 action["not_sent"] = True
+            elif (code := reported_failure(record.get("tool"), record.get("result"))) is not None:
+                # Told as done, the unchanged screen after it read as the app's answer to it,
+                # and a vote refused a criterion the retry had proved.
+                action["failed_with"] = code
             if reported_app_stop(record.get("tool"), record.get("result")):
                 action["app_stopped"] = True
             actions.append(action)

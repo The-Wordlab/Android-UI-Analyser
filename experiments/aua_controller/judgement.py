@@ -1234,6 +1234,10 @@ def _story_action(action: dict[str, Any] | None, tool: str | None, chosen_on: An
         told = _story_action({key: value for key, value in action.items() if key != "not_sent"},
                              tool, chosen_on)
         return f"{told} -- AUA refused it before sending, so nothing was pressed"
+    if action is not None and action.get("failed_with"):
+        told = _story_action({key: value for key, value in action.items() if key != "failed_with"},
+                             tool, chosen_on)
+        return f"{told} -- AUA reported this action failed ({action['failed_with']})"
     if action is not None and action.get("app_stopped"):
         # A force-stop leaves no screen of its own, so it is usually in steps_not_shown; without
         # this the judge read a real cold restart as unproven.
