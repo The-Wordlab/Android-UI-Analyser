@@ -28,6 +28,7 @@ logger = logging.getLogger("android_ui_analyser.teardown_watchdog")
 # the holder is genuinely still working (fine — the next command's sweep will get it) or the
 # target is gone for good and the record is a museum piece.
 _MAX_LIFETIME_S = 24 * 3600.0
+_MAX_IDENTITY_RETRY_S = 300.0
 
 
 def run_watchdog(
@@ -41,7 +42,7 @@ def run_watchdog(
     poll_s: float = 15.0,
     max_lifetime_s: float = _MAX_LIFETIME_S,
 ) -> int:
-    from . import device_ledger, teardown
+    from . import device_ledger, leases, teardown
     from .platforms.identity import TargetRef
     from .platforms.options_transport import platform_options_fingerprint
 
@@ -59,13 +60,26 @@ def run_watchdog(
     )
     started = time.monotonic()
     platform = None
+    normal_poll = max(1.0, poll_s)
+    retry_delay = normal_poll
+    last_identity_errors: dict[str, str] = {}
 
     try:
         while True:
             pending = device_ledger.read_ledger(target)
             if not pending:
-                logger.info("teardown watchdog exit: nothing pending for %s", serial)
-                return 0
+                # A writer records first, then looks up this watchdog. It must either
+                # leave work we will see, or find the registration already retired.
+                with leases.host_transaction(
+                    lease_registry_dir or cache_dir, f"ledger|{target.storage_key}"
+                ):
+                    pending = device_ledger.read_ledger(target)
+                    if not pending:
+                        teardown._clear_watchdog_registration(
+                            target, pid=os.getpid(), options_fingerprint=options_fingerprint
+                        )
+                        logger.info("teardown watchdog exit: nothing pending for %s", serial)
+                        return 0
             if not device_ledger.options_match(pending, options_fingerprint):
                 logger.error(
                     "teardown watchdog refuses %s:%s: platform options do not match the "
@@ -87,31 +101,73 @@ def run_watchdog(
                 lease_registry_dir=lease_registry_dir,
                 grace_s=grace_s,
             )
-            if why is not None:
-                if platform is None:
-                    platform = _build_platform(
-                        cache_dir,
-                        target.platform,
-                        platform_options=effective_options,
-                    )
-                if platform is None:
-                    return 1
-                report = teardown.reap(
-                    target,
-                    platform=platform,
-                    cache_dir=cache_dir,
-                    lease_registry_dir=lease_registry_dir,
-                    grace_s=grace_s,
-                    options_fingerprint=options_fingerprint,
+            if why is None:
+                retry_delay = normal_poll
+                last_identity_errors.clear()
+                time.sleep(normal_poll)
+                continue
+            if platform is None:
+                platform = _build_platform(
+                    cache_dir,
+                    target.platform,
+                    platform_options=effective_options,
                 )
-                for item in report.get("undone", []):
-                    logger.warning("undid %s on %s: %s", item["kind"], serial, item["result"])
-                for item in report.get("failed", []):
-                    logger.error("could not undo %s on %s: %s", item["kind"], serial, item["error"])
-                if not device_ledger.read_ledger(target):
-                    logger.info("teardown watchdog exit: %s is clean", serial)
-                    return 0
-            time.sleep(max(1.0, poll_s))
+            if platform is None:
+                return 1
+            report = teardown.reap(
+                target,
+                platform=platform,
+                cache_dir=cache_dir,
+                lease_registry_dir=lease_registry_dir,
+                grace_s=grace_s,
+                options_fingerprint=options_fingerprint,
+            )
+            for item in report.get("undone", []):
+                logger.warning("undid %s on %s: %s", item["kind"], serial, item["result"])
+            identity_errors = {}
+            for item in report.get("failed", []):
+                code = item.get("code")
+                if code in ("target_instance_changed", "target_instance_unknown"):
+                    identity_errors[item["key"]] = code
+                    if last_identity_errors.get(item["key"]) == code:
+                        continue
+                logger.error(
+                    "could not undo %s on %s: %s",
+                    item.get("kind", item["key"]), serial, item["error"],
+                )
+            last_identity_errors = identity_errors
+            if "target_instance_changed" in identity_errors.values():
+                # Check the exact records under the writer's lock. A new undo (including
+                # a replacement with the same key) must keep its watchdog.
+                changed = {
+                    entry.key: entry for entry in pending
+                    if identity_errors.get(entry.key) == "target_instance_changed"
+                }
+                with leases.host_transaction(
+                    lease_registry_dir or cache_dir, f"ledger|{target.storage_key}"
+                ):
+                    remaining = device_ledger.read_ledger(target)
+                    if remaining and all(changed.get(entry.key) == entry for entry in remaining):
+                        teardown._clear_watchdog_registration(
+                            target, pid=os.getpid(), options_fingerprint=options_fingerprint
+                        )
+                        logger.warning(
+                            "teardown watchdog exit: %s has only undos for a different "
+                            "target instance; retained for deliberate recovery", serial,
+                        )
+                        return 1
+            if report.get("remaining") == 0:
+                continue  # Retire under the ledger lock after checking for new work.
+            if (
+                "target_instance_unknown" in identity_errors.values()
+                or report.get("retry_reason") == "target_unreachable"
+            ):
+                sleep_s = retry_delay
+                retry_delay = min(retry_delay * 2, max(normal_poll, _MAX_IDENTITY_RETRY_S))
+            else:
+                retry_delay = normal_poll
+                sleep_s = normal_poll
+            time.sleep(sleep_s)
     finally:
         teardown._clear_watchdog_registration(
             target,

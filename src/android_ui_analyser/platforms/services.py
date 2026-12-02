@@ -12,6 +12,7 @@ from inspect import Parameter, signature
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
+from ..errors import DeviceError
 from .supervision import TargetSupervisionStatus
 from .virtual_targets import (
     OwnedVirtualTargetStopRequest,
@@ -47,6 +48,37 @@ VIRTUAL_TARGETS: Final = "virtual_targets"
 VIRTUAL_DEVICES: Final = "virtual_devices"
 WEBVIEW: Final = "webview"
 DEVELOPMENT_TOOLS: Final = "development_tools"
+
+
+class ProxyProcessService(Protocol):
+    """The process-cleanup portion of the proxy service capability."""
+
+    def stop_owned_mitm(
+        self, cache_dir: Path, expected_pid: int, expected_port: int | None,
+    ) -> bool: ...
+
+
+class LegacyProxyService:
+    """Adapt API-v1 cache-scoped stop to the recorded proxy's cache and port."""
+
+    def __init__(self, service: Any) -> None:
+        self._service = service
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._service, name)
+
+    def stop_owned_mitm(
+        self, cache_dir: Path, expected_pid: int, expected_port: int | None,
+    ) -> bool:
+        if expected_pid < 2:
+            raise DeviceError("invalid proxy process identity", code="proxy_cleanup_incomplete")
+        # A previous stop may have removed its sidecars before ownership cleanup failed.
+        # Probe the PID alone so a closed listening socket is never mistaken for process exit.
+        if self._service.orphan_reason({"pid": expected_pid}, boot_id=None) is not None:
+            return False
+        if not expected_port or self._service.load_listen_port(cache_dir) != expected_port:
+            raise DeviceError("cannot identify the proxy process", code="proxy_cleanup_incomplete")
+        return bool(self._service.stop_mitm(cache_dir))
 
 
 @runtime_checkable
@@ -139,6 +171,7 @@ class TargetSupervisionService(Protocol):
 
 
 CAPABILITY_PROTOCOLS: dict[str, type[Any]] = {
+    PROXY: ProxyProcessService,
     DEVELOPMENT_TOOLS: DevelopmentToolsService,
     VIRTUAL_TARGETS: VirtualTargetsService,
     TARGET_SUPERVISION: TargetSupervisionService,
@@ -323,6 +356,7 @@ CAPABILITY_METHODS: dict[str, frozenset[str]] = {
             "save_record_window",
             "start_mitm",
             "stop_mitm",
+            "stop_owned_mitm",
             "tls_failures_in_log",
             "write_rules",
             "write_state",
@@ -441,6 +475,7 @@ __all__ = [
     "NETWORK",
     "NETWORK_PROFILES",
     "PROXY",
+    "ProxyProcessService",
     "TARGET_SUPERVISION",
     "VIRTUAL_DEVICES",
     "VIRTUAL_TARGETS",

@@ -304,6 +304,70 @@ def test_adopt_action_rejects_malformed_predicate_before_reading_the_device(tmp_
     assert dev.hierarchy_calls == 0
 
 
+def test_both_surfaces_adopt_the_final_timeout_evidence(monkeypatch) -> None:
+    from android_ui_analyser.mcp_server import _fold_action_until
+
+    predicate = "rid:Missing"
+    unknown = [{"term": predicate, "nearest": ["rid:Similar"]}]
+    wait = _awaited(
+        "timeout", observation=None, observation_present=False, unknown_selectors=unknown,
+        note="Final readback omitted.", wait_budget_ms=1500, wait_clamped_from_ms=30_000,
+        wait_ceiling_ms=1500, wait_ceiling_mode="fixed",
+    )
+    early = _tapped(
+        observation=_screen_with("Interim"),
+        observation_contract={
+            "produced_by": "tap", "reusable": True, "analyze_needed": False,
+            "reason": "early frame", "evidence_id": "early-frame",
+        },
+    )
+    mcp = _fold_action_until(
+        SimpleNamespace(await_predicate=lambda *a, **k: wait),
+        "tap_and_analyze", {"until": predicate}, early.model_dump(mode="json"),
+    )
+    cli, calls = _run(monkeypatch, early, (predicate, 30000, 50), wait)
+    assert len(calls) == 1
+    assert cli.observation_contract is not None
+    assert cli.observation_contract.analyze_needed and not cli.observation_contract.reusable
+    assert cli.observation_contract.evidence_id is None
+    assert cli.observation_contract.readiness == "unmet"
+    for response in (cli.model_dump(mode="json"), mcp):
+        assert response["ok"] and response["action"] == "tap"
+        assert response["unknown_selectors"] == unknown
+        assert response["observation"] is None
+        assert response["wait_budget_ms"] == 1500 and response["wait_clamped_from_ms"] == 30000
+        assert "Final readback omitted" in response["note"] and "Do not repeat" in response["note"]
+
+
+@pytest.mark.parametrize("known_error", [True, False])
+def test_wait_read_failure_preserves_cause_and_never_asks_to_retry_the_action(
+    monkeypatch, known_error
+) -> None:
+    from android_ui_analyser import cli
+    from android_ui_analyser.errors import AuaError, DeviceError
+    from android_ui_analyser.mcp_server import _fold_action_until
+
+    def fail(*args, **kwargs):
+        if known_error:
+            raise DeviceError("read failed", code="transport_read")
+        raise RuntimeError("read failed")
+
+    monkeypatch.setattr(cli, "_ENGINE", object())
+    monkeypatch.setattr(cli, "_UNTIL", ("rid:Destination", 500, 10))
+    monkeypatch.setattr(cli, "_route", fail)
+    with pytest.raises(AuaError) as cli_error:
+        cli._await_until(_tapped())
+    with pytest.raises(AuaError) as mcp_error:
+        _fold_action_until(
+            SimpleNamespace(await_predicate=fail),
+            "tap_and_analyze", {"until": "rid:Destination"}, _tapped().model_dump(mode="json"),
+        )
+    for err in (cli_error.value, mcp_error.value):
+        assert err.code == ("transport_read" if known_error else "internal_error")
+        assert "read failed" in err.message
+        assert "rid:Destination" in err.hint and "Do not repeat" in err.hint
+
+
 def test_failed_action_is_not_waited_on(monkeypatch) -> None:
     """Waiting after an action that never happened would just burn the whole budget."""
     out, calls = _run(

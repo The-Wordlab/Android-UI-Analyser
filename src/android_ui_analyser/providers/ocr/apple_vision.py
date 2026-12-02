@@ -46,6 +46,7 @@ class AppleVisionOcrProvider(OcrProvider):
 
         import Quartz
         import Vision
+        from Foundation import NSDictionary
 
         original_w = image.width
         original_h = image.height
@@ -60,7 +61,9 @@ class AppleVisionOcrProvider(OcrProvider):
 
         png_bytes = working.png_bytes
         ns_data = Quartz.CFDataCreate(None, png_bytes, len(png_bytes))
-        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(ns_data, {})
+        # Vision may query an absent option. A bridged Python dict raises for that key.
+        options = NSDictionary.dictionary()
+        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(ns_data, options)
 
         # Determine recognition level from settings
         level_str = self.settings.get("recognition_level", "accurate")

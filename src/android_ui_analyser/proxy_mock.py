@@ -738,32 +738,25 @@ def write_state(serial: str, state: dict[str, Any]) -> None:
 
 def read_state(serial: str) -> dict[str, Any] | None:
     path = state_path(serial)
-    if not path.is_file():
-        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return None
-    return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError) as exc:
+        raise DeviceError("could not read proxy ownership", code="proxy_state_unreadable") from exc
+    if not isinstance(data, dict):
+        raise DeviceError("invalid proxy ownership record", code="proxy_state_unreadable")
+    return data
 
 
 def clear_state(serial: str) -> None:
-    with contextlib.suppress(OSError):
-        state_path(serial).unlink()
+    state_path(serial).unlink(missing_ok=True)
 
 
 def pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True  # alive, just not ours to signal
-    except OSError:
-        return False
-    return True
+    from .leases import _process_exists
+
+    return pid > 0 and _process_exists(pid)
 
 
 def port_listening(port: int, *, timeout: float = 0.25) -> bool:
@@ -2120,43 +2113,100 @@ def start_mitm(
         )
     finally:
         log_fh.close()
-    pid_path(cache_dir).write_text(str(proc.pid), encoding="utf-8")
-    save_listen_port(cache_dir, listen)
-    time.sleep(0.4)
-    if proc.poll() is not None:
-        clear_listen_port(cache_dir)
-        with contextlib.suppress(OSError):
-            pid_path(cache_dir).unlink()
-        tail = ""
-        with contextlib.suppress(OSError):
-            tail = log.read_text(encoding="utf-8", errors="replace")[-800:]
-        raise UsageError(
-            f"mitmdump exited immediately (port {listen})",
-            hint=(
-                f"Last log lines ({log}):\n{tail}"
-                if tail
-                else f"Inspect {log}, or pass an explicit free `--port`."
-            ),
-        )
+    from .leases import host_transaction
+
+    with host_transaction(cache_dir, "proxy-process-sidecars"):
+        try:
+            pid_path(cache_dir).write_text(str(proc.pid), encoding="utf-8")
+            save_listen_port(cache_dir, listen)
+            time.sleep(0.4)
+            if proc.poll() is not None:
+                tail = ""
+                with contextlib.suppress(OSError):
+                    tail = log.read_text(encoding="utf-8", errors="replace")[-800:]
+                raise UsageError(
+                    f"mitmdump exited immediately (port {listen})",
+                    hint=(
+                        f"Last log lines ({log}):\n{tail}"
+                        if tail
+                        else f"Inspect {log}, or pass an explicit free `--port`."
+                    ),
+                )
+        except BaseException:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            pid_path(cache_dir).unlink(missing_ok=True)
+            port_path(cache_dir).unlink(missing_ok=True)
+            raise
     return proc.pid, listen
 
 
 def stop_mitm(cache_dir: Path) -> bool:
+    return stop_owned_mitm(cache_dir, None)
+
+
+def stop_owned_mitm(
+    cache_dir: Path, expected_pid: int | None, expected_port: int | None = None,
+) -> bool:
+    """Stop the recorded mitmdump; preserve sidecars if shutdown cannot be verified."""
+    from .leases import host_transaction
+
+    with host_transaction(cache_dir, "proxy-process-sidecars"):
+        return _stop_mitm_locked(cache_dir, expected_pid, expected_port)
+
+
+def _stop_mitm_locked(
+    cache_dir: Path, expected_pid: int | None, expected_port: int | None,
+) -> bool:
     path = pid_path(cache_dir)
-    if not path.is_file():
-        clear_listen_port(cache_dir)
-        return False
     try:
-        pid = int(path.read_text(encoding="utf-8").strip())
-    except ValueError:
+        cached_pid = int(path.read_text(encoding="utf-8").strip())
+    except FileNotFoundError:
+        cached_pid = None
+    except ValueError as exc:
+        raise DeviceError("invalid proxy process record", code="proxy_cleanup_incomplete") from exc
+    pid = expected_pid if expected_pid is not None else cached_pid
+    stopped = False
+    if pid is not None and pid > 1 and pid_alive(pid):
+        # A stale PID may already name a different service. The add-on path identifies the
+        # process this cache started even when another device has replaced its PID sidecar.
+        query = ["ps", "-ww", "-o", "command=", "-p", str(pid)]
+        if os.name == "nt":
+            query = [
+                "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}').CommandLine",
+            ]
+        try:
+            result = subprocess.run(query, capture_output=True, text=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise DeviceError("could not identify proxy process", code="proxy_cleanup_incomplete") from exc
+        if (result.returncode or not result.stdout.strip()) and pid_alive(pid):
+            raise DeviceError("could not identify proxy process", code="proxy_cleanup_incomplete")
+        matches_port = expected_port is None or re.search(
+            rf"(?:^|\s)-p\s+{int(expected_port)}(?:\s|$)", result.stdout,
+        )
+        if "mitmdump" in result.stdout and str(addon_path(cache_dir)) in result.stdout and matches_port:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            except OSError as exc:
+                raise DeviceError("could not stop proxy process", code="proxy_cleanup_incomplete") from exc
+            deadline = time.monotonic() + 3
+            while pid_alive(pid):
+                if os.name != "nt":
+                    with contextlib.suppress(ChildProcessError):
+                        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                            break
+                if time.monotonic() >= deadline:
+                    raise DeviceError("proxy process is still running", code="proxy_cleanup_incomplete")
+                time.sleep(0.05)
+            stopped = True
+    if cached_pid == pid and (expected_port is None or load_listen_port(cache_dir) in (None, expected_port)):
+        port_path(cache_dir).unlink(missing_ok=True)
         path.unlink(missing_ok=True)
-        clear_listen_port(cache_dir)
-        return False
-    with contextlib.suppress(Exception):
-        os.kill(pid, signal.SIGTERM)
-    path.unlink(missing_ok=True)
-    clear_listen_port(cache_dir)
-    return True
+    return stopped
 
 
 __all__ = [
@@ -2209,6 +2259,7 @@ __all__ = [
     "start_mitm",
     "state_path",
     "stop_mitm",
+    "stop_owned_mitm",
     "tls_failures_in_log",
     "write_rules",
     "write_state",

@@ -48,6 +48,7 @@ def _observation() -> dict[str, Any]:
     [
         {"settled_unmet": True},
         {"await_outcome": "timeout"},
+        {"await_outcome": "screen-changed"},
         {"await_outcome": "settled-unmet"},
         {"arrival": {"state": "transitioning"}},
         {"stale_risk": "the frame may predate the action"},

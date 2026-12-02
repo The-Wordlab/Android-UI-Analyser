@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from android_ui_analyser import device_ledger
-from android_ui_analyser.errors import UsageError
+from android_ui_analyser.errors import DeviceError, UsageError
 from conftest import FakeDevice, make_engine
 
 
@@ -52,7 +52,9 @@ class _FakeProxy:
         self.started.append(listen)
         return 4242, listen
 
-    def stop_mitm(self, cache_dir: Path) -> bool:
+    def stop_owned_mitm(
+        self, cache_dir: Path, expected_pid: int, expected_port: int | None,
+    ) -> bool:
         self.stopped += 1
         return True
 
@@ -131,8 +133,18 @@ def test_the_undo_is_journalled_before_the_device_is_touched(tmp_path: Path) -> 
 
     device.set_http_proxy = exploding_set_http_proxy  # type: ignore[method-assign]
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(DeviceError, match="rollback is incomplete"):
         engine.proxy_start(install_ca=False)
+
+    assert {e.key for e in device_ledger.read_ledger(device.serial)} >= {
+        "http_proxy", "reverse_port:49097", "host_proxy_process", "proxy_ownership",
+    }
+    assert proxy.state[device.serial]["port"] == 49097
+    assert proxy.stopped == 0
+    device.set_http_proxy = lambda _value: None  # type: ignore[method-assign]
+    assert engine.proxy_stop()["ok"]
+    assert device.removed == [49097]
+    assert device_ledger.read_ledger(device.serial) == []
 
     assert "http_proxy" in seen_when_device_changed, (
         "the record must already exist when the device call runs, or a crash there is "
@@ -183,3 +195,73 @@ def test_a_dead_foreign_proxy_is_reaped_before_a_new_one_starts(tmp_path: Path) 
 
     assert result["ok"] and proxy.started == [49097]
     assert proxy.state["emulator-5554"]["port"] == 49097, "ownership moved to this agent"
+
+def test_start_undoes_partial_wiring_immediately_when_target_recovers(tmp_path: Path) -> None:
+    device = _ReversingDevice(serial="proxy-partial")
+    proxy = _FakeProxy()
+    engine = _engine(tmp_path, proxy, device)
+
+    def reject_proxy(host_port: str | None) -> None:
+        if host_port:
+            raise DeviceError("setting refused")
+
+    device.set_http_proxy = reject_proxy  # type: ignore[method-assign]
+    with pytest.raises(DeviceError, match="setting refused"):
+        engine.proxy_start(install_ca=False)
+    assert device.removed == [49097]
+    assert not proxy.state
+    assert proxy.stopped == 1
+    assert device_ledger.read_ledger(device.serial) == []
+
+
+@pytest.mark.parametrize("operation", ["remove_reverse_port", "stop_owned_mitm", "clear_state"])
+def test_failed_stop_retains_a_retryable_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str,
+) -> None:
+    device = _ReversingDevice(serial="proxy-retry")
+    proxy = _FakeProxy()
+    engine = _engine(tmp_path, proxy, device)
+    engine.proxy_start(install_ca=False)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise DeviceError("cleanup failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(device if operation == "remove_reverse_port" else proxy, operation, fail)
+        with pytest.raises(DeviceError, match="cleanup failed"):
+            engine.proxy_stop()
+    assert device_ledger.read_ledger(device.serial)
+    assert proxy.state[device.serial]["port"] == 49097
+    assert engine.proxy_stop()["ok"]
+    assert device_ledger.read_ledger(device.serial) == []
+
+
+def test_start_retires_legacy_proxy_from_previous_boot_without_touching_its_tunnel(
+    tmp_path: Path,
+) -> None:
+    device = _ReversingDevice(serial="proxy-rebooted")
+    proxy = _FakeProxy()
+    proxy.state[device.serial] = {
+        "pid": 5555, "port": 40001, "boot_id": "previous-boot", "owner": "original-worker",
+    }
+    proxy.orphan = "device rebooted"
+    engine = _engine(tmp_path, proxy, device)
+    assert engine.proxy_start(install_ca=False)["ok"]
+    assert proxy.stopped == 1
+    assert device.removed == []
+    assert proxy.state[device.serial]["boot_id"] == "boot-1"
+
+
+def test_reboot_retires_process_and_preserves_device_undos(tmp_path: Path) -> None:
+    device = _ReversingDevice(serial="proxy-residue")
+    proxy = _FakeProxy()
+    engine = _engine(tmp_path, proxy, device)
+    engine.proxy_start(install_ca=False)
+    device.instance_token = lambda: "next-boot"  # type: ignore[method-assign]
+    proxy.orphan = "device rebooted"
+    with pytest.raises(DeviceError, match="device undos remain pending"):
+        engine.proxy_start(install_ca=False)
+    assert not device.removed
+    assert not proxy.state
+    assert proxy.stopped == 1
+    assert {e.kind for e in device_ledger.read_ledger(device.serial)} == {"http_proxy", "reverse_port"}

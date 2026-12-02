@@ -236,20 +236,12 @@ contract.
 
 ### Developer and source-install details
 
-If you are developing AUA itself, use one of the following editable-install paths.
-
-Base install (macOS / Apple Silicon, recommended extras — Python 3.11+ per
-[Prerequisites](#prerequisites)):
+For the locked contributor environment, follow [Working on `aua` itself](#working-on-aua-itself).
+For an editable install with pip on Python 3.11 or newer:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-uv pip install -e ".[dev,apple,rapidocr,audio,web]"
-```
-
-Or without uv:
-
-```bash
-pip install -e ".[dev,apple,rapidocr,audio,web]"
+python -m venv .venv
+.venv/bin/python -m pip install -e ".[dev,apple,rapidocr,audio,web,typesafe]"
 ```
 
 Global install (no extras):
@@ -258,7 +250,7 @@ Global install (no extras):
 uv tool install .        # or:  pipx install .
 ```
 
-**If you are going to edit the source, install it editable — once:**
+**To expose this checkout's editable CLI globally:**
 
 ```bash
 uv tool install --force --reinstall --editable .
@@ -525,32 +517,27 @@ aua devices     # aua's own device listing (serial, model, Android version)
 
 ## Working on `aua` itself
 
-Dependencies are locked (`uv.lock`) and the interpreter is pinned (`.python-version`), so
-everyone resolves the same versions:
+From each checkout or worktree, install the locked dependencies and test extras used by CI.
+The Apple extra applies on macOS. Chromium runs the live web regressions.
 
 ```bash
-# The test suite asserts apple-vision + rapidocr ARE available and paddle/easyocr are NOT
-# (tests/test_ocr.py), so sync exactly that set — `--all-extras` fails the
-# "provider unavailable" tests, and syncing none fails the "provider available" ones.
-uv sync --extra dev --extra apple --extra rapidocr --extra yolo
-
-uv run pytest          # test
-uv run ruff check src  # lint
-uv run aua analyze     # run the CLI from THIS tree
+uv sync --frozen --extra dev --extra apple --extra rapidocr --extra audio --extra web --extra typesafe
+.venv/bin/python -m playwright install chromium
+.venv/bin/pytest
+.venv/bin/ruff check .
+.venv/bin/mypy
+git config core.hooksPath .githooks
 ```
 
-Use `uv run`, not a hand-rolled `.venv`. `uv run` resolves the project from the working
-directory, so inside a **git worktree** you get that worktree's source. An editable install in
-a shared `.venv` points at whichever checkout created it, which silently tests the wrong tree —
-that has produced real false conclusions (a flag reported "missing" that was present all along).
+On a Linux host missing browser system libraries, use
+`.venv/bin/python -m playwright install --with-deps chromium`.
+To run CI's Android smoke test, boot an English-language API 34 emulator and run
+`AUA_BIN=.venv/bin/aua bash scripts/smoke-android-settings.sh` with `jq` on your path.
+It opens Connected devices in Settings, checks the destination, returns to Settings and verifies session cleanup.
 
-Two related traps:
-
-* **The daemon caches loaded modules.** After changing source, `aua daemon stop` — otherwise a
-  warm daemon keeps serving the old code.
-* **`.githooks/pre-commit` resolves `aua` from `PATH`**, which in a worktree is the *main*
-  checkout, so it can regenerate `SKILL.md` from the wrong tree. Regenerate manually
-  (`uv run aua guide --emit-skill <path>`) and commit with `--no-verify` if it interferes.
+The pre-commit hook uses the worktree's source and looks for tools in the worktree's virtual
+environment, then in the main checkout's environment. It regenerates the two skills and Codex
+metadata and runs Ruff and mypy when installed.
 
 ## Quickstart
 

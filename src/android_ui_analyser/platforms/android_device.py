@@ -2617,6 +2617,11 @@ class Uiautomator2Device(AndroidRuntimeBase):
             with contextlib.suppress(Exception):
                 self.shell("settings delete global http_proxy")
 
+        actual = self.shell("settings get global http_proxy").strip()
+        expected = {host_port} if host_port else {":0", "null"}
+        if actual not in expected:
+            raise DeviceError("Android did not apply the requested HTTP proxy setting")
+
     def adb_reverse(self, device_port: int, host_port: int) -> None:
         try:
             subprocess.run(  # noqa: S603
@@ -2639,13 +2644,17 @@ class Uiautomator2Device(AndroidRuntimeBase):
             ) from exc
 
     def adb_reverse_remove(self, device_port: int) -> None:
-        with contextlib.suppress(Exception):
-            subprocess.run(  # noqa: S603
-                ["adb", "-s", self.serial, "reverse", "--remove", f"tcp:{device_port}"],
-                check=False,
-                capture_output=True,
-                timeout=15,
+        target = f"tcp:{device_port}"
+        try:
+            proc = subprocess.run(  # noqa: S603
+                ["adb", "-s", self.serial, "reverse", "--remove", target],
+                capture_output=True, text=True, timeout=15, check=False,
             )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise DeviceError(f"could not remove reverse mapping {target}") from exc
+        # A retry after partial cleanup can legitimately find the listener already gone.
+        if proc.returncode and f"listener '{target}' not found" not in proc.stderr:
+            raise DeviceError(f"could not remove reverse mapping {target}: {proc.stderr.strip()}")
 
     def _logcat_dump(self, args: list[str]) -> str:
         if read_budget.current() is not None:

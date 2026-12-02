@@ -69,8 +69,17 @@ def build_observation_contract(
     }
     if isinstance(data.get("ok"), bool) and "action" in data:
         contract["action_succeeded"] = data["ok"]
+    outcome = data.get("await_outcome")
+    unmet = bool(data.get("settled_unmet")) or outcome in {
+        "timeout", "settled-unmet", "screen-changed"
+    }
     if observation is None:
-        if preserves_previous_observation(command):
+        if unmet:
+            contract.update(
+                readiness="unmet",
+                reason="the wait ended without confirming the condition or returning a final observation",
+            )
+        elif preserves_previous_observation(command):
             contract.update(
                 analyze_needed=False,
                 previous_observation_validity="unchanged",
@@ -98,8 +107,6 @@ def build_observation_contract(
         image_path = None
     arrival = _mapping(data.get("arrival"))
     arrival_state = arrival.get("state") or meta.get("arrival_state")
-    outcome = data.get("await_outcome")
-    unmet = bool(data.get("settled_unmet")) or outcome in {"timeout", "settled-unmet"}
     unconfirmed = bool(stale) or arrival_state in {
         "loading", "transitioning", "unconfirmed", "no_change"
     }

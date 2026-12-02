@@ -1091,6 +1091,10 @@ def _await_destination_changed(observation: AnalyzeResult, baseline: dict[str, A
     return int(baseline.get("count") or 0) != len(observation.elements)
 
 
+def _escape_await_literal(value: str) -> str:
+    return value.replace("\\", "\\\\").replace(",", "\\,")
+
+
 def _arrival_predicate_suggestions(
     observation: AnalyzeResult,
     baseline: dict[str, Any] | None,
@@ -1104,9 +1108,6 @@ def _arrival_predicate_suggestions(
     suggested: they are observation-local and are exactly what this recovery is meant to make
     unnecessary.
     """
-
-    def escaped(value: str) -> str:
-        return value.replace("\\", "\\\\").replace(",", "\\,")
 
     before_rids = {str(value) for value in (baseline or {}).get("rids") or [] if value}
     before_labels = {str(value) for value in (baseline or {}).get("labels") or [] if value}
@@ -1127,7 +1128,7 @@ def _arrival_predicate_suggestions(
         value = _label(value)
         if not value or len(value) > 120:
             return
-        predicate = f"{prefix}:{escaped(value)}"
+        predicate = f"{prefix}:{_escape_await_literal(value)}"
         key = predicate.casefold()
         if key not in seen:
             seen.add(key)
@@ -1622,14 +1623,14 @@ def await_predicate(
                             action_baseline,
                         )
                         satisfied_negatives = [
-                            term.text
+                            _escape_await_literal(term.text)
                             for term, row in zip(terms, destination_terms, strict=True)
                             if term.negated and row["satisfied"]
                         ]
                         corrected = ",".join([*suggestions[:1], *satisfied_negatives])
                         recommended_call = (
                             f"aua await-and-analyze {shlex.quote(corrected)} --observe"
-                            if corrected
+                            if suggestions
                             else None
                         )
                         mismatch: dict[str, Any] = {
@@ -1823,7 +1824,10 @@ def _await_result(
             "not repeat the action."
         )
         if call:
-            observed.note += f" If explicit validation is needed, use `{call}`."
+            observed.note += (
+                f" To verify this observed screen, use `{call}`. "
+                "The original arrival condition remains unmet."
+            )
     clamp = self._pending_wait_clamp
     # Consume-once: the engine outlives one command under the warm daemon, and a leftover
     # clamp would tell a later, unclamped wait that its budget had been cut.

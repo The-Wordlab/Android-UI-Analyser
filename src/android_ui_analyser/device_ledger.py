@@ -1437,11 +1437,19 @@ def replay(
             return replay(
                 ref, entries=entries, context=context, dry_run=dry_run, platform=platform
             )
-    pending = read_ledger(ref) if entries is None else entries
+    current = read_ledger(ref)
+    pending = current if entries is None else entries
     if context.target_ref != ref or any(
         (entry.platform, entry.target_id) != (ref.platform, ref.target_id) for entry in pending
     ):
         raise ConfigError("undo context does not match recorded target", code="device_ledger_invalid")
+    if entries is not None:
+        current_by_key = {entry.key: entry for entry in current}
+        if any(current_by_key.get(entry.key) != entry for entry in pending):
+            return {
+                **ref.to_json(), "skipped": "pending changes changed before replay; retry",
+                "undone": [], "failed": [], "remaining": len(current),
+            }
     ordered = sorted(pending, key=lambda e: (UNDO_OPS[e.op].order if e.op in UNDO_OPS else 999))
     done: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
@@ -1455,10 +1463,15 @@ def replay(
             and entry.instance_token != context.instance_token
         )
         if unproven_instance and op.needs_target:
+            changed = bool((entry.instance_token or "").strip() and (context.instance_token or "").strip())
             failed.append({
                 "key": entry.key,
                 "kind": entry.kind,
-                "error": "target instance changed or is unknown; undo retained for deliberate recovery",
+                "code": "target_instance_changed" if changed else "target_instance_unknown",
+                "error": (
+                    "target instance changed; undo retained for deliberate recovery"
+                    if changed else "target instance identity unavailable; undo retained until verified"
+                ),
             })
             continue
         if dry_run:

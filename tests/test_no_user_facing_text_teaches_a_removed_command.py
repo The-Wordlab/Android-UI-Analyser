@@ -17,6 +17,7 @@ are dead.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -29,6 +30,7 @@ _DOC_EXCLUDES = {
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
+    ".run",
     ".venv",
     "__pycache__",
     "build",
@@ -62,11 +64,10 @@ def test_no_source_string_names_a_removed_command() -> None:
 
 
 def test_no_public_document_names_a_removed_command() -> None:
-    paths = [
-        path
-        for path in sorted(_REPO.rglob("*.md"))
-        if not any(part in _DOC_EXCLUDES for part in path.relative_to(_REPO).parts)
-    ]
+    paths = []
+    for root, dirs, files in os.walk(_REPO):
+        dirs[:] = [name for name in dirs if name not in _DOC_EXCLUDES]
+        paths.extend(Path(root) / name for name in files if name.endswith(".md"))
     offences: list[str] = []
     for path in paths:
         for lineno, line in enumerate(path.read_text().splitlines(), 1):

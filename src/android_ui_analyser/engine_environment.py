@@ -869,11 +869,19 @@ def proxy_start(
     port: int | None = None,
     install_ca: bool = True,
 ) -> dict[str, Any]:
+    from . import leases
+
+    device = _runtime_capability(self, "device.proxy")
+    with leases.device_command(self._lease_registry_dir, device.serial, platform=self.platform.name):
+        return _start_proxy(self, device, port=port, install_ca=install_ca)
+
+
+def _start_proxy(
+    self: Engine, device: Device, *, port: int | None, install_ca: bool,
+) -> dict[str, Any]:
     pm = self.platform.capability("proxy")
 
     cache = Path(self.config.cache.dir).expanduser()
-    # Touch the device first so a dead serial does not leave a stray mitmdump.
-    device = self.device
     self._claim_or_reap_proxy(device)
     ca_info: dict[str, Any] | None = None
     if install_ca:
@@ -892,63 +900,60 @@ def proxy_start(
     # mutation leaves a redundant undo, which is harmless; a crash the other way leaves a
     # device pointed at a dead port with nothing on disk that says so — every app reports
     # "Offline" and the next agent has no way to learn why.
-    self.record_device_change(
-        key="host_proxy_process",
-        kind="host_proxy_process",
-        op="kill_host_process",
-        args={"pid": int(pid), "match": "mitmdump"},
-        detail=f"mitmdump pid {pid} listening on 127.0.0.1:{listen}",
-    )
-    self.record_device_change(
-        key="http_proxy",
-        kind="http_proxy",
-        op="set_http_proxy",
-        args={"host_port": None},
-        detail=f"device http_proxy set to 127.0.0.1:{listen}",
-    )
-    self.record_device_change(
-        key=f"reverse_port:{listen}",
-        kind="reverse_port",
-        op="remove_reverse_port",
-        args={"port": int(listen)},
-        detail=f"reverse tcp:{listen} → host tcp:{listen}",
-    )
-    self.record_device_change(
-        key="proxy_ownership",
-        kind="proxy_ownership",
-        op="clear_proxy_ownership",
-        detail="cross-process record naming this agent as the proxy's owner",
-    )
+    reverse_attempted = False
+    http_attempted = False
     try:
+        self.record_device_change(
+            key="host_proxy_process",
+            kind="host_proxy_process",
+            op="kill_host_process",
+            args={"pid": int(pid), "match": "mitmdump"},
+            detail=f"mitmdump pid {pid} listening on 127.0.0.1:{listen}",
+        )
+        self.record_device_change(
+            key="proxy_ownership",
+            kind="proxy_ownership",
+            op="clear_proxy_ownership",
+            detail="cross-process record naming this agent as the proxy's owner",
+        )
+        pm.write_state(device.serial, {
+            "pid": int(pid),
+            "port": int(listen),
+            "boot_id": device.instance_token(),
+            "owner": self._ledger_identity().get("owner"),
+            "cache_dir": str(cache),
+        })
+        self.record_device_change(
+            key=f"reverse_port:{listen}",
+            kind="reverse_port",
+            op="remove_reverse_port",
+            args={"port": int(listen)},
+            detail=f"reverse tcp:{listen} → host tcp:{listen}",
+        )
+        reverse_attempted = True
         device.reverse_port(listen, listen)
+        self.record_device_change(
+            key="http_proxy",
+            kind="http_proxy",
+            op="set_http_proxy",
+            args={"host_port": None},
+            detail=f"device http_proxy set to 127.0.0.1:{listen}",
+        )
+        http_attempted = True
         device.set_http_proxy(f"127.0.0.1:{listen}")
-    except Exception:
-        with contextlib.suppress(Exception):
-            pm.stop_mitm(cache)
-        self.forget_device_change(
-            "host_proxy_process",
-            "http_proxy",
-            "proxy_ownership",
-            f"reverse_port:{listen}",
-        )
+    except Exception as start_error:
+        try:
+            _stop_proxy(
+                self, device, cache, listen, pid=pid,
+                clear_http=http_attempted, remove_reverse=reverse_attempted,
+            )
+        except Exception as cleanup_error:
+            raise DeviceError(
+                f"proxy startup failed ({start_error}); rollback is incomplete ({cleanup_error})",
+                code="proxy_cleanup_incomplete",
+                hint="Reconnect the original target and retry aua proxy stop.",
+            ) from start_error
         raise
-    # Device-global ownership, at a path every process can read: who owns the proxy, on which
-    # port, under which boot. Without it a parallel agent inherits a proxied emulator it
-    # cannot see, and its own `proxy stop` silently empties this one's recordings.
-    boot_id: str | None = None
-    with contextlib.suppress(Exception):
-        boot_id = device.instance_token()
-    with contextlib.suppress(Exception):
-        pm.write_state(
-            device.serial,
-            {
-                "pid": int(pid),
-                "port": int(listen),
-                "boot_id": boot_id,
-                "owner": self._ledger_identity().get("owner"),
-                "cache_dir": str(cache),
-            },
-        )
     # Relaunching the foreground app makes it inherit Zygote CA mounts. It comes back on the
     # Activity that was in front: a dev build's second launcher (Dev Tools) relaunched through
     # the default one put the product's splash on top of the next Dev Tools launch.
@@ -999,17 +1004,19 @@ def _claim_or_reap_proxy(self: Engine, device: Device) -> None:
         """
     pm = self.platform.capability("proxy")
 
-    state = None
-    with contextlib.suppress(Exception):
-        state = pm.read_state(device.serial)
+    state = pm.read_state(device.serial)
     if not isinstance(state, dict):
+        if any(e.kind in {"http_proxy", "reverse_port", "host_proxy_process", "proxy_ownership"}
+               for e in self._pending_device_changes(serial=device.serial)):
+            raise UsageError(
+                "proxy cleanup is still pending for this target",
+                hint="Retry aua proxy stop before starting a new proxy.",
+            )
         return
     boot_id: str | None = None
     with contextlib.suppress(Exception):
         boot_id = device.instance_token()
-    reason: str | None = "unknown"
-    with contextlib.suppress(Exception):
-        reason = pm.orphan_reason(state, boot_id=boot_id)
+    reason = pm.orphan_reason(state, boot_id=boot_id)
     if reason is None:
         owner = state.get("owner") or "another agent"
         raise UsageError(
@@ -1026,41 +1033,79 @@ def _claim_or_reap_proxy(self: Engine, device: Device) -> None:
         )
     # Positive evidence of death — hand the device back before wiring a new proxy onto it.
     logger.warning("reaping orphaned proxy on %s: %s", device.serial, reason)
-    from . import teardown
-
-    with contextlib.suppress(Exception):
-        teardown.reap(
-            device.serial,
-            platform=self.platform,
-            platform_name=self.platform.name,
-            cache_dir=self.config.cache.dir,
-            grace_s=float(self.config.teardown.grace_s),
-            force=True,
-        )
-    with contextlib.suppress(Exception):
-        pm.clear_state(device.serial)
+    self.proxy_stop()
 
 
 def proxy_stop(self: Engine) -> dict[str, Any]:
+    from . import leases
+
     pm = self.platform.capability("proxy")
     device = _runtime_capability(self, "device.proxy")
+    with leases.device_command(self._lease_registry_dir, device.serial, platform=self.platform.name):
+        state = pm.read_state(device.serial) or {}
+        entries = [
+            entry for entry in self._pending_device_changes(serial=device.serial)
+            if entry.kind in {"http_proxy", "reverse_port", "host_proxy_process", "proxy_ownership"}
+        ]
+        boot = device.instance_token()
+        recorded_boots = {e.instance_token for e in entries if e.instance_token}
+        if state.get("boot_id"):
+            recorded_boots.add(state["boot_id"])
+        if recorded_boots and (not boot or len(recorded_boots) != 1):
+            raise DeviceError(
+                "cannot confirm the original proxy target instance", code="proxy_target_changed",
+                hint="Inspect pending undos with aua teardown status.",
+            )
+        retired_boot = bool(recorded_boots and boot not in recorded_boots)
+        if (
+            not retired_boot and state.get("owner") and state["owner"] != self._ledger_identity()["owner"]
+            and pm.orphan_reason(state, boot_id=boot) is None
+        ):
+            raise UsageError("this target has a live proxy owned by another agent")
 
-    cache = Path(self.config.cache.dir).expanduser()
-    p = self._proxy_port()
-    with contextlib.suppress(Exception):
+        host = next((e for e in entries if e.kind == "host_proxy_process"), None)
+        port = state.get("port")
+        if not port:
+            port = next((e.args["port"] for e in entries if e.kind == "reverse_port"), None)
+        pid = state.get("pid") or (host.args.get("pid") if host else None)
+        cache = state.get("cache_dir") or (host.cache_dir if host else None) or self.config.cache.dir
+        kinds = {e.kind for e in entries}
+        legacy = host is None and (bool(state) or not entries)
+        result = _stop_proxy(
+            self, device, Path(cache).expanduser(), port, pid=pid,
+            clear_http=not retired_boot and (legacy or "http_proxy" in kinds),
+            remove_reverse=not retired_boot and (legacy or "reverse_port" in kinds),
+        )
+        if retired_boot and kinds.intersection({"http_proxy", "reverse_port"}):
+            raise DeviceError(
+                "the original proxy target rebooted; its device undos remain pending",
+                code="proxy_target_changed",
+                hint="Inspect aua teardown status and explicitly archive retired entries with aua teardown discard.",
+            )
+        return result
+
+
+def _stop_proxy(
+    self: Engine, device: Device, cache: Path, port: int | None, *,
+    pid: int | None, clear_http: bool = True, remove_reverse: bool = True,
+) -> dict[str, Any]:
+    """Keep the original owner and undo records until every idempotent step succeeds."""
+    pm = self.platform.capability("proxy")
+    if clear_http:
         device.set_http_proxy(None)
-    if p is not None:
-        with contextlib.suppress(Exception):
-            device.remove_reverse_port(p)
-    stopped = pm.stop_mitm(cache)
-    # Undone deliberately, so the journal must forget it: a pending undo the reaper would
-    # replay later is a promise to un-point a device that some *later* proxy may own.
-    self.forget_device_change("http_proxy", "host_proxy_process", "proxy_ownership")
-    if p is not None:
-        self.forget_device_change(f"reverse_port:{p}")
-    with contextlib.suppress(Exception):
-        pm.clear_state(device.serial)
-    return {"ok": True, "action": "proxy-stop", "stopped": stopped, "port": p}
+    if remove_reverse and port is not None:
+        device.remove_reverse_port(port)
+    stopped = pm.stop_owned_mitm(cache, int(pid), port) if pid is not None else False
+    pm.clear_state(device.serial)
+    keys = ["host_proxy_process", "proxy_ownership"]
+    if clear_http:
+        keys.append("http_proxy")
+    if remove_reverse and port is not None:
+        keys.append(f"reverse_port:{port}")
+    self.forget_device_change(*keys, serial=device.serial)
+    if any(entry.key in keys for entry in self._pending_device_changes(serial=device.serial)):
+        raise DeviceError("could not retire the proxy undo records", code="proxy_cleanup_incomplete")
+    return {"ok": True, "action": "proxy-stop", "stopped": stopped, "port": port}
 
 
 def proxy_status(self: Engine, *, heal: bool = True, serial: str | None = None) -> dict[str, Any]:

@@ -11,6 +11,19 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Android session startup checks connected targets once when sweeping old cleanup records.
+  Disconnected emulators keep their pending device changes for their next connection.
+- Cleanup preserves newer changes made by a subsequent lease holder. The watchdog backs off
+  when device identity is unavailable and retires when only records from a different boot remain.
+- Proxy startup rolls back partially applied settings and port mappings. Failed shutdowns keep
+  their recovery records, and Android verifies that the system proxy setting was restored.
+- CLI and MCP actions with an arrival condition report what was dispatched, what the last
+  observation established, and how long the check waited. A failed readback gives a read-only
+  next step.
+- Apple Vision OCR on macOS now passes native options when recognizing screenshot text.
+
 ## [0.52.1] - 2026-12-01
 
 ### Changed

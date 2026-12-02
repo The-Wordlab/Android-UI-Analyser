@@ -17,6 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  live-runtimes:
+    uses: ./.github/workflows/live-runtimes.yml
+
   lint:
     name: ruff + mypy
     runs-on: ubuntu-latest

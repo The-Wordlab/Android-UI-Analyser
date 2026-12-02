@@ -23,6 +23,7 @@ from android_ui_analyser import device_ledger
 from android_ui_analyser import proxy_mock as pm
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import (
+    DeviceError,
     InvalidPlatformCapabilityError,
     UnsupportedPlatformCapabilityError,
 )
@@ -472,7 +473,7 @@ def test_android_resolves_the_full_proxy_surface_including_the_health_check() ->
     service = platform.capability(PROXY)
     assert missing_members(PROXY, service) == []
     assert service.__name__ == "android_ui_analyser.proxy_mock"
-    for name in ("proxy_health", "reverse_tunnel_active", "read_device_http_proxy", "ensure_reverse_tunnel"):
+    for name in ("proxy_health", "reverse_tunnel_active", "read_device_http_proxy", "ensure_reverse_tunnel", "stop_owned_mitm"):
         assert hasattr(service, name), f"proxy capability contract is missing {name}"
 
 
@@ -636,3 +637,31 @@ def test_proxy_status_with_an_explicit_serial_never_connects_to_the_device(
     assert seen == [SERIAL]
     assert out["action"] == "proxy-status"
     assert out["ok"] is True
+
+def test_legacy_proxy_service_uses_only_the_recorded_port_on_stop(tmp_path: Path) -> None:
+    service = _FakeProxyService(healthy=True)
+    del service.stop_owned_mitm
+    stopped = []
+    service.stop_mitm = lambda path: stopped.append(path) or True
+    service.load_listen_port = lambda path: PORT
+    assert missing_members(PROXY, service) == ["stop_owned_mitm"]
+    adapter = _PlatformWithFakeProxy(make_config(), service)
+    resolved = adapter.capability(PROXY)
+    assert missing_members(PROXY, resolved) == []
+    with pytest.raises(DeviceError, match="cannot identify"):
+        resolved.stop_owned_mitm(tmp_path, PID, PORT + 1)
+    assert stopped == []
+    assert resolved.stop_owned_mitm(tmp_path, PID, PORT)
+    assert stopped == [tmp_path]
+    service.orphan_reason = lambda state, *, boot_id: "process gone"
+    service.load_listen_port = lambda path: None
+    assert not resolved.stop_owned_mitm(tmp_path, PID, PORT)
+    assert stopped == [tmp_path]
+
+
+def test_broken_process_stop_signature_is_rejected_by_proxy_capability() -> None:
+    service = _FakeProxyService(healthy=True)
+    service.stop_owned_mitm = lambda cache_dir: False
+    adapter = _PlatformWithFakeProxy(make_config(), service)
+    with pytest.raises(InvalidPlatformCapabilityError, match="stop_owned_mitm signature"):
+        adapter.capability(PROXY)

@@ -26,6 +26,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  live-runtimes:
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/live-runtimes.yml
+
   # ---------------------------------------------------------------------------------------
   # Nothing is built or published until the tag, the manifests and the changelog agree. This
   # job is deliberately project-dependency-free: setup-python supplies tomllib and json, so it
@@ -167,7 +173,7 @@ jobs:
   # ---------------------------------------------------------------------------------------
   release:
     name: publish the GitHub Release
-    needs: [guard, test]
+    needs: [guard, test, live-runtimes]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
