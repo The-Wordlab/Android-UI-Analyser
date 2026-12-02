@@ -19,6 +19,11 @@ notes, so you can check for a newer version — and read what changed — withou
   by resource id, text or description. At the first step that no longer fits the screen, the
   navigator and chat model take over, and the next passing run saves the repaired route.
 
+### Changed
+
+- The real-app judge asks its neutral and skeptical votes at the same time. A two-vote verdict
+  now waits for one model request instead of two, which saved 1.5-3.5s on every judged run.
+
 ### Fixed
 
 - Android session startup checks connected targets once when sweeping old cleanup records.

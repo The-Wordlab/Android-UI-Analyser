@@ -562,6 +562,52 @@ def test_transport_or_nonobject_reply_can_reach_valid_fallback(failure):
     assert result["result"]["verdict"] == "pass" and result["escalations"] == 1
 
 
+def test_the_two_votes_are_asked_at_the_same_time_and_each_is_timed_alone():
+    both_asked = asyncio.Event()
+
+    class SlowProvider(Sender):
+        async def __call__(self, payload):
+            reply = await super().__call__(payload)
+            if len(self.payloads) == 2:
+                both_asked.set()
+            await asyncio.wait_for(both_asked.wait(), 1)  # votes asked in turn never get here
+            await asyncio.sleep(0.3)
+            return reply
+
+    sender = SlowProvider([tool_reply("record_verdict", verdict("pass"))] * 2)
+    result = asyncio.run(judge_outcome_votes(decider(sender), votes=2, goal="theme", final_frame=frame()))
+    assert result["verdict"] == "pass" and result["agreement"]
+    assert [vote["stance"] for vote in result["votes"]] == ["neutral", "skeptical"]
+    assert all(vote["request_ms"] < 550 for vote in result["votes"]), (
+        "a vote's time is its own request, not the other vote's too")
+
+
+def test_a_vote_that_fails_fails_the_verdict_and_stops_the_other():
+    class FailingFirst(Sender):
+        cancelled = False
+
+        async def __call__(self, payload):
+            self.payloads.append(payload)
+            if len(self.payloads) == 1:
+                await asyncio.sleep(0)
+                raise HostedError("provider refused")
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+            return tool_reply("record_verdict", verdict("pass"))
+
+    sender = FailingFirst([])
+
+    async def judged():
+        with pytest.raises(HostedError, match="provider refused"):
+            await judge_outcome_votes(decider(sender), votes=2, goal="theme", final_frame=frame())
+        return sender.cancelled
+
+    assert asyncio.run(asyncio.wait_for(judged(), 2)), "the other vote is stopped, not left billing"
+
+
 def test_criterion_reordering_and_missing_evidence_never_invent_a_pass():
     contract = "- First surface.\n- Second surface.\n- Device default."
     answer = {**verdict("pass"), "criteria": [

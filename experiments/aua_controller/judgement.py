@@ -959,7 +959,7 @@ class Decider:
         rung = 0
         forced_choice = True
         rung_attempts = 0
-        request_start = len(self.request_ms)
+        spent_ms: list[float] = []  # this decision's own requests; votes run concurrently
         decision_deadline = time.monotonic() + self.decision_timeout_s
 
         def new_route_deadline() -> float:
@@ -1082,7 +1082,8 @@ class Decider:
                 rung_attempts = self.repair_budget + 1
                 continue
             finally:
-                self.request_ms.append((time.monotonic() - tick) * 1000)
+                spent_ms.append((time.monotonic() - tick) * 1000)
+                self.request_ms.append(spent_ms[-1])
             usage = response.get("usage") if isinstance(response, dict) else None
             record["usage"].append(usage)
             if self.guard is not None and isinstance(response, dict):
@@ -1146,7 +1147,7 @@ class Decider:
                     self._log({**record, "event": "schema_repair", "route_index": rung,
                                "route_model": rung_model, "forced_tool_choice": forced_choice,
                                "error": error})
-        record["request_ms"] = sum(self.request_ms[request_start:])
+        record["request_ms"] = sum(spent_ms)
         if result is None:
             record["error"] = error
             self._log(record)
@@ -1569,12 +1570,23 @@ async def judge_outcome_votes(decider: Decider, *, votes: int = 1, **kwargs: Any
     """One neutral vote by default, flagged ``single_vote``; with two, neutral and skeptical must agree.
 
     Measured over 44 judged rows the second vote agreed 34 times, turned two confident fails into
-    'unverified', and caught one made-up proof frame, for 5-7s and double the judge cost per row.
+    'unverified', and caught one made-up proof frame, for double the judge cost per row. The votes
+    are independent questions about the same evidence, so they are asked at the same time: asked
+    one after the other, the second added 1.5-3.5s to every judged run.
     """
     if type(votes) is not int or votes < 1 or votes > 2:
         raise RunError("judge votes must be 1 or 2")
     stances = ["neutral", "skeptical"][:votes]
-    results = [await judge_outcome(decider, stance=stance, **kwargs) for stance in stances]
+    tasks = [asyncio.ensure_future(judge_outcome(decider, stance=stance, **kwargs)) for stance in stances]
+    try:
+        results = list(await asyncio.gather(*tasks))
+    except BaseException:
+        # One vote failing fails the verdict, as it did when they were asked in turn; the other
+        # is not left running and billing after the run has moved on.
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
     combined = combine_votes(results)
     combined["single_vote"] = votes == 1
     return combined
