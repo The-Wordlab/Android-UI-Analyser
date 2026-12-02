@@ -55,6 +55,42 @@ async function evaluate(expression, awaitPromise = false) {
   return response.result?.value;
 }
 
+async function clickElement(expression) {
+  // Pin the approved tab, its document and the DOM element for the entire dispatch.
+  const target = debuggee();
+  const send = (method, params) => chrome.debugger.sendCommand(target, method, params);
+  const object = await send("Runtime.evaluate", {expression, userGesture: true});
+  if (object.exceptionDetails) throw new Error("Could not inspect the requested tap target");
+  const objectId = object.result?.objectId;
+  if (!objectId) return false;
+  const call = (functionDeclaration, awaitPromise = false) => send("Runtime.callFunctionOn", {
+    objectId, functionDeclaration, awaitPromise, returnByValue: true
+  });
+  try {
+    const ready = await call("function () { return this.point; }");
+    if (ready.exceptionDetails || !Array.isArray(ready.result?.value)) return false;
+    const [x, y] = ready.result.value;
+    // CDP registers this listener before the press. Even a normal navigating link can
+    // confirm delivery in the old document before the new execution context takes over.
+    const verdict = call("function () { return this.verdict; }", true)
+      .then(reply => reply.result?.value ?? null, () => null);
+    const mouse = {x, y, button: "left", clickCount: 1};
+    try {
+      await send("Input.dispatchMouseEvent", {...mouse, type: "mousePressed"});
+      await send("Input.dispatchMouseEvent", {...mouse, type: "mouseReleased"});
+    } finally {
+      // No matching event in a live document (e.g. a new iframe overlay) finishes
+      // as unconfirmed immediately. A navigation already released its guard.
+      await call("function () { this.clean(); }").catch(() => {});
+    }
+    const accepted = await verdict;
+    return accepted === true ? [x, y] : accepted;
+  } finally {
+    // A navigation may already have released the object.
+    await send("Runtime.releaseObject", {objectId}).catch(() => {});
+  }
+}
+
 function sendToAua(message) {
   if (nativePort) nativePort.postMessage(message);
 }
@@ -256,6 +292,9 @@ async function handleAuaMessage(message) {
     case "capture_screenshot":
       result = await cdp("Page.captureScreenshot", {format: "png", fromSurface: true});
       result.viewport = await evaluate("({width: window.innerWidth, height: window.innerHeight})");
+      break;
+    case "click_element":
+      result = await clickElement(String(params.expression || ""));
       break;
     case "click":
       await cdp("Input.dispatchMouseEvent", {type: "mousePressed", x: params.x, y: params.y, button: "left", clickCount: 1});

@@ -297,8 +297,11 @@ features are not required, so the core contract also works with Firefox and WebK
 
 ## What AUA sees
 
-- Rendered nodes intersecting the viewport become AUA elements. Off-screen DOM nodes do not make
-  `has` pass and do not make `scroll-to` claim the target is already visible.
+- AUA intersects each element with the viewport and its clipping containers. Fully clipped
+  descendants and transparent subtrees are omitted from the hierarchy used by `has` and waits.
+- A semantic tap checks which control can receive the pointer. If the center is covered, AUA
+  looks for an exposed point. The hierarchy marks a blocked control with `pointer_blocked`.
+  Tapping it returns a failed action so the caller can inspect or dismiss the obstruction. Explicit `--point` taps use the supplied coordinates.
 - `data-testid`, `data-test-id`, `data-test`, then HTML `id` become `resource_id`, so `--rid`
   produces the same stable `rid:…` identities used on Android and iOS.
 - Visible text, form values/placeholders, associated labels, `aria-label`, roles, enabled/focused,
@@ -306,8 +309,9 @@ features are not required, so the core contract also works with Firefox and WebK
 - A container that overflows along one axis only is a scroll target for that axis only. A wide
   `<pre>` or table that scrolls sideways does not catch a `scroll`, `scroll-to` or `swipe` going
   up or down the page; a sideways swipe still scrolls it.
-- Open shadow roots and iframe documents are traversed. Frame elements are reported with their
-  page-viewport bounds, and `browser pages` reports the frame URL/name alongside each tab.
+- AUA traverses open shadow roots. Isolated and CDP sessions also traverse visible iframe
+  documents and map their controls through each frame’s content box into page coordinates.
+  `browser pages` reports the frame URL/name alongside each tab.
 - Screenshots use the browser viewport at device scale factor 1, so DOM bounds and screenshot
   pixels share one coordinate space.
 - `screen.package` is the page hostname and `screen.activity` is its path/query, preserving the

@@ -26,6 +26,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Web taps by element ID or selector check which control will receive the pointer. A partially
+  covered control can be tapped on an exposed part. A fully covered control returns a failed
+  tap, and explicit point taps still use the requested coordinates.
+- Web visibility checks account for clipping and transparent ancestors. Isolated browsers and
+  CDP sessions now locate controls inside bordered and nested frames in page coordinates.
+- Chrome extension attachment survives a competing startup probe, and a disconnected extension
+  can finish its session and release its lease. CDP reports when its selected tab closes during
+  an operation.
+
 - A real-app judge vote that answers `fail` while marking no contract criterion failed is asked
   again, the same way as a vote that duplicates a criterion. One such vote, with every criterion
   verified, turned a passing row into QA_ERROR.

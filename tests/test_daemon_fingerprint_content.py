@@ -12,7 +12,6 @@ after a reinstall, with both sides on the same commit.
 
 from __future__ import annotations
 
-import contextlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,29 +25,39 @@ from android_ui_analyser.config import Config
 from android_ui_analyser.errors import DaemonBusyError, DaemonOutcomeUnknownError
 
 
-def test_touching_a_source_file_does_not_change_the_fingerprint() -> None:
-    """The exact regression: a rewrite that changes mtimes but no bytes must still match."""
-    victim = Path(daemon_mod.__file__)
-    before = daemon_mod._source_fingerprint()
-    original = victim.stat()
-    try:
-        os.utime(victim, (original.st_atime + 10_000, original.st_mtime + 10_000))
-        assert daemon_mod._source_fingerprint() == before, "mtime must not affect the fingerprint"
-    finally:
-        os.utime(victim, (original.st_atime, original.st_mtime))
+@pytest.fixture
+def package_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # Editing the installed package here can restart a real daemon halfway through a session.
+    module = tmp_path / "daemon.py"
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setattr(daemon_mod, "__file__", str(module))
+    return module
 
 
-def test_changing_source_bytes_does_change_the_fingerprint(tmp_path: Path) -> None:
-    """The property the check exists for: different code must still be detected."""
+def test_touching_a_source_file_does_not_change_the_fingerprint(package_source: Path) -> None:
+    """A rewrite that changes mtimes but no bytes must still match."""
     before = daemon_mod._source_fingerprint()
-    added = Path(daemon_mod.__file__).parent / "_fingerprint_probe.py"
-    try:
-        added.write_text("PROBE = 1\n", encoding="utf-8")
-        assert daemon_mod._source_fingerprint() != before, "edited code must read as skew"
-    finally:
-        with contextlib.suppress(OSError):
-            added.unlink()
-    assert daemon_mod._source_fingerprint() == before, "removing it must restore the identity"
+    original = package_source.stat()
+    os.utime(package_source, (original.st_atime + 10_000, original.st_mtime + 10_000))
+    assert daemon_mod._source_fingerprint() == before
+
+
+def test_changing_source_bytes_does_change_the_fingerprint(package_source: Path) -> None:
+    before = daemon_mod._source_fingerprint()
+    package_source.write_text("VALUE = 2\n", encoding="utf-8")
+    assert daemon_mod._source_fingerprint() != before
+    package_source.write_text("VALUE = 1\n", encoding="utf-8")
+    assert daemon_mod._source_fingerprint() == before
+
+
+def test_adding_a_module_changes_the_fingerprint(package_source: Path) -> None:
+    before = daemon_mod._source_fingerprint()
+    plugin = package_source.parent / "platforms" / "web.py"
+    plugin.parent.mkdir()
+    plugin.write_text("ADAPTER = 1\n", encoding="utf-8")
+    assert daemon_mod._source_fingerprint() != before
+    plugin.unlink()
+    assert daemon_mod._source_fingerprint() == before
 
 
 class FakeClient:

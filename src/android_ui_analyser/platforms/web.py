@@ -93,6 +93,7 @@ class WebPlatform(PlatformAdapter):
             "session.state",
             "ui.input",
             "ui.select",
+            "ui.target_tap",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.tree",

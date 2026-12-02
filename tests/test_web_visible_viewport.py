@@ -1,0 +1,98 @@
+"""Observations and presence checks use the visible portion of each document."""
+
+from __future__ import annotations
+
+import json
+from html import escape
+from pathlib import Path
+
+import pytest
+
+from android_ui_analyser.errors import DeviceError
+from android_ui_analyser.platforms.chrome_extension import _SELECT_FACTS_SCRIPT
+from android_ui_analyser.platforms.web_tools import PlaywrightLauncher, WebLaunchOptions
+from android_ui_analyser.platforms.web_tree import find_bounds, normalize
+
+pytest.importorskip("playwright.sync_api")
+
+
+def _frame(contents: str, attributes: str) -> str:
+    return f'<iframe srcdoc="{escape(contents, quote=True)}" {attributes}></iframe>'
+
+
+@pytest.fixture(scope="module", params=["chromium", "firefox", "webkit"])
+def browser(request, tmp_path_factory):
+    path: Path = tmp_path_factory.mktemp("visible-viewport") / "index.html"
+    # Two independent document boundaries, both with borders. The outer scrollport
+    # clips its descendants, including the ones in the inner cross-origin document.
+    inner = """<style>* {margin:0;padding:0;box-sizing:border-box}
+        button {position:absolute;left:5px;width:50px;height:20px;top:7px}</style>
+        <button id="choice" onclick="this.textContent='Chosen'">Choose</button>
+        <p id="beyond" style="position:absolute;top:65px">Outside outer viewport</p>"""
+    embed = _frame(inner, 'sandbox="allow-scripts" style="position:absolute;left:10px;top:5px;'
+                           'border:6px solid;width:160px;height:120px"')
+    nested = _frame(embed, 'style="position:absolute;left:0;top:0;width:200px;height:130px;'
+                           'border:10px solid;padding:4px"')
+    hidden = _frame('<button>Transparent child</button>', 'style="opacity:0;pointer-events:none"')
+    path.write_text(f"""<!doctype html><style>
+          * {{margin:0;padding:0}} .box {{position:absolute;left:20px;top:30px;width:160px;height:80px;
+                                          overflow:hidden}}
+          .cut {{position:absolute;left:300px;top:20px;width:70px;height:40px;overflow:hidden}}
+          .cut button {{position:absolute;top:25px;height:50px;width:60px}}
+        </style>
+        <div class="box">{nested}</div>{hidden}
+        <div class="cut"><button id="partial">Partial</button>
+          <div style="position:absolute;top:80px">Clipped confirmation</div></div>
+        <div style="position:absolute;left:300px;top:200px;width:50px;overflow:hidden">
+          <select style="width:160px"><option>First</option><option>Second</option></select></div>
+        <div style="opacity:0"><span>Invisible descendant</span></div>
+        <button id="mixed" aria-label="Review selected samples" style="position:absolute;top:200px">
+          Review <span style="opacity:0">Hidden receipt</span><strong>samples</strong>
+          <span style="display:inline-block;width:3px;height:3px;overflow:hidden">
+            <span style="display:block;margin-top:30px">Hidden stamp</span></span></button>
+        <div style="overflow:hidden;width:1px;height:1px">
+           <button style="position:fixed;left:450px;top:20px">Floating choice</button></div>""")
+    try:
+        conn = PlaywrightLauncher().launch(path.as_uri(), WebLaunchOptions(browser=request.param))
+    except DeviceError as exc:
+        if exc.code == "web_driver_missing" or "Executable doesn't exist" in str(exc):
+            pytest.skip(f"Playwright {request.param} unavailable")
+        raise
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def test_ancestor_clipping_and_transparency_apply_to_presence_and_bounds(browser):
+    snapshot = browser.snapshot()
+    for missing in ("Clipped confirmation", "Invisible descendant", "Transparent child",
+                    "Outside outer viewport", "Hidden receipt", "Hidden stamp"):
+        assert find_bounds(snapshot, screen_size=(1280, 800), query=missing) is None
+    mixed = next(node for node in json.loads(snapshot)["nodes"] if node["resource_id"] == "mixed")
+    assert mixed["text"] == "Review samples"
+    assert mixed["description"] == "Review selected samples"
+    assert find_bounds(snapshot, screen_size=(1280, 800), query="partial", by="rid") == (300, 45, 360, 60)
+    # Only the top edge of the button is visible; its vertically centered label is clipped.
+    assert find_bounds(snapshot, screen_size=(1280, 800), query="Partial") is None
+    assert find_bounds(snapshot, screen_size=(1280, 800), query="Floating choice") is not None
+
+
+def test_nested_frame_border_padding_and_clipping_deliver_the_published_point(browser):
+    snapshot = browser.snapshot()
+    button, = [node for node in json.loads(snapshot)["nodes"] if node["resource_id"] == "choice"]
+    assert button["bounds"] == pytest.approx((55, 62, 105, 82), abs=1)
+    left, top, right, bottom = button["bounds"]
+    browser.click(round((left + right) / 2), round((top + bottom) / 2))
+    assert find_bounds(browser.snapshot(), screen_size=(1280, 800), query="Chosen") is not None
+
+
+def test_clipped_select_without_an_id_uses_the_same_visible_bounds_for_selection(browser):
+    tree = normalize(browser.snapshot(), (1280, 800))
+    control, = [element for element in tree.elements if element.type == "ComboBox"]
+    assert control.resource_id is None and control.bounds[2] - control.bounds[0] == 50
+    # The attached Chrome transport uses the same visible bounds to bind a control without an ID.
+    facts = browser._call(lambda: browser._page.evaluate(_SELECT_FACTS_SCRIPT))
+    assert facts["controls"][0]["bounds"] == pytest.approx(control.bounds, abs=1)
+    assert browser.select_option(control, label="Second") == "Second"
+    assert find_bounds(browser.snapshot(), screen_size=(1280, 800), query="Second") == control.bounds

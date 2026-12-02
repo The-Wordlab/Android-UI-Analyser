@@ -182,7 +182,7 @@ def can_act(el: Element) -> bool:
     the acting node, and saying so — with its real ``enabled: false`` — is the answer the
     caller wanted. Conflating the two is how a working control got filed as broken.
     """
-    return bool(el.clickable or el.long_clickable or el.checkable)
+    return bool(el.clickable or el.long_clickable or el.checkable or el.pointer_blocked)
 
 
 def _children_by_parent(elements: Sequence[Element]) -> dict[ElementId, list[Element]]:

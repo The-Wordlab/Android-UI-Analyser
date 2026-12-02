@@ -72,6 +72,11 @@ class FakeConnection:
     def screenshot_png(self) -> bytes:
         return _png()
 
+    def click_element(self, element, x: int, y: int) -> tuple[int, int]:
+        self.calls.append(("target", element.resource_id))
+        self.click(x, y)
+        return x, y
+
     def click(self, x: int, y: int) -> None:
         self.calls.append(("click", x, y))
 
@@ -320,6 +325,7 @@ def test_web_engine_reuses_the_shared_analysis_and_action_path(
 
     action = engine.tap(selector={"rid": "submit"}, observe=False)
     assert action.ok is True
+    assert ("target", "submit") in connection.calls
     assert ("click", 100, 185) in connection.calls
 
 
@@ -646,6 +652,7 @@ def test_web_snapshot_pumps_intercepted_responses_before_reading_dom() -> None:
     executor = ThreadPoolExecutor(max_workers=1)
 
     class Page:
+        main_frame = object()
         frames: tuple = ()
         url = URL
 

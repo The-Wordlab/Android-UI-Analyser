@@ -40,7 +40,8 @@ from ..errors import (
 from ..schema import Element
 from .drag_path import drag_path
 from .macos_tools import macos_fallback_hint
-from .web_tools import _DOM_SNAPSHOT_SCRIPT
+from .web_tap import PICK_TARGET, TapBinding, binding_for, refused
+from .web_tools import _DOM_GEOMETRY_SCRIPT, _DOM_SNAPSHOT_SCRIPT
 from .web_tree import _bounds as _snapshot_bounds
 
 # Every <select>, shadow roots included, in one stable order for both scripts below.
@@ -56,17 +57,15 @@ _SELECTS = r"""() => {
   return found;
 }"""
 
-_SELECT_FACTS_SCRIPT = r"""() => {
+_SELECT_FACTS_SCRIPT = "(visibleViewport = null) => {" + _DOM_GEOMETRY_SCRIPT + r"""
   const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   const controls = (SELECTS)().map(element => {
-    const rect = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
+    const rect = visibleRect(element);
     return {
       rid: compact(element.getAttribute('data-testid') || element.getAttribute('data-test-id') ||
         element.getAttribute('data-test') || element.id || ''),
       text: compact(element.selectedOptions[0]?.textContent || ''),
-      bounds: [rect.left, rect.top, rect.right, rect.bottom],
-      visible: style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0,
+      bounds: rect && [rect.left, rect.top, rect.right, rect.bottom], visible: Boolean(rect),
       disabled: element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
       multiple: element.multiple,
       options: Array.from(element.options, option => ({
@@ -233,6 +232,8 @@ class ChromeBridgeServer:
         self.config_path = config_path
         self.attach_timeout_ms = attach_timeout_ms
         self.open_url = open_url
+        self._lock_fd: int | None = None
+        self._owns_socket = False
         self._listener: socket.socket | None = None
         self._peer: socket.socket | None = None
         self._reader: threading.Thread | None = None
@@ -264,6 +265,27 @@ class ChromeBridgeServer:
             )
         return value
 
+    def _lock_bridge(self) -> None:
+        # A connected bridge closes its listener after accepting the native host.
+        # Reserve the socket path for its whole lifetime without probing a waiting host.
+        import fcntl
+
+        lock_path = self.socket_path.with_name(self.socket_path.name + ".lock")
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise DeviceError(
+                "another AUA runtime owns the Chrome extension bridge",
+                code="chrome_bridge_busy",
+                hint="Finish the current browser session before starting another.",
+            ) from None
+        except BaseException:
+            os.close(fd)
+            raise
+        self._lock_fd = fd
+
     def _remove_stale_socket(self) -> None:
         if not self.socket_path.exists():
             return
@@ -271,7 +293,7 @@ class ChromeBridgeServer:
         try:
             probe.settimeout(0.15)
             probe.connect(str(self.socket_path))
-        except OSError:
+        except (ConnectionRefusedError, FileNotFoundError):
             self.socket_path.unlink(missing_ok=True)
         else:
             raise DeviceError(
@@ -303,28 +325,30 @@ class ChromeBridgeServer:
     def start(self) -> None:
         if self._started:
             return
-        if not hasattr(socket, "AF_UNIX"):
+        if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
             raise DeviceError(
                 "existing-Chrome attachment currently requires macOS or Linux",
                 code="chrome_bridge_unsupported",
             )
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        self._remove_stale_socket()
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
+            self._lock_bridge()
+            self._remove_stale_socket()
             listener.bind(str(self.socket_path))
+            self._owns_socket = True
+            self._listener = listener
             os.chmod(self.socket_path, 0o600)
             listener.listen(1)
             # One deadline for the whole attach, inside the CLI's 60 s budget for a daemon call:
             # past it the caller sees daemon_outcome_unknown instead of the reason.
             deadline = time.monotonic() + min(self.attach_timeout_ms / 1000, _MAX_ATTACH_S)
-            listener.settimeout(max(0.1, deadline - time.monotonic()))
             token = secrets.token_urlsafe(32)
             self._publish_config(token)
-            self._listener = listener
             if self.open_url:
                 open_in_chrome(self.open_url)
             try:
+                listener.settimeout(max(0.001, deadline - time.monotonic()))
                 peer, _address = listener.accept()
             except TimeoutError:
                 hint = (
@@ -338,21 +362,32 @@ class ChromeBridgeServer:
                     code="chrome_extension_not_attached",
                     hint=hint,
                 ) from None
-            peer.settimeout(max(1.0, deadline - time.monotonic()))
+            self._peer = peer
+            peer.settimeout(max(0.001, deadline - time.monotonic()))
             stream = peer.makefile("rb")
-            hello = self._read_line(stream)
+            try:
+                hello = self._read_line(stream)
+            except (TimeoutError, EOFError):
+                stream.close()
+                raise DeviceError(
+                    "the Chrome native host did not complete its handshake",
+                    code="chrome_extension_not_attached",
+                    hint="Check the Chrome extension installation, then retry session start.",
+                ) from None
+            except BaseException:
+                stream.close()
+                raise
             if (
                 hello.get("type") != "host_hello"
-                or int(hello.get("protocol", 0)) != BRIDGE_PROTOCOL
+                or hello.get("protocol") != BRIDGE_PROTOCOL
                 or not hmac.compare_digest(str(hello.get("token") or ""), token)
             ):
-                peer.close()
+                stream.close()
                 raise DeviceError(
                     "Chrome native-messaging host failed bridge authentication",
                     code="chrome_bridge_auth_failed",
                 )
             peer.settimeout(None)
-            self._peer = peer
             self._reader = threading.Thread(
                 target=self._read_messages,
                 args=(stream,),
@@ -360,7 +395,14 @@ class ChromeBridgeServer:
                 daemon=True,
             )
             self._reader.start()
-            if not self._hello.wait(max(0.1, deadline - time.monotonic())):
+            self._hello.wait(max(0, deadline - time.monotonic()))
+            if self._disconnected.is_set():
+                raise DeviceError(
+                    "the Chrome native host disconnected before attaching a tab",
+                    code="chrome_extension_disconnected",
+                    hint="Check the Chrome extension installation, then retry session start.",
+                )
+            if not self._hello.is_set():
                 raise DeviceError(
                     "the Chrome extension connected but did not attach the page",
                     code="chrome_extension_no_tab",
@@ -371,9 +413,8 @@ class ChromeBridgeServer:
             self.close()
             raise
         finally:
-            if self._listener is listener:
-                listener.close()
-                self._listener = None
+            listener.close()
+            self._listener = None
         self._started = True
 
     def _read_messages(self, stream: Any) -> None:
@@ -390,7 +431,7 @@ class ChromeBridgeServer:
                     continue
                 kind = message.get("type")
                 if kind == "hello":
-                    if int(message.get("protocol", 0)) == BRIDGE_PROTOCOL and message.get(
+                    if message.get("protocol") == BRIDGE_PROTOCOL and message.get(
                         "attached"
                     ):
                         self._hello.set()
@@ -405,7 +446,9 @@ class ChromeBridgeServer:
         except (EOFError, OSError, DeviceError):
             pass
         finally:
+            stream.close()
             self._disconnected.set()
+            self._hello.set()  # Wake a start waiting for a tab when the host exits.
             with self._pending_lock:
                 for pending in self._pending.values():
                     pending.ready.set()
@@ -417,11 +460,12 @@ class ChromeBridgeServer:
         *,
         timeout_ms: int,
     ) -> Any:
-        if not self._started or self._peer is None or self._disconnected.is_set():
+        peer = self._peer
+        if not self._started or peer is None or self._disconnected.is_set():
             raise DeviceError(
                 "the approved Chrome tab is no longer attached",
                 code="chrome_extension_disconnected",
-                hint="Open the AUA extension on the target tab and attach it again.",
+                hint="Finish this session, then start a new one to attach the configured page.",
             )
         with self._pending_lock:
             request_id = str(self._next_id)
@@ -435,7 +479,7 @@ class ChromeBridgeServer:
         }
         try:
             with self._write_lock:
-                self._peer.sendall(
+                peer.sendall(
                     (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
                 )
             if not pending.ready.wait(max(0.001, timeout_ms / 1000)):
@@ -496,11 +540,52 @@ class ChromeBridgeServer:
             peer.close()
         listener = self._listener
         self._listener = None
-        if listener is not None:
-            listener.close()
-        self.socket_path.unlink(missing_ok=True)
-        self.config_path.unlink(missing_ok=True)
-        self._disconnected.set()
+        try:
+            if listener is not None:
+                listener.close()
+            if self._owns_socket:
+                self._owns_socket = False
+                self.socket_path.unlink(missing_ok=True)
+                self.config_path.unlink(missing_ok=True)
+        finally:
+            if self._lock_fd is not None:
+                os.close(self._lock_fd)
+                self._lock_fd = None
+            self._disconnected.set()
+
+
+_ARM_TAP_GUARD = r"""
+hit => {
+  if (!hit) return null;
+  let finish;
+  const verdict = new Promise(resolve => { finish = resolve; });
+  let blocked = false, delivered = false;
+  const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+  const guard = event => {
+    if (!event.isTrusted || event.button !== 0 ||
+        Math.abs(event.clientX - hit.x) > 1 || Math.abs(event.clientY - hit.y) > 1) return;
+    if (blocked || !hit.owns(event.composedPath()[0])) {
+      blocked = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      finish(false);
+    } else if (event.type === 'click') {
+      delivered = true;
+      finish(true); // Before the default link action can destroy this document.
+    }
+  };
+  const clean = () => {
+    clearTimeout(timer);
+    for (const type of types) window.removeEventListener(type, guard, true);
+    finish(null);
+    return blocked ? false : delivered || null;
+  };
+  // Release listeners even if the native caller or debugger disconnects mid-command.
+  const timer = setTimeout(clean, 7000);
+  for (const type of types) window.addEventListener(type, guard, true);
+  return {point: [hit.x, hit.y], verdict, clean};
+}
+"""
 
 
 class ChromeExtensionConnection:
@@ -513,6 +598,7 @@ class ChromeExtensionConnection:
         bridge: ChromeBridge | None = None,
     ) -> None:
         self._options = options
+        self._tap_bindings: list[TapBinding] = []
         self._bridge = bridge
         self._closed = False
         self._marks: dict[str, int] = {}
@@ -576,6 +662,10 @@ class ChromeExtensionConnection:
         )
         if not isinstance(value, dict):
             raise DeviceError("Chrome returned invalid DOM data", code="chrome_bridge_protocol")
+        self._tap_bindings = [
+            TapBinding(node, node["bounds"]) for node in value.get("nodes", [])
+            if isinstance(node.get("bounds"), list)
+        ]
         return json.dumps(value, ensure_ascii=False)
 
     def screenshot_png(self) -> bytes:
@@ -619,6 +709,52 @@ class ChromeExtensionConnection:
                         "Chrome returned an invalid PNG screenshot", code="screencap_failed"
                     ) from None
         return png
+
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        binding = binding_for(self._tap_bindings, element, self.viewport_size())
+        request = json.dumps(binding.request(element, x, y))
+        expression = f"({_DOM_SNAPSHOT_SCRIPT})(null, cs => ({_ARM_TAP_GUARD})(({PICK_TARGET})(cs, {request})))"
+        try:
+            result = self._request("click_element", {"expression": expression})
+        except DeviceError as exc:
+            if "Unsupported AUA extension method: click_element" not in str(exc):
+                raise
+            # This specific reply means the old worker never dispatched input.
+            result = self._legacy_target_tap(expression)
+        if result is False:
+            raise refused()
+        if not isinstance(result, list) or len(result) != 2:
+            raise DeviceError(
+                "Chrome could not confirm which control received the tap",
+                code="web_tap_unconfirmed",
+                hint="Inspect the resulting page before taking another action. Do not repeat this tap.",
+            )
+        return int(result[0]), int(result[1])
+
+    def _legacy_target_tap(self, expression: str) -> list[int] | bool | None:
+        # Older installed workers only expose evaluate + coordinate click. Keep the
+        # event guard, but a navigation can destroy its verdict before it is read back.
+        nonce = json.dumps(f"aua-tap-{secrets.token_hex(16)}")
+        prepare = f"""(() => {{
+            const armed = {expression};
+            if (!armed) return null;
+            window[{nonce}] = () => {{ delete window[{nonce}]; return armed.clean(); }};
+            setTimeout(() => delete window[{nonce}], 7000);
+            return armed.point;
+        }})()"""
+        point = self._request("evaluate", {"expression": prepare})
+        if not isinstance(point, list) or len(point) != 2:
+            return False
+        cleanup = {"expression": f"window[{nonce}]?.() ?? null"}
+        try:
+            self.click(*point)
+        except BaseException:
+            with contextlib.suppress(DeviceError):
+                self._request("evaluate", cleanup)
+            raise
+        verdict = self._request("evaluate", cleanup)
+        return point if verdict is True else verdict
+
 
     def click(self, x: int, y: int) -> None:
         self._request("click", {"x": x, "y": y})
@@ -896,7 +1032,16 @@ class ChromeExtensionConnection:
         }
 
     def session_finish(self, session_id: str) -> dict[str, Any]:
-        self._request("detach", timeout_ms=1000)
+        if not self._closed:
+            try:
+                self._request("detach", timeout_ms=1000)
+            except DeviceError as exc:
+                # The worker detaches the debugger when its native port disconnects.
+                if exc.code != "chrome_extension_disconnected":
+                    raise
+            self._closed = True
+            assert self._bridge is not None
+            self._bridge.close()
         return {
             "ok": True,
             "action": "browser-session-finish",

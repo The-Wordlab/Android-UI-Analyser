@@ -29,6 +29,7 @@ from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import (
     ConfigError,
+    DeviceError,
     UnsupportedPlatformCapabilityError,
     UsageError,
 )
@@ -73,6 +74,8 @@ class FakeBridge:
                 "title": "Fixture",
                 "viewport": {"width": 320, "height": 240},
             }
+        if method == "click_element":
+            return [65, 40]
         if method == "evaluate":
             return {
                 "format": "aua-web-dom/1",
@@ -232,7 +235,7 @@ def test_attached_tab_reuses_engine_analysis_and_action_path(tmp_path: Path) -> 
 
         action = engine.tap(selector={"rid": "continue"}, observe=False)
         assert action.ok is True
-        assert ("click", {"x": 65, "y": 40}) in bridge.calls
+        assert any(method == "click_element" for method, _ in bridge.calls)
     finally:
         engine.close()
 
@@ -241,6 +244,43 @@ def test_existing_chrome_rejects_profile_mutating_launch_options(tmp_path: Path)
     with pytest.raises(ConfigError, match="does not accept isolated-browser options"):
         platform = WebPlatform(_config(tmp_path, storage_state="private.json"))
         platform.validate_options(platform.config.platform_options("web"))
+
+
+def test_session_finish_keeps_lease_on_uncertain_detach_then_releases_after_disconnect(tmp_path):
+    from android_ui_analyser import leases
+
+    class InterruptedBridge(FakeBridge):
+        detach_error = "chrome_extension_timeout"
+
+        def request(self, method, params=None, *, timeout_ms):
+            if method == "detach":
+                self.calls.append((method, {}))
+                raise DeviceError("detach interrupted", code=self.detach_error)
+            return super().request(method, params, timeout_ms=timeout_ms)
+
+    bridge = InterruptedBridge()
+    connection = ChromeExtensionConnection(ChromeAttachOptions(), bridge=bridge)
+    cfg = _config(tmp_path)
+    cfg.lease.enabled = True
+    cfg.lease.registry_dir = str(tmp_path / "leases")
+    platform = WebPlatform(cfg, extension_launcher=FakeExtensionLauncher(connection))
+    platform.options = platform.validate_options(cfg.platform_options("web"))
+    engine = Engine(cfg, platform=platform)
+    engine._lease_owner = "fixture-agent"
+    try:
+        session_id = engine.session_start("Inspect fixture")["session_id"]
+        uncertain = engine.session_finish(session_id, allow_incomplete=True)
+        assert not uncertain["terminated"] and not bridge.closed
+        assert leases.holder(cfg.lease.registry_dir, ATTACHED_TARGET_ID, platform="web") == "fixture-agent"
+
+        bridge.detach_error = "chrome_extension_disconnected"
+        assert engine.session_finish(session_id, allow_incomplete=True)["terminated"]
+        assert bridge.closed
+        assert leases.holder(cfg.lease.registry_dir, ATTACHED_TARGET_ID, platform="web") is None
+        assert connection.session_finish(session_id)["detached"]
+        assert [method for method, _ in bridge.calls].count("detach") == 2
+    finally:
+        engine.close()
 
 
 def test_bridge_authenticates_and_round_trips_requests(tmp_path: Path) -> None:
@@ -252,10 +292,24 @@ def test_bridge_authenticates_and_round_trips_requests(tmp_path: Path) -> None:
         attach_timeout_ms=2_000,
     )
 
+    def assert_bridge_is_exclusive() -> None:
+        # A competing runtime must neither consume the incoming native host's slot
+        # nor mistake the connected runtime's closed listener for a stale socket.
+        before = config_path.read_bytes()
+        contender = ChromeBridgeServer(
+            socket_path=socket_path, config_path=config_path, attach_timeout_ms=100
+        )
+        with pytest.raises(DeviceError) as error:
+            contender.start()
+        assert error.value.code == "chrome_bridge_busy"
+        contender.close()
+        assert config_path.read_bytes() == before and socket_path.exists()
+
     def extension_side() -> None:
         deadline = time.monotonic() + 2
         while not config_path.is_file() and time.monotonic() < deadline:
             time.sleep(0.005)
+        assert_bridge_is_exclusive()
         config = json.loads(config_path.read_text(encoding="utf-8"))
         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         peer.connect(config["socket"])
@@ -291,11 +345,43 @@ def test_bridge_authenticates_and_round_trips_requests(tmp_path: Path) -> None:
     thread = threading.Thread(target=extension_side)
     thread.start()
     server.start()
+    assert_bridge_is_exclusive()
     assert server.request("ping", timeout_ms=1_000) == {"pong": True}
     server.close()
     thread.join(timeout=2)
     assert not socket_path.exists()
     assert not config_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("host_authenticated", "code"),
+    [(False, "chrome_extension_not_attached"), (True, "chrome_extension_disconnected")],
+)
+def test_native_host_that_exits_during_start_reports_its_stage_immediately(
+    tmp_path, monkeypatch, host_authenticated, code
+):
+    socket_path = Path("/tmp") / f"aua-chrome-test-{uuid.uuid4().hex[:8]}.sock"
+    config_path = tmp_path / "bridge.json"
+
+    def open_then_disconnect(_url):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.connect(str(socket_path))
+            if host_authenticated:
+                config = json.loads(config_path.read_text())
+                host = {"type": "host_hello", "protocol": BRIDGE_PROTOCOL, "token": config["token"]}
+                peer.sendall((json.dumps(host) + "\n").encode())
+
+    monkeypatch.setattr("android_ui_analyser.platforms.chrome_extension.open_in_chrome", open_then_disconnect)
+    server = ChromeBridgeServer(
+        socket_path=socket_path, config_path=config_path, attach_timeout_ms=10_000,
+        open_url="https://fixture.test/",
+    )
+    started = time.monotonic()
+    with pytest.raises(DeviceError) as error:
+        server.start()
+    assert error.value.code == code
+    assert time.monotonic() - started < 5
+    assert not socket_path.exists() and not config_path.exists()
 
 
 def test_native_message_framing_round_trip() -> None:

@@ -80,7 +80,8 @@ def test_a_hierarchy_read_and_a_tap_return_the_dom_without_an_image(tmp_path: Pa
 
         action = engine.tap(selector={"rid": "continue"})
         assert action.ok is True
-        assert ("click", {"x": 65, "y": 40}) in bridge.calls
+        assert action.target == [65, 40]
+        assert any(method == "click_element" for method, _ in bridge.calls)
         assert len(bridge.capture_timeouts) == 1
     finally:
         engine.close()

@@ -17,21 +17,23 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen --extra dev --extra web
-      - run: .venv/bin/python -m playwright install --with-deps chromium
-      - name: Require real Chromium regressions to pass
+      - run: .venv/bin/python -m playwright install --with-deps chromium firefox webkit
+      - name: Require live browser regressions to pass
         run: |
-          report="$RUNNER_TEMP/chromium.xml"
+          report="$RUNNER_TEMP/browsers.xml"
           .venv/bin/pytest -n0 --junitxml="$report" \
             tests/test_web_native_select.py \
             tests/test_web_scroll_to_walks_past_a_sideways_scroller.py \
-            tests/test_web_icon_inside_a_button_is_not_another_control.py
+            tests/test_web_icon_inside_a_button_is_not_another_control.py \
+            tests/test_web_target_tap.py \
+            tests/test_web_visible_viewport.py
           python3 - "$report" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
 
           cases = ET.parse(sys.argv[1]).findall(".//testcase")
           if not cases or any(case.find("skipped") is not None for case in cases):
-              sys.exit("The real Chromium tests must run without skips.")
+              sys.exit("The live browser tests must run without skips.")
           PY
       - name: Enable emulator acceleration
         run: |

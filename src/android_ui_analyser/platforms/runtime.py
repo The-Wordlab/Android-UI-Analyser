@@ -125,6 +125,10 @@ class TargetRuntime(ABC):
         """Select exactly one native choice on the resolved control; never type or tap globally."""
         raise DeviceError("native selection is unsupported by this target", code="unsupported_capability")
 
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        """Tap the named control only when it can receive the input, returning the tap point."""
+        raise DeviceError("targeted taps are unsupported by this runtime", code="unsupported_capability")
+
     def click(self, x: int, y: int) -> None:
         """Tap canonical screenshot-pixel coordinates."""
 

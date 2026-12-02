@@ -17,6 +17,7 @@
       220
     ],
     "clickable": false,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": false,
@@ -53,6 +54,7 @@
       410
     ],
     "clickable": true,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": true,
     "checkable": false,
@@ -89,6 +91,7 @@
       590
     ],
     "clickable": true,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": false,
@@ -125,6 +128,7 @@
       740
     ],
     "clickable": true,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": true,
@@ -161,6 +165,7 @@
       910
     ],
     "clickable": true,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": false,
@@ -197,6 +202,7 @@
       1060
     ],
     "clickable": true,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": false,
