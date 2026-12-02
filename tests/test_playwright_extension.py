@@ -194,14 +194,14 @@ def test_existing_chrome_drives_the_extension_tab_through_the_engine(tmp_path):
         engine.close()
 
 
-def test_the_profile_defaults_to_default_and_belongs_to_existing_chrome(tmp_path):
+def test_the_profile_defaults_to_default_and_only_matters_for_existing_chrome(tmp_path):
     platform = PlatformFactory(_config(tmp_path)).create("web")
     assert platform.options["chrome_profile"] == "Default"
 
     with pytest.raises(ConfigError, match="profile folder name"):
         platform.validate_options({"connection": "existing-chrome", "chrome_profile": "a/b"})
-    with pytest.raises(ConfigError, match="requires connection: existing-chrome"):
-        platform.validate_options({"chrome_profile": "Default"})
+    # A profile kept in the user's config must not break sessions that launch a browser.
+    assert "chrome_profile" not in platform.validate_options({"chrome_profile": "Profile 1"})
 
 
 def test_doctor_suggests_installing_the_extension(tmp_path, monkeypatch):

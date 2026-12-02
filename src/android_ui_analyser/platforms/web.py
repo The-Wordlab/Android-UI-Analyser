@@ -188,8 +188,6 @@ class WebPlatform(PlatformAdapter):
                     hint="chrome://version shows it at the end of Profile Path, e.g. Profile 1.",
                 )
             normalized["chrome_profile"] = profile
-        elif "chrome_profile" in options:
-            raise ConfigError("chrome_profile requires connection: existing-chrome")
         if "url" in options:
             normalized["url"] = _url(options["url"])
         browser = str(options.get("browser", "chromium")).strip().casefold()
