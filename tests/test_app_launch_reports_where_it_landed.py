@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -385,6 +386,102 @@ def test_launch_refuses_a_persistently_mixed_package_hierarchy(
     assert eng._read_cache() is None
     assert eng._last_analyze_elements is None
     assert eng._last_analyze_result is None
+
+
+def _launch_behind_a_crash_dialog(
+    monkeypatch: Any, tmp_path: Path, crashed: str, *, native: bool = False, anr: bool = False
+) -> tuple[Engine, FakeDevice, Any, Any]:
+    """A launch whose first hierarchy reads are Android's "<App> keeps stopping" dialog."""
+    dev = FakeDevice(hierarchy_xml=APPS, package=P, serial="emu-launch-crash-dialog")
+    eng = _engine(tmp_path, dev)
+    target = eng.analyze(source="hierarchy", with_ocr=False)
+    dialog = target.model_copy(deep=True)
+    dialog.screen.package = "android"
+    dialog.elements[0].resource_id = "android:id/aerr_close"
+    if anr:
+        dialog.elements[1].resource_id = "android:id/aerr_wait"
+    stale = dialog.model_copy(deep=True)
+    monkeypatch.setattr(
+        eng,
+        "_observe",
+        lambda *_args, **_kwargs: ActionResult(
+            ok=True, action="app-launch", observation=stale, observation_present=True
+        ),
+    )
+    closed = [call for call in dev.calls if call[0] == "click"]
+
+    def sample(**_kwargs: Any) -> Any:
+        # The dialog stays until something taps its Close button.
+        tapped = [call for call in dev.calls if call[0] == "click"]
+        return target if len(tapped) > len(closed) else dialog
+
+    monkeypatch.setattr(eng, "analyze", sample)
+
+    def shell(argv: list[str], **_kwargs: Any) -> Any:
+        assert argv == ["logcat", "-d", "-b", "crash", "-t", "200"]
+        java = (
+            "--------- beginning of crash\n"
+            "12-03 09:00:01.000  1201  1201 E AndroidRuntime: FATAL EXCEPTION: main\n"
+            "12-03 09:00:01.000  1201  1201 E AndroidRuntime: Process: com.android.phone, PID: 1201\n"
+        )
+        newest = (
+            f"12-03 09:00:02.000  1301  1301 F DEBUG   : pid: 1301, name: x  >>> {crashed} <<<\n"
+            if native
+            else f"12-03 09:00:02.000  1301  1301 E AndroidRuntime: Process: {crashed}, PID: 1301\n"
+        )
+        return SimpleNamespace(stdout=java + newest)
+
+    monkeypatch.setattr(eng, "shell", shell)
+    clock = [10.0]
+
+    def tick() -> float:
+        clock[0] += 0.03
+        return clock[0]
+
+    monkeypatch.setattr("android_ui_analyser.engine.time.monotonic", tick)
+    monkeypatch.setattr("android_ui_analyser.engine.time.sleep", lambda _seconds: None)
+    launch_home = sys.modules[Engine._await_launch_hierarchy.__module__]
+    monkeypatch.setattr(launch_home, "_LAUNCH_HIERARCHY_SETTLE_S", 0.05)
+    return eng, dev, target, dialog
+
+
+def test_launch_closes_another_process_crash_dialog_and_lands_on_the_app(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    # A cold-booted emulator crashed its own Bluetooth service; the dialog covered the app on
+    # every launch and each run ended as a mixed-package observation.
+    eng, dev, target, dialog = _launch_behind_a_crash_dialog(
+        monkeypatch, tmp_path, "com.android.bluetooth"
+    )
+
+    result = eng.app("launch", package=P)
+
+    assert result.observation is target
+    assert ("click", dialog.elements[0].center) in [
+        (name, tuple(args)) for name, args in dev.calls
+    ]
+    assert result.note and "crash dialog for com.android.bluetooth" in result.note
+
+
+@pytest.mark.parametrize(
+    ("crashed", "native", "anr"),
+    [(P, False, False), (P, True, False), ("com.android.bluetooth", False, True)],
+    ids=["app-java-crash", "app-native-crash", "not-responding"],
+)
+def test_launch_leaves_the_app_own_crash_dialog_as_evidence(
+    monkeypatch: Any, tmp_path: Path, crashed: str, native: bool, anr: bool
+) -> None:
+    # The app's own crash, Java or native, is what a run exists to catch. An "isn't responding"
+    # dialog never reaches the crash log, so the log cannot say whose it is.
+    eng, dev, _target, _dialog = _launch_behind_a_crash_dialog(
+        monkeypatch, tmp_path, crashed, native=native, anr=anr
+    )
+
+    with pytest.raises(DeviceError) as raised:
+        eng.app("launch", package=P)
+
+    assert raised.value.code == "launch_observation_mismatch"
+    assert not [call for call in dev.calls if call[0] == "click"]
 
 
 def test_launch_does_not_retry_mismatch_after_foreground_ownership_changes(

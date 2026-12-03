@@ -236,6 +236,8 @@ class Engine:
         # half stops a wait — which does not stamp a new `last-action` — from re-reporting the
         # previous action's lines as though the app had just said them again.
         self._app_under_test: str | None = None
+        # Set by the launch wait when it closed another process's crash dialog over the app.
+        self._launch_dialog_note: str | None = None
         self._app_logs_reported_ms: int | None = None
         self._log_prefs_store: AppMemoryStore | None = None
         # `config.logs` fields the CALLER set on purpose this session (MCP `configure`, or a typed

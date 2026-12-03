@@ -29,6 +29,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- `app launch` closes another process's crash dialog that covers the app. A freshly booted
+  emulator can crash one of its own services, and "Bluetooth keeps stopping" then covered the app
+  on every launch, so the launch failed with `launch_observation_mismatch`. AUA now taps Close
+  once, waits again for the app, and says so in the launch note. When the newest entry in the
+  crash log is the launched app, the log cannot be read, or the dialog says an app is not
+  responding, the dialog stays as evidence.
 - Web taps by element ID or selector check which control will receive the pointer. A partially
   covered control can be tapped on an exposed part. A fully covered control returns a failed
   tap, and explicit point taps still use the requested coordinates.
