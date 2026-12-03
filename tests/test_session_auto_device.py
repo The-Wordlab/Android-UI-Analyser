@@ -112,6 +112,39 @@ def test_app_bootstrap_provisionally_leases_and_skips_targets_without_app(
     assert leases.holder(registry, "emulator-5556") == "session-agent"
 
 
+def test_session_skips_a_target_the_caller_must_avoid(tmp_path: Path, monkeypatch: Any) -> None:
+    # A run that broke on an emulator retries on another one: the broken one is free again the
+    # moment the failed session releases it, and it is the preferred target.
+    from android_ui_analyser.errors import DeviceError
+
+    registry = tmp_path / "coordination"
+    engine = Engine(make_config(lease={"registry_dir": str(registry)}))
+    engine._lease_owner = "retrying-agent"
+    targets = [
+        DeviceInfo(serial="emulator-5554", state="device"),
+        DeviceInfo(serial="emulator-5556", state="device"),
+    ]
+    monkeypatch.setattr(engine, "_list_targets", lambda: targets)
+    monkeypatch.setattr(engine.platform, "target_preference", lambda info: info.serial)
+
+    prepared = engine._prepare_session_target(
+        wait_for_lease_s=0, start_emulator=False, headed=False, audio=False,
+        avoid_targets=("emulator-5554",),
+    )
+
+    assert prepared["serial"] == "emulator-5556"
+    assert leases.holder(registry, "emulator-5554") is None
+
+    alone = Engine(make_config(lease={"registry_dir": str(tmp_path / "alone")}))
+    alone._lease_owner = "retrying-agent"
+    monkeypatch.setattr(alone, "_list_targets", lambda: targets[:1])
+    with pytest.raises(DeviceError, match="no compatible unleased device"):
+        alone._prepare_session_target(
+            wait_for_lease_s=0, start_emulator=False, headed=False, audio=False,
+            avoid_targets=("emulator-5554",),
+        )
+
+
 def test_busy_app_pool_provisions_without_connecting_to_the_foreign_target(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

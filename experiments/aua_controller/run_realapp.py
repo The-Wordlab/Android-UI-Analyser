@@ -1164,6 +1164,7 @@ async def run_realapp(
     lease_wait_s: float = 0,
     fallback_lease_wait_s: float = 600,
     provision_target: bool = True,
+    avoid_targets: Sequence[str] = (),
     needs: Sequence[str] = (),
     controller_capabilities: Sequence[str] = (),
     flags: dict[str, str] | None = None,
@@ -1388,6 +1389,8 @@ async def run_realapp(
             }
             if needs:
                 start_arguments["needs"] = [str(item) for item in needs]
+            if avoid_targets:
+                start_arguments["avoid_targets"] = [str(item) for item in avoid_targets]
             if session_contract:
                 # AUA's own checkpoints, not just the judge's reading material. With them the
                 # session can only be finished on fresh assertion proof, so the verdict comes back
@@ -2343,6 +2346,9 @@ def main() -> int:
                         help="Seconds to wait for an existing lease after provisioning fails")
     parser.add_argument("--no-provision", action="store_true",
                         help="Never create a new virtual target; only wait for an existing device")
+    parser.add_argument("--avoid-target", action="append", default=[],
+                        help="A device serial this run must not use, such as one a failed run "
+                             "broke on; repeatable")
     parser.add_argument(
         "--stop-started-target",
         action="store_true",
@@ -2636,6 +2642,7 @@ def main() -> int:
                     record=args.record,
                     lease_wait_s=args.lease_wait, fallback_lease_wait_s=args.fallback_lease_wait,
                     provision_target=not args.no_provision,
+                    avoid_targets=args.avoid_target,
                     needs=args.needs,
                     controller_capabilities=args.controller_capability,
                     flags=parse_pairs(args.flags, what="--flags"),

@@ -4557,6 +4557,14 @@ def session_start_cmd(
         "--virtual-target",
         help="Selected-platform virtual-target definition; --avd remains an Android alias.",
     ),
+    avoid_target: list[str] | None = typer.Option(
+        None,
+        "--avoid-target",
+        help=(
+            "A serial this session must not use, such as a target a failed run broke on. "
+            "Repeatable. AUA picks another free target or provisions a new one."
+        ),
+    ),
     needs: str | None = typer.Option(
         None,
         "--needs",
@@ -4655,6 +4663,7 @@ def session_start_cmd(
             grant_permissions=grant_permissions,
             launch_app=launch_app,
             helper=helper,
+            **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
         if isinstance(result, dict) and _OBSERVATION_VIEW is not None:
             result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)

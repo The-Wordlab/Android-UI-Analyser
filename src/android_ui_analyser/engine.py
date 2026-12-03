@@ -725,11 +725,16 @@ class Engine:
         animations: bool = False,
         package: str | None = None,
         app_will_be_installed: bool = False,
+        avoid_targets: Sequence[str] = (),
         # Android-shaped aliases retained for embedders and focused regression tests.
         start_emulator: bool | None = None,
         avd: str | None = None,
     ) -> dict[str, Any]:
-        """Select/claim a compatible target, provisioning one only when the pool has none."""
+        """Select/claim a compatible target, provisioning one only when the pool has none.
+
+        *avoid_targets* are serials this session must not use, such as the emulator a failed run
+        just broke on; with no other compatible target free, AUA provisions a new one.
+        """
 
         if (
             provision_target is not None
@@ -768,11 +773,12 @@ class Engine:
         self._lease_needs = requested_needs
         required_app = package if package and not app_will_be_installed else None
         excluded_for_missing_app: set[str] = set()
+        avoided = {str(serial) for serial in avoid_targets if str(serial).strip()}
         selection_error: DeviceLeasedError | None = None
         try:
             while True:
                 try:
-                    selected = self._lease_device(excluded=excluded_for_missing_app)
+                    selected = self._lease_device(excluded=excluded_for_missing_app | avoided)
                 except DeviceLeasedError as exc:
                     selection_error = exc
                     selected = None

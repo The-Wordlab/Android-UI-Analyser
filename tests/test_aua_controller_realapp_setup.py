@@ -277,6 +277,14 @@ def test_session_bootstrap_owns_install_and_recording_wraps_launch_to_cleanup(tm
     assert Path(result["recording"]["path"]).read_bytes() == b"fake-mp4"
 
 
+def test_a_retry_tells_session_start_which_device_to_avoid(tmp_path):
+    aua = SetupAua()
+
+    run(tmp_path, aua, two_step_model(), avoid_targets=["emulator-5554"])
+
+    assert aua.named("session_start")[0]["avoid_targets"] == ["emulator-5554"]
+
+
 def test_session_goal_can_describe_a_continuous_group_without_polluting_the_row_goal(tmp_path):
     aua = SetupAua()
     model = two_step_model()

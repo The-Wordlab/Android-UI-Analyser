@@ -577,6 +577,14 @@ def _tool_definitions() -> list[types.Tool]:
                             "matching target is free."
                         ),
                     },
+                    "avoid_targets": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Serials this session must not use, such as a target a failed run "
+                            "broke on. AUA picks another free one or provisions a new one."
+                        ),
+                    },
                     "needs": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -3674,6 +3682,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         }
         if "provision_target" in args:
             start_kwargs["provision_target"] = bool(args["provision_target"])
+        if args.get("avoid_targets"):
+            start_kwargs["avoid_targets"] = [str(item) for item in args["avoid_targets"]]
         if "virtual_target" in args:
             start_kwargs["virtual_target"] = args["virtual_target"]
         if "helper" in args:

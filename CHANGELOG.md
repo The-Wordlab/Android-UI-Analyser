@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- `session start --avoid-target SERIAL` (MCP `avoid_targets`) keeps a session off a device,
+  such as the emulator a failed run just broke on. AUA picks another free compatible device, or
+  provisions a new one when it may. The real-app controller passes it through as
+  `--avoid-target`.
 - The real-app controller can replay a cached route. A run that passes writes
   `cached-route.json`, and `--cached-route` replays it on the next run of the same goal before
   any model is asked, through the controller's own tool path. Each step finds its target again
