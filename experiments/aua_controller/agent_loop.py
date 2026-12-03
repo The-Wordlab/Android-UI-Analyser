@@ -340,8 +340,11 @@ async def run_agent(
         path = evidence_dir / f"{ref}.json"
         data = json.dumps(result, ensure_ascii=False, indent=2).encode() + b"\n"
         path.write_bytes(data)
+        # When the result came back, on the harness clock: the judge cannot check "within about
+        # 30 seconds" from screens alone, and AUA's own timestamps differ in kind per tool.
         report["evidence"].append({"ref": ref, "path": str(path.relative_to(output)), "kind": kind,
-                                   "tool": tool, "sha256": hashlib.sha256(data).hexdigest()})
+                                   "tool": tool, "sha256": hashlib.sha256(data).hexdigest(),
+                                   "at_s": round(time.monotonic() - started, 1)})
         projected = observation_filter(copy.deepcopy(result))
         if model_observation_filter is not None:
             projected = model_observation_filter(projected)

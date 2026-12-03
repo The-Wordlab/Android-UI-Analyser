@@ -438,8 +438,11 @@ def annotate_judge_frames(entries: Sequence[dict[str, Any]]) -> list[dict[str, A
             epoch += 1
         raw = entry.get("raw")
         if isinstance(raw, dict):
-            result.append({**raw, "_judge_evidence": {"ref": entry.get("ref"), "sequence": sequence,
-                           "after_tool": tool, "after_step": entry.get("step"), "lifecycle_epoch": epoch}})
+            position = {"ref": entry.get("ref"), "sequence": sequence, "after_tool": tool,
+                        "after_step": entry.get("step"), "lifecycle_epoch": epoch}
+            if isinstance(entry.get("at_s"), (int, float)):
+                position["at_s"] = entry["at_s"]
+            result.append({**raw, "_judge_evidence": position})
     return result
 
 
@@ -1343,6 +1346,8 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
             if (action is not None or previous is None) else "final observation",
             "screen": _screen_line(frame),
         }
+        if isinstance(evidence.get("at_s"), (int, float)):
+            entry["at_s"] = evidence["at_s"]
         # A step-less entry is the final observation when it closes the story and the launch
         # screen otherwise: every action precedes the last entry, none precedes the launch.
         closes = index == len(frames) - 1
@@ -1473,7 +1478,10 @@ async def judge_outcome(
             "with [brackets] around a control that can be pressed and ✓ after one the app reports as "
             "selected -- many apps report no selection state at all, so a missing ✓ is not evidence "
             "of anything; "
-            "`step` numbers the action that produced it. `changed: false` means the screen was "
+            "`step` numbers the action that produced it. `at_s` is when that entry's screen came "
+            "back, in seconds from the start of the run on the harness clock: something done after "
+            "one entry and shown by a later one took at most the difference of their `at_s`, so "
+            "judge how soon something appeared from it. `changed: false` means the screen was "
             "identical to the previous entry. `loading: true` means it was captured mid-transition. "
             "`unconfirmed: true` means nothing had visibly changed when it was captured right "
             "after the action, which may be too soon to tell whether the action did anything. "

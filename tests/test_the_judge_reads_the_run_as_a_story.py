@@ -224,3 +224,29 @@ def test_a_press_that_changed_nothing_is_unconfirmed_not_loading() -> None:
 
     assert story[1].get("unconfirmed") is True and "loading" not in story[1]
     assert story[2].get("loading") is True and "unconfirmed" not in story[2]
+
+
+def test_each_entry_says_when_its_screen_came_back() -> None:
+    """A reply on the very screen its send produced was held not_verified for "within about 30
+    seconds" by five of eight votes, because nothing in the evidence carried a clock (2026-12-03)."""
+    frames = annotate_judge_frames([
+        {"tool": "input_and_analyze", "ref": "E0", "step": 0, "at_s": 9.0,
+         "raw": _raw("Chat", "Hello", fp="c0")},
+        {"tool": "tap_and_analyze", "ref": "E1", "step": 1, "at_s": 13.6,
+         "raw": _raw("Chat", "Hello", "Fine, thanks", fp="c1")},
+        {"tool": "tap_and_analyze", "ref": "E2", "step": 2, "raw": _raw("Chat", fp="c2")},
+    ])
+    actions = [{"step": 0, "tool": "input_and_analyze", "arguments": {"text": "Hello"}},
+               {"step": 1, "tool": "tap_and_analyze", "arguments": {"text": "Send"}},
+               {"step": 2, "tool": "tap_and_analyze", "arguments": {"text": "Back"}}]
+
+    story = judge_story(frames, actions)
+
+    assert [entry.get("at_s") for entry in story] == [9.0, 13.6, None]
+    assert "at_s" not in story[2], "an entry with no clock says nothing rather than a guess"
+    decider = _Decider()
+    asyncio.run(judge_outcome(decider, goal="g", final_frame=frames[-1], frames=frames[:-1],
+                              actions=actions))
+    note = decider.seen[0]["context"]["journey_note"]
+    assert "`at_s` is when that entry's screen came back" in note
+    assert "took at most the difference of their `at_s`" in note

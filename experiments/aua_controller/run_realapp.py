@@ -1961,7 +1961,8 @@ async def run_realapp(
             raw = json.loads((output / "controller" / entry["path"]).read_text(encoding="utf-8"))
             if judgement_observation_frame(raw) is not None:
                 frames.append({"ref": entry["ref"], "tool": entry.get("tool"),
-                               "step": evidence_steps.get(entry["ref"]), "raw": raw})
+                               "step": evidence_steps.get(entry["ref"]), "at_s": entry.get("at_s"),
+                               "raw": raw})
         actions = judge_action_history(call_records, initial)
         # Recording is journey evidence, not judge latency evidence. Export it while the exact
         # device boot is still unquestionably alive; a slow pair of hosted judges used to keep

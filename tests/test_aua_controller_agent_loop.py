@@ -114,6 +114,9 @@ def test_native_continuity_and_numbered_raw_evidence(tmp_path):
     for evidence in report["evidence"]:
         data = (tmp_path / "controller" / evidence["path"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == evidence["sha256"]
+    # When each result came back, so the judge can tell how soon something appeared.
+    clock = [evidence["at_s"] for evidence in report["evidence"]]
+    assert all(isinstance(at, float) and at >= 0 for at in clock) and clock == sorted(clock)
     assert json.loads((tmp_path / "controller/evidence/E0001.json").read_text()) == raw
     assert records(tmp_path / "controller/model-turns.jsonl")[0]["request"] == requests[0]
 
