@@ -1537,13 +1537,20 @@ async def run_realapp(
                 applied = await call("flags_apply_and_analyze", flag_call, "setup")
             result["setup"].append({"flags": dict(flags), "flags_ok": applied.get("ok")})
             result["flag_context"] = dict(flags)
-            if applied.get("ok") is not True or applied.get("verified") is not True:
+            listed = ", ".join(f"{key}={value}" for key, value in sorted(flags.items()))
+            # A release build refuses `run-as`, so flags it was sent cannot be read back at all.
+            # That is a limit of the build the caller chose, not a failed read: the run goes on and
+            # says so. Any other unverified read-back still stops the run before the wrong arm.
+            unreadable_build = (applied.get("ok") is True and applied.get("verified") is not True
+                                and "not debuggable" in str(applied.get("verify_error") or ""))
+            if applied.get("ok") is not True or (applied.get("verified") is not True and not unreadable_build):
                 raise RunError("feature flags not applied and verified: " + json.dumps(applied)[:400])
-            setup_facts.append(
-                "AUA applied and read-back verified feature flags: "
-                + ", ".join(f"{key}={value}" for key, value in sorted(flags.items()))
-                + "."
-            )
+            if unreadable_build:
+                result["warnings"].append(
+                    f"Feature flags were sent but not read back, because this build is not debuggable: {listed}.")
+                setup_facts.append(f"AUA sent feature flags this build cannot read back: {listed}.")
+            else:
+                setup_facts.append(f"AUA applied and read-back verified feature flags: {listed}.")
         if record and record_after_host_setup:
             started_recording = await call("screen_record_start", {}, "setup")
             if started_recording.get("ok") is not True:

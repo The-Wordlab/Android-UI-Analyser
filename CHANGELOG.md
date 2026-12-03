@@ -21,6 +21,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- The real-app controller carries on when it sends feature flags to a release build. Android's
+  `run-as` refuses a non-debuggable build, so the flags cannot be read back; the run now records
+  that as a warning instead of stopping. Any other failed read-back still stops the run.
 - The real-app judge asks its neutral and skeptical votes at the same time. A two-vote verdict
   now waits for one model request instead of two, which saved 1.5-3.5s on every judged run.
 
