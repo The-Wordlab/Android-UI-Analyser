@@ -25,6 +25,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- The decision navigator treats press and type on a text field as one move. When the target
+  answer is sure of a text field and the operation splits between pressing it and typing into it,
+  their probabilities add up: it types the quoted text when typing scored higher and the text is
+  sure, and otherwise presses the field. A run had press 0.32 and type 0.66 on a field picked at
+  0.98, and every such step went to the chat model. The decisions API's per-option probabilities
+  are now kept with each answer.
+
 - The real-app controller finishes with `not_achievable`, not `blocked`, when a control does
   nothing after two taps. A dead icebreaker chip was finished `blocked`, and a harness that never
   lets a blocked claim confirm a failure reported QA_ERROR for a reproducible product defect.
