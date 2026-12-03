@@ -68,6 +68,11 @@ def decode_answers(body: Mapping[str, Any], questions: Mapping[str, Any], determ
         if not isinstance(answer, Mapping):
             raise ValueError("invalid typed answer")
         name = answer.get("name")
+        if answer.get("type") == "refusal" and name in questions and name != "operation" and name not in answers:
+            # Which control and which text only matter for some operations: "finished" has no
+            # control to name, and the model may refuse to. That is an answer, not a failure.
+            answers[name] = SimpleNamespace(choice=None, confidence=0.0, probabilities={})
+            continue
         if name not in questions or name in answers or answer.get("type") != "choice":
             raise ValueError("refused, duplicated, or unknown answer")
         choice, confidence = answer.get("choice"), answer.get("confidence")

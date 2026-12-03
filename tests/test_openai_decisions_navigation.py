@@ -106,6 +106,27 @@ def test_paid_invalid_answers_fall_back_and_keep_the_charge(screen, mutation):
     assert report["usd"] > 0 and report["cost_complete"] is True
 
 
+def test_a_refused_target_when_finished_is_an_answer_not_a_failed_request(screen):
+    """A run's last step answered "finished" and refused to name a control, and the report said
+    the request failed (ValueError, HTTP 200). Nothing failed: there is no control to press."""
+    def finished(body):
+        body["answers"][0].update(choice="finished")
+        body["answers"][1:] = [{"type": "refusal", "name": "target"}]
+    navigator = nav(Client(mutate=finished))
+    assert asyncio.run(navigator(screen)) is None
+    report = navigator.report()
+    assert report["failed_requests"] == 0
+    assert navigator.last_declined == "kind:finished"
+
+
+def test_a_refused_target_is_never_pressed(screen):
+    def refuse_target(body):
+        body["answers"][1:] = [{"type": "refusal", "name": "target"}]
+    navigator = nav(Client(mutate=refuse_target))
+    assert asyncio.run(navigator(screen)) is None
+    assert navigator.last_declined == "unknown_target"
+
+
 @pytest.mark.parametrize("client", [Client(status=503), Client(mutate=lambda body: body.pop("usage"))])
 def test_unknown_transport_or_usage_charge_marks_cost_incomplete(screen, client):
     navigator = nav(client)
