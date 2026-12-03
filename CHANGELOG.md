@@ -13,6 +13,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- `--needs medium-phone` (MCP `needs: ["medium-phone"]`) puts an Android session on a standard
+  phone screen: 1080 px wide and at most 2400 px tall, like Android Studio's Medium Phone or a
+  Pixel 7. AUA reuses a free emulator of that size or boots a matching AVD. The report guide now
+  records evidence on it, because the small 720x1280 emulators that keep test runs fast make a
+  report look cramped.
 - `session start --avoid-target SERIAL` (MCP `avoid_targets`) keeps a session off a device,
   such as the emulator a failed run just broke on. AUA picks another free compatible device, or
   provisions a new one when it may. The real-app controller passes it through as

@@ -532,6 +532,7 @@ def test_android_neutral_list_preserves_exact_emulator_payload(
         "root": True,
         "proxy": True,
         "play": False,
+        "medium-phone": False,
     }
     assert dict(neutral.legacy_result or {}) == legacy
 
