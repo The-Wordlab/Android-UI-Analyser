@@ -48,6 +48,12 @@ class TestTheToolToProveIt:
         assert "is a result, not a blocker" in REALAPP_SYSTEM
         assert 'Use "blocked" only\nwhen something stops you from doing a step.' in REALAPP_SYSTEM
 
+    def test_a_control_that_does_nothing_is_the_app_failing_not_a_blocker(self) -> None:
+        """A chip that ignored two taps was finished `blocked`, and the harness, which never lets
+        a blocked claim confirm a failure, reported QA_ERROR for a reproducible dead control."""
+        assert "does nothing when you tap it" in REALAPP_SYSTEM
+        assert 'finish with "not_achievable"' in REALAPP_SYSTEM
+
     def test_the_instructions_differ_because_the_authority_differs(self) -> None:
         assert "you decide when the goal is met" in REALAPP_SYSTEM
         assert "you are not the one who decides it is met" in CONTRACT_SYSTEM

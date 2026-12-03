@@ -153,6 +153,8 @@ asked, use "not_achievable". A separate reviewer verifies your claim from the sc
 A check that shows something other than what the goal expects is a result, not a blocker: do
 every step you still can, then finish with "achieved" and say what you saw. Use "blocked" only
 when something stops you from doing a step.
+A control that does nothing when you tap it, with the screen unchanged after one more try, is the
+app failing that step, not a blocker: finish with "not_achievable" and name the control.
 """
 CONTRACT_SYSTEM = """
 This run adds expect_and_analyze to the compact-v1 subset: the note above about expect being

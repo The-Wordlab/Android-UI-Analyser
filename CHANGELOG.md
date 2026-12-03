@@ -25,6 +25,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- The real-app controller finishes with `not_achievable`, not `blocked`, when a control does
+  nothing after two taps. A dead icebreaker chip was finished `blocked`, and a harness that never
+  lets a blocked claim confirm a failure reported QA_ERROR for a reproducible product defect.
+
 - The real-app controller carries on when it sends feature flags to a release build. Android's
   `run-as` refuses a non-debuggable build, so the flags cannot be read back; the run now records
   that as a warning instead of stopping. Any other failed read-back still stops the run.
