@@ -37,6 +37,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The outcome judge no longer calls a press that changed nothing a loading capture. Such a
+  frame is now `unconfirmed: true`, and a loading screen stays `loading: true`. A dead chip's taps
+  were labelled loading, so both judges set them aside as "loading captures" although nothing was
+  loading.
+
 - A screen reached from a side-menu or drawer item is named after the item, not the menu.
   Tapping `sideMenuReports` used to record the screen it opened as `side_menu_reports`. In
   one case the chat was learned as a `side_menu_…` screen, and a controller then thought the

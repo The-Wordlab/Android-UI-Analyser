@@ -195,3 +195,32 @@ def test_an_action_aua_reported_failed_says_so_where_its_screen_is_missing() -> 
     story = judge_story([FRAMES[0], FRAMES[2], FRAMES[5]], actions)
     assert story[2]["steps_not_shown"][0] == {
         "step": 2, "action": "scroll down -- AUA reported this action failed (device)"}
+
+
+def _capture(title: str, row: str, *, fp: str, arrival: str) -> dict:
+    """A post-action capture AUA could not confirm as settled, as a tap returns it."""
+    raw = _raw(title, row, fp=fp)
+    raw["observation_present"] = True
+    raw["arrival"] = {"state": arrival}
+    raw["observation_contract"] = {"fingerprint": fp, "reusable": False}
+    return raw
+
+
+def test_a_press_that_changed_nothing_is_unconfirmed_not_loading() -> None:
+    """A chip that ignored its tap came back `no_change`. Labelled `loading`, both judges called the
+    frames "loading captures" and would not fail the dead chip, though nothing was loading."""
+    frames = annotate_judge_frames([
+        {"tool": "app_launch_and_analyze", "ref": "E0", "step": None,
+         "raw": _raw("Chat", "Suggestion", fp="c0")},
+        {"tool": "tap_and_analyze", "ref": "E1", "step": 0,
+         "raw": _capture("Chat", "Suggestion", fp="c0", arrival="no_change")},
+        {"tool": "tap_and_analyze", "ref": "E2", "step": 1,
+         "raw": _capture("Reply", "Suggestion", fp="c2", arrival="loading")},
+    ])
+    actions = [{"step": 0, "tool": "tap_and_analyze", "arguments": {"text": "Suggestion"}},
+               {"step": 1, "tool": "tap_and_analyze", "arguments": {"text": "Suggestion"}}]
+
+    story = judge_story(frames, actions)
+
+    assert story[1].get("unconfirmed") is True and "loading" not in story[1]
+    assert story[2].get("loading") is True and "unconfirmed" not in story[2]

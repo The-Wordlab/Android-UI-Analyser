@@ -38,7 +38,11 @@ from experiments.aua_controller.hosted import (
     validate_request_config,
 )
 from experiments.aua_controller.run_live import RunError, completion
-from experiments.aua_controller.session_state import judgement_observation_frame, observation_frame
+from experiments.aua_controller.session_state import (
+    WRAPPERS,
+    judgement_observation_frame,
+    observation_frame,
+)
 from experiments.aua_controller.transport import tool_choice_route_missing
 
 ORACLE = "model_judgement_v1"
@@ -1298,6 +1302,23 @@ def _screen_line(frame: Any) -> str:
     return " · ".join(parts) if parts else "(nothing readable on screen)"
 
 
+def _arrival_state(frame: Any) -> str | None:
+    """AUA's arrival verdict for a post-action capture, wherever the tool result wrapped it."""
+    item = frame
+    for _ in range(6):
+        if not isinstance(item, dict):
+            return None
+        arrival = item.get("arrival")
+        if isinstance(arrival, dict) and arrival.get("state"):
+            return str(arrival["state"])
+        observation = item.get("observation")
+        meta = observation.get("meta") if isinstance(observation, dict) else None
+        if isinstance(meta, dict) and meta.get("arrival_state"):
+            return str(meta["arrival_state"])
+        item = next((item[key] for key in WRAPPERS if isinstance(item.get(key), dict)), None)
+    return None
+
+
 def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The run as a reader would tell it: one entry per shown observation -- what was done,
     what was then on screen -- with only the extra facts that apply to that entry.
@@ -1345,7 +1366,12 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
         if previous is not None and fingerprint and fingerprint == frame_fingerprint(previous):
             entry["changed"] = False
         if observation_frame(frame) is None and judgement_observation_frame(frame) is not None:
-            entry["loading"] = True
+            # A press that changed nothing yet is not a loading screen. Calling it one made the
+            # judges discount a dead chip's taps as "loading captures" when nothing was loading.
+            if _arrival_state(frame) in {"no_change", "unconfirmed"}:
+                entry["unconfirmed"] = True
+            else:
+                entry["loading"] = True
         calls = _frame_network_calls(evidence_frame(frame))
         if calls:
             entry["network"] = calls
@@ -1380,7 +1406,7 @@ def outcome_question(contract: Any) -> str:
                     "each criterion once by that rule. If a criterion cannot be checked from this "
                     "evidence, do not assume it passed: mark it not_verified and return 'unverified' "
                     "unless another criterion is outright broken, which is 'fail'.")
-    question += (" An entry marked loading proves only what was visible at that capture, including "
+    question += (" An entry marked loading or unconfirmed proves only what was visible at that capture, including "
                  "a pending indicator; it does not prove a settled destination or completion -- use "
                  "later entries for those.")
     # A criterion of the form "doing X leaves you at Y" is verified by the screen X produced, and
@@ -1411,7 +1437,8 @@ def outcome_question(contract: Any) -> str:
                  "supply proof from a different action: when one follows an action with no other "
                  "action between them, the entry it produced is that same action's result once the "
                  "screen settled. Judge the action from it when the action's own entry was caught "
-                 "mid-transition -- a splash, `loading: true`, or a screen that had not changed yet.")
+                 "mid-transition -- a splash, `loading: true`, `unconfirmed: true`, or a screen "
+                 "that had not changed yet.")
     return question
 
 
@@ -1448,6 +1475,8 @@ async def judge_outcome(
             "of anything; "
             "`step` numbers the action that produced it. `changed: false` means the screen was "
             "identical to the previous entry. `loading: true` means it was captured mid-transition. "
+            "`unconfirmed: true` means nothing had visibly changed when it was captured right "
+            "after the action, which may be too soon to tell whether the action did anything. "
             "`steps_not_shown` names actions whose resulting screens were captured but are not in "
             "this story, so nothing about them is in evidence, except what their `action` itself "
             "reports AUA did. `app_force_stopped` names force-stops AUA performed between the previous "
