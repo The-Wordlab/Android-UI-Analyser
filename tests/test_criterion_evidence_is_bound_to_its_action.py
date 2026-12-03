@@ -52,3 +52,24 @@ class TestCausalAttribution:
         source = inspect.getsource(judgement)
         assert '"after_step"' in source and '"after_tool"' in source
         assert '"step"' in inspect.getsource(judgement.judge_story)
+
+
+class TestAbsence:
+    """A skeptical vote marked "no error is shown" not_verified because no entry "explicitly
+    establishes absence", and a run whose reply had plainly arrived ended QA_ERROR (2026-12-03).
+    Re-asked on that run's evidence it did so in 31 of 80 votes without the rule, 0 of 40 with it."""
+
+    def test_a_complete_settled_screen_without_the_thing_proves_it_is_absent(self) -> None:
+        assert "Absence is shown the only way it can be" in QUESTION
+        assert "never ask for an entry that states the absence explicitly" in QUESTION
+
+    def test_only_a_settled_and_complete_screen_can_prove_absence(self) -> None:
+        """A capture mid-transition, or a screen list cut at its cap, leaves things out."""
+        assert "not loading, not unconfirmed" in QUESTION
+        assert "does not end in `…+N more`" in QUESTION
+
+    def test_a_permission_prompt_is_not_the_screen_the_app_opened_on(self) -> None:
+        assert "permission prompt, belongs to the platform, not the app" in QUESTION
+
+    def test_a_goal_without_a_contract_gets_the_same_rule(self) -> None:
+        assert "Absence is shown the only way it can be" in judgement.outcome_question(None)

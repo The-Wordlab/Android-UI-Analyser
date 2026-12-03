@@ -1414,6 +1414,19 @@ def outcome_question(contract: Any) -> str:
     question += (" An entry marked loading or unconfirmed proves only what was visible at that capture, including "
                  "a pending indicator; it does not prove a settled destination or completion -- use "
                  "later entries for those.")
+    # No screen can state that something is missing; a complete settled one can only leave it out.
+    # Re-asked on one correct run's saved evidence (2026-12-03, GPT-6 Luna, low reasoning), the
+    # skeptical vote held "no error is shown" or "the loading indicator goes away" unverified in
+    # 31 of 80 votes without this and 0 of 40 with it, and failed "the app opens on the chat" over
+    # the notification prompt in up to 9 of 20. On a dead chip's run it still failed 28 of 30 votes
+    # (2 unverified), and a reply that never arrived still passed none of 20.
+    question += (" Absence is shown the only way it can be: by a settled entry -- not loading, not "
+                 "unconfirmed -- whose `screen` is complete (it does not end in `…+N more`) or whose "
+                 "screenshot is attached, and which does not show the thing. Such an entry verifies "
+                 "that the thing is not there, or has gone; never ask for an entry that states the "
+                 "absence explicitly, because no screen can. A system dialog over the app, such as a "
+                 "permission prompt, belongs to the platform, not the app: the app's screen is the "
+                 "one behind it, and answering the dialog is not navigating the app.")
     # A criterion of the form "doing X leaves you at Y" is verified by the screen X produced, and
     # by no other. On 2026-09-17 a run where back from a deeplinked screen went to Home was passed
     # 8/8 because the controller then tapped the Tools tab to recover, and that tap's screen showed
