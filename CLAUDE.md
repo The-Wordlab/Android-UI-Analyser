@@ -33,7 +33,9 @@ Requirements: **Python 3.11+**, **`adb` on PATH** (Android SDK platform-tools), 
 
 ## If you're DEVELOPING the tool
 
-- Dev install: `uv pip install -e ".[dev,apple,rapidocr,audio]"` (or `pip`)
+- Dev install: `uv sync --frozen --extra dev --extra apple --extra rapidocr --extra audio --extra web --extra typesafe`.
+  For the live web regressions, run `.venv/bin/python -m playwright install chromium`
+  (add `--with-deps` on Linux hosts missing browser system libraries).
 - Tests:       `.venv/bin/pytest` (or `uv run pytest`)
 - Lint/types:  `.venv/bin/ruff check .` · `.venv/bin/mypy`
 - **This is a public, app-agnostic repository.** Never commit private knowledge from a tested

@@ -11,6 +11,18 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `session start --avoid-target SERIAL` (MCP `avoid_targets`) keeps a session off a device,
+  such as the emulator a failed run just broke on. AUA picks another free compatible device, or
+  provisions a new one when it may. The real-app controller passes it through as
+  `--avoid-target`.
+- The real-app controller can replay a cached route. A run that passes writes
+  `cached-route.json`, and `--cached-route` replays it on the next run of the same goal before
+  any model is asked, through the controller's own tool path. Each step finds its target again
+  by resource id, text or description. At the first step that no longer fits the screen, the
+  navigator and chat model take over, and the next passing run saves the repaired route.
+
 ### Changed
 
 - `existing-chrome` now drives your Chrome through Microsoft's
@@ -21,6 +33,48 @@ notes, so you can check for a newer version — and read what changed — withou
   `platforms.web.chrome_profile` option (default `Default`; see chrome://version), and export
   `PLAYWRIGHT_MCP_EXTENSION_TOKEN` to skip Chrome's approval page. Needs the `web` extra. A
   failed attach says how to install it.
+- The real-app controller carries on when it sends feature flags to a release build. Android's
+  `run-as` refuses a non-debuggable build, so the flags cannot be read back; the run now records
+  that as a warning instead of stopping. Any other failed read-back still stops the run.
+- The real-app judge asks its neutral and skeptical votes at the same time. A two-vote verdict
+  now waits for one model request instead of two, which saved 1.5-3.5s on every judged run.
+
+### Fixed
+
+- `app launch` closes another process's crash dialog that covers the app. A freshly booted
+  emulator can crash one of its own services, and "Bluetooth keeps stopping" then covered the app
+  on every launch, so the launch failed with `launch_observation_mismatch`. AUA now taps Close
+  once, waits again for the app, and says so in the launch note. When the newest entry in the
+  crash log is the launched app, the log cannot be read, or the dialog says an app is not
+  responding, the dialog stays as evidence.
+- Web taps by element ID or selector check which control will receive the pointer. A partially
+  covered control can be tapped on an exposed part. A fully covered control returns a failed
+  tap, and explicit point taps still use the requested coordinates.
+- Web visibility checks account for clipping and transparent ancestors. Isolated browsers and
+  CDP sessions now locate controls inside bordered and nested frames in page coordinates.
+- CDP reports when its selected tab closes during an operation.
+
+- A real-app judge vote that answers `fail` while marking no contract criterion failed is asked
+  again, the same way as a vote that duplicates a criterion. One such vote, with every criterion
+  verified, turned a passing row into QA_ERROR.
+- The real-app judge is told when AUA reported an action failed, such as a swipe lost to a
+  device reconnect. It used to read the failed action as done and the unchanged screen after it
+  as the app's answer, so one vote refused a criterion that the retried action had proved.
+- Android session startup checks connected targets once when sweeping old cleanup records.
+  Disconnected emulators keep their pending device changes for their next connection.
+- Cleanup preserves newer changes made by a subsequent lease holder. The watchdog backs off
+  when device identity is unavailable and retires when only records from a different boot remain.
+- Proxy startup rolls back partially applied settings and port mappings. Failed shutdowns keep
+  their recovery records, and Android verifies that the system proxy setting was restored.
+- CLI and MCP actions with an arrival condition report what was dispatched, what the last
+  observation established, and how long the check waited. A failed readback gives a read-only
+  next step.
+- Apple Vision OCR on macOS now passes native options when recognizing screenshot text.
+- An Android install that fails without a reason is tried once more after 10 s. Right after a
+  cold boot the device can drop a streamed install, and adb then prints only
+  `failed to install <apk>:`; the session used to give up there. An install the package manager
+  refuses with a code (no storage, wrong ABI, signature mismatch) still fails at once. If the
+  retry fails too, the error says the device gave no reason twice instead of ending on a colon.
 
 ### Removed
 

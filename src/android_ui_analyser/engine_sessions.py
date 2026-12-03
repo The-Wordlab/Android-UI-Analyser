@@ -304,6 +304,7 @@ def _session_start_impl(
     grant_permissions: bool = False,
     launch_app: bool = True,
     helper: bool = False,
+    avoid_targets: list[str] | None = None,
 ) -> dict[str, Any]:
     """Observe once and return the safest goal-specific CLI and MCP next call.
 
@@ -396,6 +397,7 @@ def _session_start_impl(
             animations=animations_requested,
             package=package,
             app_will_be_installed=bool(apk),
+            avoid_targets=tuple(avoid_targets or ()),
         )
         emulator_started = bool(prepared.get("emulator_started"))
         virtual_target_started = bool(

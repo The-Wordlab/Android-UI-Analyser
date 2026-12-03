@@ -28,6 +28,7 @@ import typer
 from typer.core import TyperCommand, TyperGroup
 
 from . import __version__
+from .action_wait import adopted_action_fields, checking_dispatched_action
 from .assertions import parse_selector_expression
 from .cli_development_tools import register as _register_development_commands
 from .cli_invocations import CommandAccounting
@@ -42,8 +43,6 @@ from .engine import (
     Engine,
     _parse_await_terms,
     _parse_point,
-    _regex_literal_hint,
-    _safe_adopted_change,
 )
 from .errors import (
     AuaError,
@@ -1164,48 +1163,6 @@ def _action_dict(result: Any) -> dict[str, Any] | None:
     return data
 
 
-def _predicate_needle(predicate: str) -> str:
-    """The literal a caller was hoping to see, stripped of `!`, `text:`/`rid:` and commas."""
-    try:
-        return _parse_await_terms(predicate)[0].value
-    except (AuaError, IndexError):  # preflight normally makes this unreachable
-        first = predicate.split(",")[0].strip().lstrip("!")
-        _, _, value = first.partition(":")
-        return (value or first).strip().strip("'\"")
-
-
-def _await_timeout_note(predicate: str, timeout_ms: int, result: Any) -> str:
-    """Why a `--until` ran out, and what was on screen instead.
-
-    A timed-out predicate and a broken app are indistinguishable from `await_outcome: timeout`
-    alone. Run 8 (2026-08-10) asked for `text:No results` on a screen reading "No apps found" and
-    `text:Sign` on one headed "Create your account": both actions had in fact landed, and both
-    spent the full 30s default before reporting a timeout the caller then had to diagnose by eye.
-    That is 60s of a 165s run. `nearest_elements` already answers the same question for a selector
-    that matched nothing, so answer it here too.
-    """
-    note = (
-        f"the action landed; `--until '{predicate}'` is what ran out after {timeout_ms}ms, so this "
-        "is the predicate, not the app"
-    )
-    regex_hint = _regex_literal_hint(predicate)
-    if regex_hint:
-        note += ". " + regex_hint
-    observation = getattr(result, "observation", None)
-    elements = getattr(observation, "elements", None)
-    if not elements:
-        return note + ". Re-read the screen to find the exact label."
-    from .selectors import element_digest, nearest_elements
-
-    near = nearest_elements(elements, _predicate_needle(predicate), limit=3)
-    if near:
-        note += ". Closest on screen: " + " | ".join(element_digest(el) for el in near)
-    return (
-        note + ". Match the exact label, or wait for the element you will act on "
-        "(`--until 'rid:<target>'`); the budget is `--until-timeout`, not `--timeout`."
-    )
-
-
 def _await_until(
     result: Any,
     *,
@@ -1234,7 +1191,7 @@ def _await_until(
     if not getattr(result, "ok", False):
         return result  # a failed action produced no transition worth waiting on
     predicate, timeout_ms, poll_ms = _UNTIL
-    try:
+    with checking_dispatched_action(predicate):
         awaited = _route(
             _ENGINE,
             "await_predicate",
@@ -1249,42 +1206,15 @@ def _await_until(
         # This wait is folded into the action response below; it is journaled as its own
         # internal row but is not itself emitted by the CLI.
         _take_cli_journal(awaited)
-    except AuaError:
-        raise
-    except Exception:  # pragma: no cover - the action already happened; never lose its result
-        return result
-    if isinstance(awaited, dict):
-        awaited = _rehydrate(awaited)
+        if isinstance(awaited, dict):
+            awaited = _rehydrate(awaited)
+        if not isinstance(awaited, ActionResult):
+            raise ValueError("the wait returned an invalid response")
     previous_contract = getattr(result, "observation_contract", None)
-    previous_change = getattr(result, "change", None)
-    for attr in (
-        "await_outcome",
-        "await_terms",
-        "arrival_mismatch",
-        "elapsed_ms",
-        "observation",
-        "observation_present",
-        "observation_empty",
-        "settled_unmet",
-        "arrival",
-        "stale_risk",
-        "known_screen",
-        "action_diff_summary",
-        "change",
-        "next_actions",
-        "routes",
-        "note",
-    ):
-        # These all describe the adopted screen. Assign even ``None`` so guidance from the
-        # action's early readback cannot survive when the evidence-based re-read has none.
-        with contextlib.suppress(Exception):
-            value = getattr(awaited, attr, None)
-            if attr == "change":
-                value = _safe_adopted_change(previous_change, value)
-            setattr(result, attr, value)
-    if getattr(result, "await_outcome", None) == "timeout":
-        with contextlib.suppress(Exception):
-            result.note = _await_timeout_note(predicate, timeout_ms, result)
+    for key, value in adopted_action_fields(
+        awaited, predicate=predicate, requested_ms=timeout_ms, previous_change=result.change,
+    ).items():
+        setattr(result, key, value)
     # All frame caveats now come from the wait. A satisfied predicate must not erase a stale
     # provenance caveat on that final read, or retain a transition verdict from the early one.
     if not getattr(result, "stale_risk", None):
@@ -1297,6 +1227,10 @@ def _await_until(
     from .observation_contract import build_observation_contract
 
     data = _action_dict(result)
+    if data is None and result.observation is None:
+        # A budget-exhausted readback has no frame. Discard the early frame's permission
+        # to reuse selectors and its evidence identity along with that frame.
+        data = {"action": result.action, "ok": result.ok, "await_outcome": result.await_outcome}
     if data is not None:
         awaited_contract = getattr(awaited, "observation_contract", None)
         _attach_observation_contract(
@@ -4623,6 +4557,14 @@ def session_start_cmd(
         "--virtual-target",
         help="Selected-platform virtual-target definition; --avd remains an Android alias.",
     ),
+    avoid_target: list[str] | None = typer.Option(
+        None,
+        "--avoid-target",
+        help=(
+            "A serial this session must not use, such as a target a failed run broke on. "
+            "Repeatable. AUA picks another free target or provisions a new one."
+        ),
+    ),
     needs: str | None = typer.Option(
         None,
         "--needs",
@@ -4721,6 +4663,7 @@ def session_start_cmd(
             grant_permissions=grant_permissions,
             launch_app=launch_app,
             helper=helper,
+            **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
         if isinstance(result, dict) and _OBSERVATION_VIEW is not None:
             result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)

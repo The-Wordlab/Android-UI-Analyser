@@ -58,14 +58,13 @@ from .engine_support import (
     _AwaitTerm,  # noqa: F401  (re-exported: imported from here by tests or sibling modules)
     _HandoverRefused,
     _label,
-    _parse_await_terms,
+    _parse_await_terms,  # noqa: F401 (re-exported to command surfaces)
     logger,
 )
 from .engine_waits import (
     _AWAIT_PREDICATE_HELD,  # noqa: F401  (re-exported: imported from here by tests or sibling modules)
 )
 from .errors import (
-    AuaError,
     ConfigError,
     DeviceError,
     DeviceLeasedError,
@@ -93,42 +92,6 @@ from .schema import (
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .policy import PolicyMode
-
-def _regex_literal_hint(predicate: str) -> str | None:
-    """Explain regex-looking action predicates, which deliberately use literal matching."""
-    with contextlib.suppress(AuaError):
-        for term in _parse_await_terms(predicate):
-            if term.by not in {"text", "rid", "desc"}:
-                continue
-            value = term.value
-            if (
-                value.startswith("^")
-                or value.endswith("$")
-                or any(token in value for token in (".*", ".+", "\\d", "\\s", "\\w", "(?"))
-            ):
-                return (
-                    f"{term.text!r} looks regex-like, but action `until` terms use literal "
-                    "contains matching. Use exact text/resource-id, or run "
-                    "`aua await-and-analyze '<predicate>' --match regex` as a standalone wait."
-                )
-    return None
-
-
-def _safe_adopted_change(
-    previous: dict[str, Any] | None,
-    adopted: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    """Never replace a valid action delta with a false claim made without a baseline."""
-    if not isinstance(adopted, dict):
-        return adopted
-    if adopted.get("node_count_before") is not None or adopted.get("changed") is not False:
-        return adopted
-    if isinstance(previous, dict) and previous.get("node_count_before") is not None:
-        return previous
-    uncertain = dict(adopted)
-    uncertain["changed"] = None
-    return uncertain
-
 
 # Engines with possibly-unflushed async map writes. Weak so holding one here never keeps an
 # Engine (and its device connection) alive; see :func:`_flush_memory_writers_at_exit`.
@@ -273,6 +236,8 @@ class Engine:
         # half stops a wait — which does not stamp a new `last-action` — from re-reporting the
         # previous action's lines as though the app had just said them again.
         self._app_under_test: str | None = None
+        # Set by the launch wait when it closed another process's crash dialog over the app.
+        self._launch_dialog_note: str | None = None
         self._app_logs_reported_ms: int | None = None
         self._log_prefs_store: AppMemoryStore | None = None
         # `config.logs` fields the CALLER set on purpose this session (MCP `configure`, or a typed
@@ -760,11 +725,16 @@ class Engine:
         animations: bool = False,
         package: str | None = None,
         app_will_be_installed: bool = False,
+        avoid_targets: Sequence[str] = (),
         # Android-shaped aliases retained for embedders and focused regression tests.
         start_emulator: bool | None = None,
         avd: str | None = None,
     ) -> dict[str, Any]:
-        """Select/claim a compatible target, provisioning one only when the pool has none."""
+        """Select/claim a compatible target, provisioning one only when the pool has none.
+
+        *avoid_targets* are serials this session must not use, such as the emulator a failed run
+        just broke on; with no other compatible target free, AUA provisions a new one.
+        """
 
         if (
             provision_target is not None
@@ -803,11 +773,12 @@ class Engine:
         self._lease_needs = requested_needs
         required_app = package if package and not app_will_be_installed else None
         excluded_for_missing_app: set[str] = set()
+        avoided = {str(serial) for serial in avoid_targets if str(serial).strip()}
         selection_error: DeviceLeasedError | None = None
         try:
             while True:
                 try:
-                    selected = self._lease_device(excluded=excluded_for_missing_app)
+                    selected = self._lease_device(excluded=excluded_for_missing_app | avoided)
                 except DeviceLeasedError as exc:
                     selection_error = exc
                     selected = None

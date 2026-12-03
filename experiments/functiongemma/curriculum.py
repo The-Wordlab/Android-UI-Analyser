@@ -181,6 +181,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
             "wait_for_lease_s",
             "start_emulator",
             "provision_target",
+            "avoid_targets",
             "headed",
             "audio",
             "animations",

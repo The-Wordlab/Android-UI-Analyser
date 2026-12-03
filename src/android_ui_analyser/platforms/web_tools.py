@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from contextvars import copy_context
 from dataclasses import dataclass
 from fnmatch import fnmatch
@@ -24,6 +24,8 @@ from ..schema import Element
 from .drag_path import drag_path
 from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
+from .web_tap import PICK_TARGET, POINTER_HIT_TEST, TapBinding, binding_for, refused
+from .web_tree import _bounds as _snapshot_bounds
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,8 @@ class WebConnection(Protocol):
     def snapshot(self) -> str: ...
 
     def screenshot_png(self) -> bytes: ...
+
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]: ...
 
     def click(self, x: int, y: int) -> None: ...
 
@@ -181,8 +185,89 @@ class WebLauncher(Protocol):
     def launch(self, url: str, options: WebLaunchOptions) -> WebConnection: ...
 
 
-_DOM_SNAPSHOT_SCRIPT = r"""
-() => {
+# Both frame owners and snapshot nodes must use the same clipping rules. Coordinates
+# here are CSS pixels in the element's own document, including inside shadow trees.
+_DOM_GEOMETRY_SCRIPT = r"""
+  const parentOf = element => element.assignedSlot || element.parentElement || element.getRootNode()?.host;
+  const viewport = visibleViewport || {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
+  const styles = new Map(), clips = new Map();
+  const styleOf = el => {
+    if (!styles.has(el)) styles.set(el, getComputedStyle(el));
+    return styles.get(el);
+  };
+  const intersect = (a, b) => ({
+    left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)
+  });
+  const hasArea = rect => rect.right > rect.left && rect.bottom > rect.top;
+  const childClip = el => {
+    if (clips.has(el)) return clips.get(el);
+    const style = styleOf(el);
+    let clip = null;
+    // The root scrollport is the viewport. The body's overflow propagates there
+    // too when both root overflow axes are visible.
+    const rootStyle = styleOf(document.documentElement);
+    const viewportScroller = el === document.documentElement ||
+      (el === document.body && rootStyle.overflowX === 'visible' && rootStyle.overflowY === 'visible');
+    if (!viewportScroller && style.display !== 'contents' && style.display !== 'inline' &&
+        (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+      const box = el.getBoundingClientRect();
+      const sx = el.offsetWidth ? box.width / el.offsetWidth : 1;
+      const sy = el.offsetHeight ? box.height / el.offsetHeight : 1;
+      const left = box.left + el.clientLeft * sx, top = box.top + el.clientTop * sy;
+      clip = {
+        left: style.overflowX === 'visible' ? -Infinity : left,
+        right: style.overflowX === 'visible' ? Infinity : left + el.clientWidth * sx,
+        top: style.overflowY === 'visible' ? -Infinity : top,
+        bottom: style.overflowY === 'visible' ? Infinity : top + el.clientHeight * sy
+      };
+    }
+    clips.set(el, clip);
+    return clip;
+  };
+  const visibleRect = (element, rect = element.getBoundingClientRect()) => {
+    let area = intersect(rect, viewport);
+    if (!hasArea(area) || ['hidden', 'collapse'].includes(styleOf(element).visibility)) return null;
+    let containingBlock = null;
+    for (let node = element; node; node = parentOf(node)) {
+      const style = styleOf(node);
+      if (node.getAttribute('aria-hidden') === 'true' || style.display === 'none' ||
+          Number(style.opacity) === 0 || (node !== element && style.contentVisibility === 'hidden')) return null;
+      if (node === containingBlock) containingBlock = null;
+      if (node !== element && !containingBlock) {
+        const clip = childClip(node);
+        if (clip) area = intersect(area, clip);
+        if (!hasArea(area)) return null;
+      }
+      // An absolutely/fixed-positioned box escapes overflow between itself and its containing block.
+      if (!containingBlock && (style.position === 'absolute' || style.position === 'fixed')) {
+        containingBlock = node.offsetParent || document.documentElement;
+      }
+    }
+    return area;
+  };
+"""
+
+# The child document's origin is the iframe's content edge (inside its border and
+# padding). Return its visible viewport in child CSS pixels, ready for the next frame.
+_FRAME_GEOMETRY_SCRIPT = "(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIPT + r"""
+  const visible = visibleRect(element);
+  if (!visible || !element.offsetWidth || !element.offsetHeight) return null;
+  const box = element.getBoundingClientRect(), style = styleOf(element);
+  const sx = box.width / element.offsetWidth, sy = box.height / element.offsetHeight;
+  const left = box.left + (element.clientLeft + parseFloat(style.paddingLeft)) * sx;
+  const top = box.top + (element.clientTop + parseFloat(style.paddingTop)) * sy;
+  const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const height = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const clip = intersect({left: 0, top: 0, right: width, bottom: height}, {
+    left: (visible.left - left) / sx, top: (visible.top - top) / sy,
+    right: (visible.right - left) / sx, bottom: (visible.bottom - top) / sy
+  });
+  return hasArea(clip) ? {left, top, sx, sy, clip} : null;
+}
+"""
+
+_DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEOMETRY_SCRIPT + r"""
   const skipped = new Set(['HEAD', 'META', 'LINK', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const interactiveTags = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY']);
   const interactiveRoles = new Set([
@@ -190,12 +275,36 @@ _DOM_SNAPSHOT_SCRIPT = r"""
     'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox'
   ]);
   const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-  const parentOf = element => element.parentElement || (element.getRootNode()?.host ?? null);
   const referencedText = (element, attribute) => {
     const root = element.getRootNode();
     return compact((element.getAttribute(attribute) || '').split(/\s+/).filter(Boolean)
       .map(id => root.getElementById?.(id) || document.getElementById(id))
       .filter(Boolean).map(node => node.innerText || node.textContent).join(' '));
+  };
+  const range = document.createRange(), visibleTextNodes = new Map();
+  const textIsVisible = node => {
+    if (!visibleTextNodes.has(node)) {
+      range.selectNodeContents(node);
+      const parent = node.parentElement;
+      const clip = parent && childClip(parent);
+      visibleTextNodes.set(node, parent && Array.from(range.getClientRects()).some(rect => {
+        const area = visibleRect(parent, rect);
+        return area && (!clip || hasArea(intersect(area, clip)));
+      }));
+    }
+    return visibleTextNodes.get(node);
+  };
+  const renderedControlText = element => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const visible = [];
+    let omitted = false;
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent.trim()) continue;
+      if (textIsVisible(walker.currentNode)) visible.push(walker.currentNode.textContent);
+      else omitted = true;
+    }
+    // Preserve native whitespace and punctuation whenever all the label is visible.
+    return compact(omitted ? visible.join(' ') : element.innerText || visible.join(' '));
   };
   const all = [];
   const walk = root => {
@@ -209,12 +318,10 @@ _DOM_SNAPSHOT_SCRIPT = r"""
 
   const candidates = [];
   for (const element of all) {
-    if (skipped.has(element.tagName) || element.getAttribute('aria-hidden') === 'true') continue;
-    const style = getComputedStyle(element);
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 ||
-        rect.left >= innerWidth || rect.top >= innerHeight) continue;
+    if (skipped.has(element.tagName)) continue;
+    const rect = visibleRect(element);
+    if (!rect) continue;
+    const style = styleOf(element);
 
     const tag = element.tagName.toLowerCase();
     const role = compact(element.getAttribute('role')).toLowerCase();
@@ -225,7 +332,7 @@ _DOM_SNAPSHOT_SCRIPT = r"""
       element.getAttribute('alt') || element.getAttribute('title') || '');
     const describedBy = referencedText(element, 'aria-describedby');
     const ownText = compact(Array.from(element.childNodes)
-      .filter(node => node.nodeType === Node.TEXT_NODE)
+      .filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() && textIsVisible(node))
       .map(node => node.textContent).join(' '));
     let text = ownText;
     if (tag === 'input') {
@@ -236,7 +343,7 @@ _DOM_SNAPSHOT_SCRIPT = r"""
     } else if (tag === 'select') {
       text = compact(element.selectedOptions?.[0]?.textContent || '');
     } else if (interactiveTags.has(element.tagName) || interactiveRoles.has(role)) {
-      text = compact(element.innerText || ownText);
+      text = renderedControlText(element);
     }
     const resourceId = compact(element.getAttribute('data-testid') ||
       element.getAttribute('data-test-id') || element.getAttribute('data-test') || element.id || '');
@@ -274,11 +381,17 @@ _DOM_SNAPSHOT_SCRIPT = r"""
       password: tag === 'input' ? inputType === 'password' : null,
     });
   }
+  if (select) return select(candidates);
+  const pick = (""" + POINTER_HIT_TEST + r""")(candidates);
   const indexes = new Map(candidates.map((candidate, index) => [candidate.element, index]));
   const nodes = candidates.map(candidate => {
     let parent = parentOf(candidate.element);
     while (parent && !indexes.has(parent)) parent = parentOf(parent);
     const {element, ...node} = candidate;
+    if (node.clickable && !pick(candidate)) {
+      node.clickable = false;
+      node.pointer_blocked = true;
+    }
     node.parent = parent ? indexes.get(parent) : null;
     return node;
   });
@@ -288,6 +401,28 @@ _DOM_SNAPSHOT_SCRIPT = r"""
   };
 }
 """
+
+@dataclass(frozen=True)
+class _FrameViewport:
+    """Map this frame's CSS pixels into the top page and retain its local visible area."""
+
+    x: float = 0
+    y: float = 0
+    sx: float = 1
+    sy: float = 1
+    clip: dict[str, float] | None = None
+
+    def project(self, bounds: list[float]) -> list[float]:
+        left, top, right, bottom = bounds
+        return [left * self.sx + self.x, top * self.sy + self.y,
+                right * self.sx + self.x, bottom * self.sy + self.y]
+
+    def child(self, geometry: dict[str, Any]) -> _FrameViewport:
+        return _FrameViewport(
+            self.x + geometry["left"] * self.sx, self.y + geometry["top"] * self.sy,
+            self.sx * geometry["sx"], self.sy * geometry["sy"], geometry["clip"],
+        )
+
 
 _STORAGE_DETAILS_SCRIPT = r"""
 async () => {
@@ -360,6 +495,7 @@ class PlaywrightConnection:
         self._browser = browser
         self._browser_type = browser_type
         self._options = options
+        self._tap_bindings: list[TapBinding] = []
         self._home_url = home_url
         self._context: Any = None
         self._page: Any = None
@@ -406,7 +542,18 @@ class PlaywrightConnection:
             if budget is not None:
                 budget.check()
             self._ensure_active_page()
-            result = operation()
+            page = self._page
+            try:
+                result = operation()
+            except (AuaError, read_budget.ReadDeadlineExceeded):
+                raise
+            except Exception:
+                # The sync driver can deliver a pending close during the first protocol call.
+                if page is not None and page.is_closed():
+                    raise DeviceError(
+                        "the browser page closed during the operation", code="web_target_closed"
+                    ) from None
+                raise
             if budget is not None:
                 budget.check()
             return result
@@ -783,6 +930,7 @@ class PlaywrightConnection:
     def snapshot(self) -> str:
         def capture() -> str:
             merged: list[dict[str, Any]] = []
+            bindings: list[TapBinding] = []
             top = self._page
             # Sync Playwright dispatches route/response callbacks while an API call is active.
             # Give a just-completed intercepted response one event-loop turn before reading DOM
@@ -790,41 +938,26 @@ class PlaywrightConnection:
             _read(top, "wait_for_timeout", 0)
             self._ensure_active_page()
             top = self._page
+            viewports: dict[int, _FrameViewport | None] = {id(top.main_frame): _FrameViewport()}
+
             for frame in list(top.frames):
                 try:
-                    offset_x = 0.0
-                    offset_y = 0.0
-                    if frame is not top.main_frame:
-                        # A swapped Electron guest can remain in frames without a live
-                        # execution context. Resolve its embedding element before evaluate,
-                        # which would otherwise wait indefinitely for that context to return.
-                        handle = _read(frame, "frame_element")
-                        try:
-                            if not self._include_frame_element(handle):
-                                continue
-                            box = _read(handle, "bounding_box")
-                        finally:
-                            _read(handle, "dispose")
-                        if not box:
-                            continue
-                        offset_x = float(box["x"])
-                        offset_y = float(box["y"])
-                    payload = dict(_read(frame, "evaluate", _DOM_SNAPSHOT_SCRIPT))
+                    view = self._frame_viewport(frame, viewports)
+                    if view is None:
+                        continue
+                    payload = dict(_read(frame, "evaluate", _DOM_SNAPSHOT_SCRIPT, view.clip))
                     base = len(merged)
                     for node in payload.get("nodes") or []:
                         item = dict(node)
                         bounds = item.get("bounds")
                         if isinstance(bounds, list) and len(bounds) == 4:
-                            item["bounds"] = [
-                                float(bounds[0]) + offset_x,
-                                float(bounds[1]) + offset_y,
-                                float(bounds[2]) + offset_x,
-                                float(bounds[3]) + offset_y,
-                            ]
+                            item["bounds"] = view.project(bounds)
                         parent = item.get("parent")
                         item["parent"] = base + int(parent) if isinstance(parent, int) else None
                         item["frame_url"] = self._safe_url(str(frame.url))
                         merged.append(item)
+                        if isinstance(bounds, list) and len(bounds) == 4:
+                            bindings.append(TapBinding(node, item["bounds"], frame, view.clip))
                 except (read_budget.ReadDeadlineExceeded, JobCancelledError):
                     raise
                 except Exception as exc:
@@ -841,9 +974,33 @@ class PlaywrightConnection:
                 "viewport": self._snapshot_viewport(),
                 "nodes": merged,
             }
+            self._tap_bindings = bindings
             return json.dumps(payload, ensure_ascii=False)
 
         return self._call(capture)
+
+    def _frame_viewport(
+        self, frame: Any, viewports: dict[int, _FrameViewport | None]
+    ) -> _FrameViewport | None:
+        key = id(frame)
+        if key in viewports:
+            return viewports[key]
+        parent = frame.parent_frame
+        outer = self._frame_viewport(parent, viewports) if parent is not None else None
+        child = None
+        if outer is not None:
+            # A swapped Electron guest may have no live execution context. Inspect
+            # its embedding element before reading the child document.
+            handle = _read(frame, "frame_element")
+            try:
+                if self._include_frame_element(handle):
+                    geometry = _read(handle, "evaluate", _FRAME_GEOMETRY_SCRIPT, outer.clip)
+                    if geometry:
+                        child = outer.child(geometry)
+            finally:
+                _read(handle, "dispose")
+        viewports[key] = child
+        return child
 
     def _include_frame_element(self, handle: Any) -> bool:
         return True
@@ -873,23 +1030,29 @@ class PlaywrightConnection:
                 targets = []
                 viewport = self._snapshot_viewport()
                 width, height = viewport["width"], viewport["height"]
+                viewports: dict[int, _FrameViewport | None] = {id(self._page.main_frame): _FrameViewport()}
                 for frame in list(self._page.frames):
+                    view = self._frame_viewport(frame, viewports)
+                    if view is None:
+                        continue
                     for control in frame.query_selector_all("select"):
                         handles.append(control)
-                        facts = control.evaluate(r"""element => ({
-                            rid: String(element.getAttribute('data-testid') || element.getAttribute('data-test-id') ||
-                              element.getAttribute('data-test') || element.id || '').replace(/\s+/g, ' ').trim().slice(0, 500),
-                            text: String(element.selectedOptions[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 500),
-                            disabled: element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-                            multiple: element.multiple
-                        })""")
-                        box = control.bounding_box()
-                        if not box or not control.is_visible():
+                        facts = control.evaluate("(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIPT + r"""
+                            const rect = visibleRect(element);
+                            if (!rect) return null;
+                            return {
+                                bounds: [rect.left, rect.top, rect.right, rect.bottom],
+                                rid: String(element.getAttribute('data-testid') || element.getAttribute('data-test-id') ||
+                                  element.getAttribute('data-test') || element.id || '').replace(/\s+/g, ' ').trim().slice(0, 500),
+                                text: String(element.selectedOptions[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 500),
+                                disabled: element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
+                                multiple: element.multiple
+                            };
+                        }""", view.clip)
+                        if not facts:
                             continue
-                        bounds = (max(0, round(box["x"])), max(0, round(box["y"])),
-                                  min(width, round(box["x"] + box["width"])),
-                                  min(height, round(box["y"] + box["height"])))
-                        if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                        bounds = _snapshot_bounds({"bounds": view.project(facts["bounds"])}, (width, height))
+                        if bounds is None:
                             continue
                         if element.resource_id:
                             matches = facts["rid"] == element.resource_id
@@ -924,6 +1087,33 @@ class PlaywrightConnection:
                         handle.dispose()
 
         return self._call(select)
+
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        def dispatch() -> tuple[int, int]:
+            viewport = self._snapshot_viewport()
+            binding = binding_for(self._tap_bindings, element, (viewport["width"], viewport["height"]))
+            if binding.frame.page != self._page or binding.frame.is_detached():
+                raise refused()
+            request = binding.request(element, x, y)
+            script = f"req => ({_DOM_SNAPSHOT_SCRIPT})(req.clip, cs => ({PICK_TARGET})(cs, req))"
+            with ExitStack() as handles:
+                hit = binding.frame.evaluate_handle(script, request)
+                handles.callback(hit.dispose)
+                if not hit.evaluate("h => Boolean(h)"):
+                    raise refused()
+                handle = hit.get_property("element")
+                handles.callback(handle.dispose)
+                target = handle.as_element()
+                if target is None:
+                    raise refused()
+                position, fraction = hit.evaluate("h => [h.position, h.fraction]")
+                # ElementHandle.click rechecks actionability, including interception in
+                # parent frames. Its input interceptor guards the actual pointer events.
+                target.click(position=position, timeout=self._options.action_timeout_ms)
+            left, top, right, bottom = binding.bounds
+            return round(left + fraction[0] * (right - left)), round(top + fraction[1] * (bottom - top))
+
+        return self._call(dispatch)
 
     def click(self, x: int, y: int) -> None:
         self._call(lambda: self._page.mouse.click(x, y))

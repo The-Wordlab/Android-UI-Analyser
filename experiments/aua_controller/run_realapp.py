@@ -50,6 +50,12 @@ from experiments.aua_controller.judgement import (
     screenshot_index,
     summarize_route,
 )
+from experiments.aua_controller.route_cache import (
+    RouteReplay,
+    read_route,
+    route_from_journal,
+    write_route,
+)
 from experiments.aua_controller.run_live import (
     SYSTEM,
     RunError,
@@ -368,6 +374,7 @@ def goal_prompt(
     setup_notes: Sequence[str] = (),
     setup_facts: Sequence[str] = (),
     authored_context: str | None = None,
+    cached_route_steps: int = 0,
 ) -> str:
     """The first user message: the goal, what the host already knows, what setup did not finish.
 
@@ -399,6 +406,13 @@ def goal_prompt(
         lines += ["", "Setup did not finish as written. Establish the rest yourself before judging, "
                       "and say so if you cannot:"]
         lines += [f"- {note}" for note in setup_notes]
+    if cached_route_steps:
+        lines += ["", f"Before your first turn the host replays the {cached_route_steps} actions an earlier "
+                      "passing run of this same goal took, each shown to you as a host-selected action with "
+                      "its returned evidence. Those actions are done: do not repeat them. Continue from the "
+                      "screen they leave you on, do only what the goal still asks after them, check what it "
+                      "asks you to check, then finish. The host stops early when a step no longer fits the "
+                      "screen; then carry the goal on from there yourself."]
     if knowledge:
         lines += ["", "Recorded knowledge about this app that matches the goal. It is advice with provenance, "
                       "possibly stale: prefer it over rediscovering, but confirm on screen before you rely on it."]
@@ -1150,6 +1164,7 @@ async def run_realapp(
     lease_wait_s: float = 0,
     fallback_lease_wait_s: float = 600,
     provision_target: bool = True,
+    avoid_targets: Sequence[str] = (),
     needs: Sequence[str] = (),
     controller_capabilities: Sequence[str] = (),
     flags: dict[str, str] | None = None,
@@ -1159,6 +1174,7 @@ async def run_realapp(
     setup_proof_regex: bool = False,
     setup_proof_query: dict[str, str] | None = None,
     save_primary_flow: bool = False,
+    cached_route: Sequence[dict[str, Any]] = (),
     contract: str | None = None,
     authored_context: str | None = None,
     session_contract: str | None = None,
@@ -1373,6 +1389,8 @@ async def run_realapp(
             }
             if needs:
                 start_arguments["needs"] = [str(item) for item in needs]
+            if avoid_targets:
+                start_arguments["avoid_targets"] = [str(item) for item in avoid_targets]
             if session_contract:
                 # AUA's own checkpoints, not just the judge's reading material. With them the
                 # session can only be finished on fresh assertion proof, so the verdict comes back
@@ -1522,13 +1540,20 @@ async def run_realapp(
                 applied = await call("flags_apply_and_analyze", flag_call, "setup")
             result["setup"].append({"flags": dict(flags), "flags_ok": applied.get("ok")})
             result["flag_context"] = dict(flags)
-            if applied.get("ok") is not True or applied.get("verified") is not True:
+            listed = ", ".join(f"{key}={value}" for key, value in sorted(flags.items()))
+            # A release build refuses `run-as`, so flags it was sent cannot be read back at all.
+            # That is a limit of the build the caller chose, not a failed read: the run goes on and
+            # says so. Any other unverified read-back still stops the run before the wrong arm.
+            unreadable_build = (applied.get("ok") is True and applied.get("verified") is not True
+                                and "not debuggable" in str(applied.get("verify_error") or ""))
+            if applied.get("ok") is not True or (applied.get("verified") is not True and not unreadable_build):
                 raise RunError("feature flags not applied and verified: " + json.dumps(applied)[:400])
-            setup_facts.append(
-                "AUA applied and read-back verified feature flags: "
-                + ", ".join(f"{key}={value}" for key, value in sorted(flags.items()))
-                + "."
-            )
+            if unreadable_build:
+                result["warnings"].append(
+                    f"Feature flags were sent but not read back, because this build is not debuggable: {listed}.")
+                setup_facts.append(f"AUA sent feature flags this build cannot read back: {listed}.")
+            else:
+                setup_facts.append(f"AUA applied and read-back verified feature flags: {listed}.")
         if record and record_after_host_setup:
             started_recording = await call("screen_record_start", {}, "setup")
             if started_recording.get("ok") is not True:
@@ -1853,6 +1878,10 @@ async def run_realapp(
                 # object per call, holding what was sent and what came back.
                 transcript_path=output / "controller" / "system-one-turns.jsonl",
             )
+        # A passing run's own actions for this exact goal go first, through the same tool path, and
+        # the navigator and the chat model take over wherever one no longer fits the screen.
+        replay = RouteReplay(cached_route, offered=offered, inner=navigator) if cached_route else None
+
         async def navigated_call(name, arguments):
             # Whoever chose the step, the navigator judges the next one against what the run
             # has actually done -- the same history the offline measurement gave it.
@@ -1862,14 +1891,15 @@ async def run_realapp(
 
         report = await run_agent(
             send=send, call_tool=navigated_call if navigator is not None else controller_call,
-            tools=tools, host_next=navigator,
+            tools=tools, host_next=replay or navigator,
             system_prompt=SYSTEM + compact_system_prompt(
                 preserve_end_state=preserve_end_state, semantic_selectors=True,
             ) + (
                 CONTRACT_SYSTEM if session_contract else REALAPP_SYSTEM
             ),
             user_prompt=goal_prompt(
-                goal, knowledge, setup_notes, setup_facts, authored_context
+                goal, knowledge, setup_notes, setup_facts, authored_context,
+                cached_route_steps=len(cached_route),
             ),
             initial_observation=initial, model=model, output=output / "controller",
             request_config=settings, backend=backend, max_tokens=max_tokens, max_steps=max_steps,
@@ -1881,6 +1911,8 @@ async def run_realapp(
             terminal_tools=frozenset({"session_finish"}), terminal_claim_limit=terminal_claim_limit,
             no_progress_limit=no_progress_limit, refuse=refuse_early_finish,
         )
+        if replay is not None:
+            result["route_cache"] = replay.report()
         if refused_finish:
             result["warnings"].append("controller claimed success before a named step ("
                                       + ", ".join(refused_finish) + "); it was sent back once")
@@ -2073,6 +2105,13 @@ async def run_realapp(
             and all(vote.get("verdict") in {"pass", "pass_with_warning", "unverified"}
                     and not vote.get("blocker") for vote in judged["votes"])
         )
+        journal = output / "controller" / "tool-calls.jsonl"
+        if judged.get("verdict") in {"pass", "pass_with_warning"} and journal.is_file():
+            # The next run of this exact goal replays these first; a caller decides whether it does.
+            route = route_from_journal(_load_jsonl(journal))
+            if route:
+                write_route(output / "cached-route.json", route, goal=goal)
+                result["cached_route"] = {"path": "cached-route.json", "steps": len(route)}
         if save_primary_flow and (judged.get("verdict") in {"pass", "pass_with_warning"} or evidence_gap_only):
             try:
                 result.update(await export_primary_flow(call, output))
@@ -2307,6 +2346,9 @@ def main() -> int:
                         help="Seconds to wait for an existing lease after provisioning fails")
     parser.add_argument("--no-provision", action="store_true",
                         help="Never create a new virtual target; only wait for an existing device")
+    parser.add_argument("--avoid-target", action="append", default=[],
+                        help="A device serial this run must not use, such as one a failed run "
+                             "broke on; repeatable")
     parser.add_argument(
         "--stop-started-target",
         action="store_true",
@@ -2350,6 +2392,9 @@ def main() -> int:
     parser.add_argument("--setup-proof-query", type=Path,
                         help="JSON file with database and SQL projecting actual + observed_at_ms, "
                              "bound to :since_unix_ms; reads only the expected scalar via AUA")
+    parser.add_argument("--cached-route", type=Path,
+                        help="Replay this cached-route.json from an earlier passing run of the same goal "
+                             "before any model is asked; a step that no longer fits hands over to them")
     parser.add_argument("--save-primary-flow", action="store_true",
                         help="Export a proved controller journal suffix to output/flow.yaml; never save globally")
     parser.add_argument("--setup-proof-value",
@@ -2435,6 +2480,12 @@ def main() -> int:
         args.prelaunch_setup_flow, args.prelaunch_setup_params
     )
     setup_flows = build_setup_flows(args.setup_flow, args.setup_params)
+    cached_route: list[dict[str, Any]] = []
+    if args.cached_route:
+        try:
+            cached_route = read_route(args.cached_route, goal=args.goal)
+        except (OSError, ValueError) as exc:
+            print(f"cached route not used: {exc}", file=sys.stderr)
     if sum(bool(item) for item in (args.setup_proof_grep, args.setup_proof_regex, args.setup_proof_query)) > 1:
         parser.error("use only one setup proof source: grep, regex, or query")
     proof_parts = (args.setup_proof_name, args.setup_proof_regex or args.setup_proof_grep or
@@ -2591,6 +2642,7 @@ def main() -> int:
                     record=args.record,
                     lease_wait_s=args.lease_wait, fallback_lease_wait_s=args.fallback_lease_wait,
                     provision_target=not args.no_provision,
+                    avoid_targets=args.avoid_target,
                     needs=args.needs,
                     controller_capabilities=args.controller_capability,
                     flags=parse_pairs(args.flags, what="--flags"),
@@ -2600,6 +2652,7 @@ def main() -> int:
                     setup_proof_regex=bool(args.setup_proof_regex),
                     setup_proof_query=setup_proof_query,
                     save_primary_flow=args.save_primary_flow,
+                    cached_route=cached_route,
                     contract=args.contract.read_text(encoding="utf-8") if args.contract else None,
                     authored_context=(
                         args.context.read_text(encoding="utf-8") if args.context else None

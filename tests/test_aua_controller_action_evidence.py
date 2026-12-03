@@ -88,6 +88,25 @@ def test_a_press_aua_refused_before_sending_is_marked_not_sent():
     assert [action.get("not_sent") for action in actions] == [True, None]
 
 
+def test_an_action_aua_reported_failed_is_marked_with_its_code():
+    """Live on 2026-12-02 a scroll failed when UiAutomator2 restarted mid-swipe, and the model
+    scrolled again. The judge was told the failed scroll was done, read the unchanged screen
+    after it as its result, and one vote refused a criterion the retry had proved."""
+    device = {"error": {"code": "device", "message": "device operation 'swipe' failed after reconnect"}}
+    ran_out = {"ok": False, "error": {"code": "wait_timeout"}}
+    records = [
+        {"step": 0, "tool": "scroll_and_analyze", "executed": True, "arguments": {"direction": "right"},
+         "result": device},
+        {"step": 1, "tool": "wait_and_analyze", "executed": True, "arguments": {"for_": "Edit"},
+         "result": ran_out},
+        {"step": 2, "tool": "scroll_and_analyze", "executed": True, "arguments": {"direction": "right"},
+         "result": frame("Edit"), "evidence_ref": "E0003"},
+    ]
+    actions = judge_action_history(records, frame("Animate"))
+    assert [action.get("failed_with") for action in actions] == ["device", None, None], (
+        "a wait that ran out is what it found, not a failed action")
+
+
 def test_a_force_stop_aua_reported_is_marked_app_stopped():
     """A force-stop leaves no screen, so the judge only learns of it from the action. Live, a
     skeptical vote read a real cold restart as unproven because step 13 was "not shown"."""

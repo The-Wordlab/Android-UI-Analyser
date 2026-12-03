@@ -201,6 +201,8 @@ def package_from_tree(
 class AndroidPlatform(PlatformAdapter):
     """Android implementation backed by adb and uiautomator2."""
 
+    exhaustive_target_inventory = True
+
     capabilities = frozenset(
         {
             "app.files",

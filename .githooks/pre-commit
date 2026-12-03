@@ -65,17 +65,13 @@ fi
 
 # --- Blocking: ruff + mypy (~1s together, mypy is incremental) --------------------------
 #
-# These are cheap and they are the only gate this repo has: there is no CI workflow, and the
-# test suite cannot catch the failure mode they catch. A call to a method that does not exist,
+# These checks also run in CI. A call to a method that does not exist,
 # sitting inside one of ~150 `contextlib.suppress(Exception)` blocks, raises silently and takes
 # the feature with it — that is how the per-control timing feature stayed dead from the commit
 # that introduced it. mypy names it; a green test suite does not.
 #
 # Both skip when the tool is absent so a fresh clone can still commit. `--no-verify` bypasses.
-# Located the same way, for the same reason: guarding these on a worktree-relative
-# `.venv/bin/…` path made the only gate this repo has skip silently in every worktree, and a
-# skipped gate reports success. They run with this worktree's `src` on the path and its files
-# as the target, so what is checked is what is being committed.
+# Both use the same tool lookup as generation and check this worktree's source.
 if ruff_bin="$(find_tool ruff)"; then
   if ! PYTHONPATH="$root/src" "$ruff_bin" check . >&2; then
     echo "pre-commit: ruff found problems (above). Fix them, or commit with --no-verify." >&2

@@ -155,6 +155,30 @@ def test_same_activity_wrong_predicate_returns_bounded_arrival_mismatch(
     assert "do not repeat the action" in (result.note or "")
 
 
+@pytest.mark.parametrize("suggestions", [[], ["rid:recentTitle"]])
+def test_mismatch_recovery_requires_positive_evidence_and_preserves_literals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suggestions: list[str]
+) -> None:
+    engine = _engine(tmp_path, FakeDevice(package=PKG, activity=".MainActivity", text_index={}))
+    _seed_action_baseline(engine)
+    monkeypatch.setattr(engine, "_sample_action_destination", _observation)
+    monkeypatch.setattr(engine, "_arrival_predicate_suggestions", lambda *_: suggestions)
+    result = engine.await_predicate(
+        r"text:Product detail,!text:Preparing\, please wait",
+        timeout_ms=1000, poll_ms=1, observe=False, adopt_action=True, rich_ui=False,
+    )
+    mismatch = result.arrival_mismatch
+    assert mismatch is not None
+    if suggestions:
+        assert mismatch["recommended_mcp_call"]["arguments"]["predicate"] == (
+            r"rid:recentTitle,!text:Preparing\, please wait"
+        )
+        assert "original arrival condition remains unmet" in (result.note or "")
+    else:
+        assert "recommended_call" not in mismatch
+        assert "recommended_mcp_call" not in mismatch
+
+
 def test_correct_action_predicate_succeeds_without_mismatch_sampling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

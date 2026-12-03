@@ -43,6 +43,7 @@ from .schema import (
     ElementId,
     MatchMode,
     ResolveResult,
+    Source,
     center_of,
     publish_ids,
 )
@@ -741,6 +742,7 @@ def target_report(
             "id": _published_id(acted),
             "type": acted.type,
             "clickable": bool(acted.clickable),
+            **({"pointer_blocked": True} if acted.pointer_blocked else {}),
             "enabled": bool(acted.enabled),
             "checkable": acted.checkable,
             "checked": acted.checked,
@@ -778,6 +780,12 @@ def _acting_target(self: Engine, el: Element, *, verb: str = "tap") -> tuple[Ele
     if all(other.id != el.id for other in pool):
         pool.append(el)
     found = acting_node(pool, el)
+    if found.element.pointer_blocked:
+        raise UsageError(
+            "the selected control cannot receive pointer input",
+            code="unsafe_action_target",
+            hint="Inspect the current screen or dismiss the obstruction before trying again.",
+        )
     if verb == "long-press" and found.relation == "sibling-subtree":
         raise UsageError(
             "long-press will not retarget a label into a sibling control subtree",
@@ -908,7 +916,11 @@ def tap(
     _, cy = self._aim(el)
     step = self._step("tap", el)  # built pre-action: needs the cached package
     with self._acting(_action_mark("tap", el), capture_pre_action=not _hierarchy_settle):
-        _input_runtime(self).click(cx, cy)
+        if el.source == Source.hierarchy and self.platform.supports("ui.target_tap"):
+            runtime = self.platform.runtime_capability("ui.target_tap", self.device)
+            cx, cy = runtime.click_element(el, cx, cy)
+        else:
+            _input_runtime(self).click(cx, cy)
     self._record_action_safe(step)
     return self._observe(
         ActionResult(

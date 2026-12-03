@@ -38,6 +38,10 @@ _PAGE = """<!doctype html>
   <div class="icon-button"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg></div>
 </header>
 <main>
+  <div id="actions" style="position:relative;width:200px;height:30px">
+    <button id="covered" style="position:absolute;inset:0">Covered action</button>
+    <button id="cover" style="position:absolute;inset:0">Foreground action</button>
+  </div>
   <a href="#more">Read <b>more</b></a>
   <div class="card"><p>Card body</p><button>Add</button></div>
 </main>
@@ -75,6 +79,7 @@ def test_each_control_is_clickable_once(elements: list[Element]) -> None:
         ("Button", "‹", "Back to Home"),
         ("Button", None, "Sample settings"),
         ("Div", None, None),
+        ("Button", "Foreground action", None),
         ("Link", "Read more", None),
         # A clickable card keeps its own button: that one is a real control of its own.
         ("Div", None, None),
@@ -91,3 +96,15 @@ def test_a_labeled_child_stays_as_text_but_not_as_a_target(elements: list[Elemen
     children = {el.text: el for el in elements if el.type in {"Span", "B"}}
     assert set(children) == {"‹", "more"}
     assert not any(el.clickable for el in children.values())
+
+
+def test_full_cover_removes_the_underlying_button_from_clickable_results(elements: list[Element]) -> None:
+    controls = {el.resource_id: el for el in elements if el.resource_id}
+    from android_ui_analyser.selectors import acting_node
+
+    # A covered control remains addressable in its own right. Label-to-control
+    # resolution must never substitute the clickable sibling that covers it.
+    assert acting_node(elements, controls["covered"]).relation == "self"
+    assert controls["covered"].pointer_blocked is True
+    assert controls["covered"].clickable is False
+    assert controls["cover"].clickable is True

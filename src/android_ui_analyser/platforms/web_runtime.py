@@ -109,6 +109,9 @@ class WebRuntime(TargetRuntime):
             raise UnsupportedPlatformCapabilityError("web", "ui.select")
         return select(element, value=value, label=label)
 
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        return self._connection.click_element(element, x, y)
+
     def click(self, x: int, y: int) -> None:
         self._connection.click(x, y)
 

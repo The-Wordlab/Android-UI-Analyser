@@ -31,7 +31,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import device_ledger
+from . import device_ledger, leases
 from .atomic import atomic_write_text
 from .errors import ConfigError
 from .platforms.identity import LEGACY_PLATFORM, TargetLike, TargetRef, target_ref
@@ -102,6 +102,7 @@ def reap(
     dry_run: bool = False,
     platform_name: str = LEGACY_PLATFORM,
     options_fingerprint: str | None = None,
+    target_offline: bool = False,
 ) -> dict[str, Any]:
     """Undo everything pending on *serial*, when it is safe to.
 
@@ -114,6 +115,57 @@ def reap(
         entries = device_ledger.read_ledger(ref)
     except ConfigError as exc:
         return device_ledger.blocked_report(ref, exc, path=device_ledger.ledger_path(ref))
+    if not entries:
+        return {**ref.to_json(), "skipped": "nothing pending", "undone": [], "failed": []}
+    registry = (
+        lease_registry_dir or cache_dir or os.environ.get("AUA_LEASE__REGISTRY_DIR")
+        or "~/.cache/android-ui-analyser"
+    )
+    # A sweep can visit many targets. Avoid waiting on a command we can already see is
+    # owned. Only the second ownership check, inside the target fence, authorizes replay.
+    if not force and device_ledger.reapable(
+        ref, entries=entries, cache_dir=cache_dir, lease_registry_dir=registry, grace_s=grace_s,
+    ) is None:
+        return {
+            **ref.to_json(), "skipped": "a live holder still owns these changes",
+            "undone": [], "failed": [], "remaining": len(entries),
+        }
+    observed_holder = leases.read_lease(registry, ref) if force else None
+    with leases.device_command(registry, ref):
+        try:
+            current = device_ledger.read_ledger(ref)
+        except ConfigError as exc:
+            return device_ledger.blocked_report(ref, exc, path=device_ledger.ledger_path(ref))
+        if current != entries:
+            return {
+                **ref.to_json(), "skipped": "pending changes changed before teardown; retry",
+                "undone": [], "failed": [], "remaining": len(current),
+            }
+        if force:
+            # A request to break one lease does not authorize resetting a successor's
+            # target. Ignore heartbeat fields that change within the same generation.
+            holder = leases.read_lease(registry, ref)
+            if holder and (observed_holder is None or any(
+                holder.get(field) != observed_holder.get(field)
+                for field in ("owner", "generation", "acquired")
+            )):
+                return {
+                    **ref.to_json(), "skipped": "lease holder changed before teardown; retry",
+                    "undone": [], "failed": [], "remaining": len(current),
+                }
+        return _reap_locked(
+            ref, entries=current, platform=platform, cache_dir=cache_dir,
+            lease_registry_dir=registry, grace_s=grace_s, force=force, dry_run=dry_run,
+            options_fingerprint=options_fingerprint, target_offline=target_offline,
+        )
+
+
+def _reap_locked(
+    ref: TargetRef, *, entries: list[device_ledger.Entry], platform: Any,
+    cache_dir: str | Path | None, lease_registry_dir: str | Path, grace_s: float,
+    force: bool, dry_run: bool, options_fingerprint: str | None, target_offline: bool,
+) -> dict[str, Any]:
+    """Validate ownership and identity, replay and forget under the same target fence."""
     adapter_name = getattr(platform, "name", None)
     if isinstance(adapter_name, str) and adapter_name.strip().lower() != ref.platform:
         return {
@@ -126,14 +178,6 @@ def reap(
             "failed": [],
             "remaining": len(entries),
         }
-    if not entries:
-        return {
-            **ref.to_json(),
-            "skipped": "nothing pending",
-            "undone": [],
-            "failed": [],
-        }
-
     try:
         active_fingerprint = options_fingerprint or _active_options_fingerprint(platform, ref.platform)
     except Exception:
@@ -174,7 +218,7 @@ def reap(
             "failed": [],
         }
 
-    device = _connect(platform, ref.target_id)
+    device = None if target_offline else _connect(platform, ref.target_id)
     token: str | None = None
     if device is not None:
         with contextlib.suppress(Exception):
@@ -183,7 +227,8 @@ def reap(
     needs_device = any(
         device_ledger.UNDO_OPS[e.op].needs_target for e in entries if e.op in device_ledger.UNDO_OPS
     )
-    if device is None and needs_device:
+    target_unreachable = device is None and needs_device
+    if target_unreachable:
         # Being offline does not erase persistent settings. Replay only host-side residue,
         # leaving target mutations pending until the original instance can be verified.
         entries = [
@@ -195,6 +240,7 @@ def reap(
             return {
                 **ref.to_json(),
                 "skipped": "target unreachable; device-side undos deferred",
+                "retry_reason": "target_unreachable",
                 "undone": [],
                 "failed": [],
             }
@@ -210,7 +256,6 @@ def reap(
     try:
         report = device_ledger.replay(
             ref, entries=entries, context=context, dry_run=dry_run,
-            registry_dir=lease_registry_dir,
         )
     finally:
         # A connect is not free: web starts a Playwright driver and a browser, Android the
@@ -220,6 +265,8 @@ def reap(
             with contextlib.suppress(Exception):
                 device.close()
     report["reason"] = why or "forced"
+    if target_unreachable:
+        report["retry_reason"] = "target_unreachable"
     if report["undone"]:
         logger.info(
             "teardown on %s (%s): %s",
@@ -249,6 +296,7 @@ def sweep(
     current_name = str(getattr(platform, "name", LEGACY_PLATFORM) or LEGACY_PLATFORM).lower()
     skip_ref = target_ref(skip, platform=current_name) if skip is not None else None
     adapters: dict[str, Any] = {current_name: platform}
+    online_targets: dict[str, set[str] | None] = {}
     for ref in device_ledger.pending_targets():
         if skip_ref == ref:
             continue
@@ -271,9 +319,23 @@ def sweep(
                 }
             )
             continue
+        # One snapshot per sweep avoids a connection timeout for every retired emulator.
+        # Host-only undos still run. An absent target gets a fresh inventory on the next sweep.
+        if ref.platform not in online_targets:
+            online_targets[ref.platform] = None
+            if getattr(selected, "exhaustive_target_inventory", False) is True:
+                try:
+                    online_targets[ref.platform] = {
+                        target.target_id for target in selected.list_targets()
+                        if target.status == "online"
+                    }
+                except Exception as exc:
+                    logger.debug("cleanup inventory unavailable for %s: %s", ref.platform, exc)
+        online = online_targets[ref.platform]
         report = reap(
             ref,
             platform=selected,
+            target_offline=online is not None and ref.target_id not in online,
             cache_dir=cache_dir,
             lease_registry_dir=lease_registry_dir,
             grace_s=grace_s,
@@ -292,6 +354,12 @@ def watchdog_pid_path(
 ) -> Path:
     ref = target_ref(serial, platform=platform)
     return device_ledger.ledger_dir() / f"{ref.storage_key}.watchdog.pid"
+
+
+def _watchdog_registration_lock(ref: TargetRef) -> contextlib.AbstractContextManager[None]:
+    # The PID record is shared even across separate run caches. Take this short-lived
+    # lock only for file updates; a caller waiting for process exit must never hold it.
+    return leases.host_transaction(device_ledger.ledger_dir(), f"watchdog-registration|{ref.storage_key}")
 
 
 def _read_watchdog_registration(
@@ -330,18 +398,13 @@ def _write_watchdog_registration(
     platform: str = LEGACY_PLATFORM,
 ) -> None:
     ref = target_ref(serial, platform=platform)
-    atomic_write_text(
-        watchdog_pid_path(ref),
-        json.dumps(
-            {
-                **ref.to_json(),
-                "pid": int(pid),
-                "platform_options_fingerprint": str(options_fingerprint),
-            },
-            sort_keys=True,
-        )
-        + "\n",
-    )
+    payload = {
+        **ref.to_json(),
+        "pid": int(pid),
+        "platform_options_fingerprint": str(options_fingerprint),
+    }
+    with _watchdog_registration_lock(ref):
+        atomic_write_text(watchdog_pid_path(ref), json.dumps(payload, sort_keys=True) + "\n")
 
 
 def _clear_watchdog_registration(
@@ -354,10 +417,11 @@ def _clear_watchdog_registration(
     """Remove only this process's metadata, never a replacement watchdog's record."""
 
     ref = target_ref(serial, platform=platform)
-    if _read_watchdog_registration(ref) != (int(pid), str(options_fingerprint)):
-        return
-    with contextlib.suppress(OSError):
-        watchdog_pid_path(ref).unlink()
+    with _watchdog_registration_lock(ref):
+        if _read_watchdog_registration(ref) != (int(pid), str(options_fingerprint)):
+            return
+        with contextlib.suppress(OSError):
+            watchdog_pid_path(ref).unlink()
 
 
 def _pid_exists(pid: int) -> bool:
@@ -415,16 +479,14 @@ def watchdog_alive(
     registration = _read_watchdog_registration(ref)
     if registration is None:
         return None
-    pid, _fingerprint = registration
+    pid, fingerprint = registration
     if not _pid_exists(pid):
-        with contextlib.suppress(OSError):
-            watchdog_pid_path(ref).unlink()
+        _clear_watchdog_registration(ref, pid=pid, options_fingerprint=fingerprint)
         return None
     identity = _is_target_watchdog(pid, ref)
     if identity is False:
         # A recycled pid is not a watchdog and must never be signalled or reused.
-        with contextlib.suppress(OSError):
-            watchdog_pid_path(ref).unlink()
+        _clear_watchdog_registration(ref, pid=pid, options_fingerprint=fingerprint)
         return None
     return pid
 

@@ -8,7 +8,12 @@ import pytest
 
 import android_ui_analyser.device as legacy_device
 from android_ui_analyser.config import Config
-from android_ui_analyser.errors import ConfigError, DeviceError, InvalidPlatformCapabilityError
+from android_ui_analyser.errors import (
+    ConfigError,
+    DeviceError,
+    InvalidPlatformCapabilityError,
+    UnsupportedPlatformCapabilityError,
+)
 from android_ui_analyser.platforms.android_device import (
     AndroidRuntimeBase,
     Uiautomator2Device,
@@ -17,7 +22,7 @@ from android_ui_analyser.platforms.android_device import (
 from android_ui_analyser.platforms.base import NormalizedTree, PlatformAdapter
 from android_ui_analyser.platforms.runtime import TargetRuntime
 from android_ui_analyser.providers.base import Bounds, ScreenImage
-from android_ui_analyser.schema import AppContext, DeviceInfo, MatchMode
+from android_ui_analyser.schema import AppContext, DeviceInfo, Element, MatchMode
 
 
 class _NeutralRuntime(TargetRuntime):
@@ -97,6 +102,27 @@ class _NeutralAdapter(PlatformAdapter):
         ignored_app_ids: tuple[str, ...] = (),
     ) -> NormalizedTree:
         return NormalizedTree([])
+
+
+def test_only_adapters_that_bind_pointer_targets_advertise_semantic_taps() -> None:
+    class TargetAware(_NeutralAdapter):
+        capabilities = frozenset({"ui.target_tap"})
+
+    class BoundRuntime(_NeutralRuntime):
+        def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+            assert element.resource_id == "choice"
+            return x, y
+
+    element = Element(
+        id=1, type="Button", resource_id="choice", bounds=(10, 10, 50, 50), center=(30, 30)
+    )
+    adapter = TargetAware(Config())
+    bound = adapter.runtime_capability("ui.target_tap", BoundRuntime())
+    assert bound.click_element(element, 30, 30) == (30, 30)
+    with pytest.raises(InvalidPlatformCapabilityError):
+        adapter.validate_runtime(_NeutralRuntime())
+    with pytest.raises(UnsupportedPlatformCapabilityError, match="ui.target_tap"):
+        _NeutralAdapter(Config()).runtime_capability("ui.target_tap", _NeutralRuntime())
 
 
 def test_neutral_runtime_defaults_to_identity_screenshot_geometry() -> None:

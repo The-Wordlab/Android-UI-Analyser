@@ -277,6 +277,14 @@ def test_session_bootstrap_owns_install_and_recording_wraps_launch_to_cleanup(tm
     assert Path(result["recording"]["path"]).read_bytes() == b"fake-mp4"
 
 
+def test_a_retry_tells_session_start_which_device_to_avoid(tmp_path):
+    aua = SetupAua()
+
+    run(tmp_path, aua, two_step_model(), avoid_targets=["emulator-5554"])
+
+    assert aua.named("session_start")[0]["avoid_targets"] == ["emulator-5554"]
+
+
 def test_session_goal_can_describe_a_continuous_group_without_polluting_the_row_goal(tmp_path):
     aua = SetupAua()
     model = two_step_model()
@@ -761,6 +769,25 @@ def test_unverified_flag_readback_stops_before_product_journey(tmp_path):
 
     assert "verified" in result["error"]
     assert all(name != "app_launch_and_analyze" for name, _arguments in aua.calls)
+
+
+def test_flags_a_release_build_cannot_read_back_are_a_warning_not_a_stop(tmp_path):
+    class ReleaseBuildAua(SetupAua):
+        async def call_tool(self, name: str, arguments: dict):
+            if name == "flags_apply_and_analyze":
+                self.calls.append((name, arguments))
+                return {"ok": True, "verified": False,
+                        "verify_error": "run-as: package not debuggable: com.example.fictional"}
+            return await SetupAua.call_tool(self, name, arguments)
+
+    aua = ReleaseBuildAua()
+    result = run(tmp_path, aua, two_step_model(), flags={"experiment": "a"})
+
+    assert result["error"] is None
+    assert any(name == "app_launch_and_analyze" for name, _arguments in aua.calls)
+    assert result["flag_context"] == {"experiment": "a"}
+    assert ("Feature flags were sent but not read back, because this build is not debuggable: experiment=a."
+            in result["warnings"])
 
 
 def test_flags_are_written_verified_and_recorded_before_the_setup_flow(tmp_path):

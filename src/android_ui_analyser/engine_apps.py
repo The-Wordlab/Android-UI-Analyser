@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -76,6 +77,14 @@ _LAUNCH_CONTENT_SETTLE_S = 5.0
 
 
 _LAUNCH_HIERARCHY_POLL_S = 0.05
+
+
+# Android's app-error dialog ("<App> keeps stopping") names its buttons `android:id/aerr_*`.
+_APP_ERROR_CLOSE = "aerr_close"
+# Only the "isn't responding" dialog has a Wait button; an ANR is not in the crash log to check.
+_APP_NOT_RESPONDING_WAIT = "aerr_wait"
+# A Java crash names its process on a `Process:` line, a native one between `>>> <<<`.
+_CRASHED_PROCESS = re.compile(r"Process: ([\w.:]+)|>>> ([\w.:]+) <<<")
 
 
 _GENERIC_LAUNCH_SHELL_RIDS = frozenset({"action_bar_root", "actionbar_root", "content"})
@@ -207,6 +216,44 @@ def _await_foreground(device: Device, package: str, *, timeout_ms: int = 20_000)
         time.sleep(0.1)
 
 
+def _latest_crashed_process(self: Engine) -> str | None:
+    """The process named by the newest entry in Android's crash log, if it can be read."""
+    try:
+        log = self.shell(["logcat", "-d", "-b", "crash", "-t", "200"], timeout_ms=5_000).stdout
+    except Exception:  # noqa: BLE001 — an unreadable log proves nothing about whose crash it is
+        return None
+    named = _CRASHED_PROCESS.findall(log)
+    if not named:
+        return None
+    java, native = named[-1]
+    return java or native
+
+
+def _close_foreign_crash_dialog(self: Engine, observation: AnalyzeResult, package: str) -> str | None:
+    """Close a system crash dialog over the launch when the crash was not the launched app's.
+
+    A freshly booted emulator can crash one of its own services: on 2026-12-03 "Bluetooth keeps
+    stopping" covered the app on every launch of a cold-booted Small_Phone, and each run ended as a
+    mixed-package observation. Closing it is safe. The app's own crash is the evidence a run exists
+    to catch, so the dialog stays when the newest crash in the crash log is the launched package
+    or one of its processes, when the log cannot be read, and for any "isn't responding" dialog.
+    """
+    ids = [str(element.resource_id or "") for element in observation.elements]
+    if any(rid.endswith(_APP_NOT_RESPONDING_WAIT) for rid in ids):
+        return None
+    close = next(
+        (e for e in observation.elements if str(e.resource_id or "").endswith(_APP_ERROR_CLOSE)),
+        None,
+    )
+    if close is None:
+        return None
+    crashed = _latest_crashed_process(self)
+    if crashed is None or crashed == package or crashed.startswith(package + ":"):
+        return None
+    self.device.click(*close.center)
+    return f"A system crash dialog for {crashed} covered the launch; AUA closed it."
+
+
 def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
     """Return a hierarchy attributed to a launch whose foreground is already proven.
 
@@ -218,6 +265,7 @@ def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
     runtime = self.platform.runtime_capability("ui.tree", self.device)
     deadline = time.monotonic() + _LAUNCH_HIERARCHY_SETTLE_S
     last_package = ""
+    self._launch_dialog_note = None
     while True:
         # `_observe()` has already cached its first readback. Once package attribution says
         # that tree belongs to another window, neither its on-disk ids nor its in-process
@@ -280,6 +328,14 @@ def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
                     "package launch observation."
                 ),
             )
+
+        if self._launch_dialog_note is None:
+            closed = _close_foreign_crash_dialog(self, fresh, package)
+            if closed is not None:
+                # Once per launch, and the app's window gets the whole attachment wait again.
+                self._launch_dialog_note = closed
+                deadline = time.monotonic() + _LAUNCH_HIERARCHY_SETTLE_S
+                continue
 
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -965,6 +1021,9 @@ def app(
                     f"only other declared entry ({recovered_entry}) within this call."
                 )
             self._adopt_recovered_launch_observation(launched, fresh)
+            if self._launch_dialog_note:
+                launch_note = (f"{launch_note} {self._launch_dialog_note}" if launch_note
+                               else self._launch_dialog_note)
         self._finish_launch_content_observation(launched)
         if recovered_entry and mem is not None and not launched.stale_risk:
             # Repeating the known-bad default on every bootstrap recreates the same recovery

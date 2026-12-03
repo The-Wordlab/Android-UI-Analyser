@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -192,6 +193,58 @@ def test_a_live_lease_protects_a_change_whose_owner_pid_is_unknown(tmp_path: Pat
     assert device.calls == []
 
 
+@pytest.mark.parametrize("record_replaced", [True, False])
+@pytest.mark.parametrize("force", [True, False])
+def test_a_successor_before_the_replay_fence_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_replaced: bool, force: bool,
+) -> None:
+    from android_ui_analyser import leases
+
+    device = _Device()
+    _record_proxy(device.serial, owner_pid=_dead_pid(), cache_dir=tmp_path)
+    original_command = leases.device_command
+
+    @contextmanager
+    def claim_before_fence(registry, ref, **kwargs):
+        assert leases.acquire(registry, ref, owner="successor")
+        if record_replaced:
+            device_ledger.record(
+                ref, key="http_proxy", kind="http_proxy", op="set_http_proxy",
+                args={"host_port": "localhost:1234"}, owner="successor", registry_dir=registry,
+            )
+        with original_command(registry, ref, **kwargs):
+            yield
+
+    monkeypatch.setattr(leases, "device_command", claim_before_fence)
+    result = teardown.reap(
+        device.serial, platform=_Platform(device), cache_dir=tmp_path, lease_registry_dir=tmp_path,
+        force=force,
+    )
+    assert result["skipped"] and not result["undone"]
+    assert not device.calls and device.closed == 0
+    pending = device_ledger.read_ledger(device.serial)
+    assert len(pending) == 2
+    if record_replaced:
+        assert next(e for e in pending if e.key == "http_proxy").owner == "successor"
+
+
+def test_replay_rejects_an_explicit_snapshot_superseded_by_the_same_key(tmp_path: Path) -> None:
+    device = _Device()
+    _record_proxy(device.serial, owner_pid=_dead_pid(), cache_dir=tmp_path)
+    snapshot = device_ledger.read_ledger(device.serial)
+    device_ledger.record(
+        device.serial, key="http_proxy", kind="http_proxy", op="set_http_proxy",
+        args={"host_port": "localhost:1234"}, owner="successor", registry_dir=tmp_path,
+    )
+    result = device_ledger.replay(
+        device.serial, entries=snapshot, registry_dir=tmp_path,
+        context=device_ledger.UndoContext(serial=device.serial, device=device, instance_token="boot-1"),
+    )
+    assert result["skipped"] and not result["undone"]
+    assert not device.calls
+    assert result["remaining"] == 2
+
+
 def test_an_unknown_owner_is_undone_once_the_grace_period_lapses(tmp_path: Path) -> None:
     device = _Device()
     device_ledger.record(
@@ -215,9 +268,12 @@ def test_an_unknown_owner_is_undone_once_the_grace_period_lapses(tmp_path: Path)
     assert ("set_http_proxy", None) in device.calls, lapsed
 
 
-@pytest.mark.parametrize("token", ["boot-2", None])
+@pytest.mark.parametrize(("token", "reason"), [
+    ("boot-2", "target_instance_changed"), (None, "target_instance_unknown"),
+    ("", "target_instance_unknown"),
+])
 def test_a_changed_or_unreadable_boot_retains_undo_without_touching_the_target(
-    tmp_path: Path, token: str | None,
+    tmp_path: Path, token: str | None, reason: str,
 ) -> None:
     """Reboot/offline is not evidence that retained settings and files disappeared."""
     rebooted = _Device(token=token)
@@ -230,7 +286,106 @@ def test_a_changed_or_unreadable_boot_retains_undo_without_touching_the_target(
     assert rebooted.calls == [], report
     assert not report["undone"]
     assert len(report["failed"]) == 2
+    assert {row["code"] for row in report["failed"]} == {reason}
     assert len(device_ledger.read_ledger("emulator-5554")) == 2
+
+
+def test_watchdog_finishes_current_undos_and_leaves_confirmed_replacements_for_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = _Device(token="boot-2")
+    owner_pid = _dead_pid()
+    _record_proxy(device.serial, owner_pid=owner_pid, cache_dir=tmp_path)
+    device_ledger.record(
+        device.serial, key="current-port", kind="reverse_port", op="remove_reverse_port",
+        args={"port": 1234}, owner_pid=owner_pid, instance_token="boot-2", cache_dir=tmp_path,
+    )
+    monkeypatch.setattr(teardown_watchdog_mod, "_build_platform", lambda *a, **kw: _Platform(device))
+    monkeypatch.setattr(teardown_watchdog_mod.time, "sleep", lambda _: pytest.fail("unnecessary retry"))
+
+    assert teardown_watchdog_mod.run_watchdog(serial=device.serial, cache_dir=str(tmp_path)) == 1
+    assert device.closed == 1
+    assert device.calls == [("remove_reverse_port", 1234)]
+    assert {e.key for e in device_ledger.read_ledger(device.serial)} == {"http_proxy", "reverse_port:49097"}
+
+
+def test_watchdog_backs_off_until_the_original_device_can_be_identified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    device = _Device(token=None)
+    platform = _Platform(None)
+    _record_proxy(device.serial, owner_pid=_dead_pid(), cache_dir=tmp_path)
+    monkeypatch.setattr(teardown_watchdog_mod, "_build_platform", lambda *a, **kw: platform)
+    waits: list[float] = []
+
+    def reconnect(delay: float) -> None:
+        assert not device.calls
+        assert len(waits) < 4
+        waits.append(delay)
+        platform.device = device
+        if len(waits) == 4:
+            device._token = "boot-1"
+
+    monkeypatch.setattr(teardown_watchdog_mod.time, "sleep", reconnect)
+    assert teardown_watchdog_mod.run_watchdog(serial=device.serial, cache_dir=str(tmp_path), poll_s=120) == 0
+    assert waits == [120, 240, 300, 300]
+    assert caplog.text.count("target instance identity unavailable") == 2  # once per pending undo
+    assert ("set_http_proxy", None) in device.calls
+    assert not device_ledger.read_ledger(device.serial)
+
+
+def test_watchdog_observes_new_work_before_retiring_an_empty_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = _Device()
+    read = device_ledger.read_ledger
+    first = True
+
+    def read_with_writer(*args, **kwargs):
+        nonlocal first
+        snapshot = read(*args, **kwargs)
+        if first:
+            first = False
+            assert not snapshot
+            _record_proxy(device.serial, owner_pid=_dead_pid(), cache_dir=tmp_path)
+        return snapshot
+
+    monkeypatch.setattr(device_ledger, "read_ledger", read_with_writer)
+    monkeypatch.setattr(teardown_watchdog_mod, "_build_platform", lambda *a, **kw: _Platform(device))
+    monkeypatch.setattr(teardown_watchdog_mod.time, "sleep", lambda _: pytest.fail("unnecessary retry"))
+    assert teardown_watchdog_mod.run_watchdog(serial=device.serial, cache_dir=str(tmp_path)) == 0
+    assert ("set_http_proxy", None) in device.calls
+    assert not read(device.serial)
+
+
+def test_watchdog_keeps_guarding_a_new_undo_with_a_previously_blocked_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = _Device(token="boot-2")
+    owner_pid = _dead_pid()
+    _record_proxy(device.serial, owner_pid=owner_pid, cache_dir=tmp_path)
+    monkeypatch.setattr(teardown_watchdog_mod, "_build_platform", lambda *a, **kw: _Platform(device))
+    original_reap = teardown.reap
+
+    def reap(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        result = original_reap(*args, **kwargs)
+        if device.closed == 1:
+            device_ledger.record(
+                device.serial, key="http_proxy", kind="http_proxy", op="set_http_proxy",
+                args={"host_port": "localhost:1234"}, instance_token="boot-2",
+                owner_pid=owner_pid, cache_dir=tmp_path,
+            )
+        return result
+
+    def wait_for_next_poll(_delay: float) -> None:
+        assert device.closed == 1, "only the newly recorded undo should require another poll"
+
+    monkeypatch.setattr(teardown, "reap", reap)
+    monkeypatch.setattr(teardown_watchdog_mod.time, "sleep", wait_for_next_poll)
+    assert teardown_watchdog_mod.run_watchdog(serial=device.serial, cache_dir=str(tmp_path)) == 1
+    assert device.closed == 2
+    assert device.calls == [("set_http_proxy", "localhost:1234")]
+    assert [entry.key for entry in device_ledger.read_ledger(device.serial)] == ["reverse_port:49097"]
 
 
 def test_a_corrupt_ledger_cannot_be_overwritten_by_a_new_mutation(tmp_path: Path) -> None:
@@ -659,6 +814,57 @@ def test_stale_watchdog_metadata_never_signals_an_unrelated_recycled_pid(
 def test_stopped_target_without_a_registered_watchdog_needs_no_process_action(monkeypatch):
     monkeypatch.setattr(teardown, "_retire_watchdog", lambda *_: pytest.fail("nothing to retire"))
     assert teardown.retire_stopped_target_watchdog(teardown.target_ref("absent-guard")) is None
+
+
+def test_exiting_watchdog_cannot_delete_a_concurrent_replacement(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, current_thread, main_thread
+
+    from android_ui_analyser import leases
+
+    ref = teardown.target_ref("replaced-guard")
+    teardown._write_watchdog_registration(ref, pid=111, options_fingerprint="original")
+    compared, write_attempted = Event(), Event()
+    read = teardown._read_watchdog_registration
+    lock = leases.host_transaction
+
+    def pause_after_comparison(target):
+        registration = read(target)
+        if current_thread() == main_thread():
+            compared.set()
+            assert write_attempted.wait(timeout=5)
+        return registration
+
+    def observe_lock_attempt(*args, **kwargs):
+        if current_thread() != main_thread():
+            write_attempted.set()
+        return lock(*args, **kwargs)
+
+    def replace():
+        assert compared.wait(timeout=5)
+        teardown._write_watchdog_registration(ref, pid=222, options_fingerprint="replacement")
+        write_attempted.set()
+
+    monkeypatch.setattr(teardown, "_read_watchdog_registration", pause_after_comparison)
+    monkeypatch.setattr(leases, "host_transaction", observe_lock_attempt)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        replacement = pool.submit(replace)
+        teardown._clear_watchdog_registration(ref, pid=111, options_fingerprint="original")
+        replacement.result(timeout=5)
+    assert read(ref) == (222, "replacement")
+
+
+def test_checking_a_dead_watchdog_leaves_a_concurrent_replacement_registered(monkeypatch):
+    ref = teardown.target_ref("updated-guard")
+    teardown._write_watchdog_registration(ref, pid=111, options_fingerprint="original")
+
+    def replace_before_pid_check_returns(_pid):
+        teardown._write_watchdog_registration(ref, pid=222, options_fingerprint="replacement")
+        return False
+
+    monkeypatch.setattr(teardown, "_pid_exists", replace_before_pid_check_returns)
+    assert teardown.watchdog_alive(ref) is None
+    assert teardown._read_watchdog_registration(ref) == (222, "replacement")
 
 
 def test_stopped_target_retirement_refuses_unknown_process_identity_and_preserves_undos(monkeypatch):

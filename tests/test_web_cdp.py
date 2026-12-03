@@ -202,6 +202,25 @@ def test_missing_window_does_not_create_or_navigate_one(attached):
     assert page.url == FILE_URL
 
 
+def test_close_delivered_during_first_read_reports_the_lost_target(attached):
+    conn, page, stopped = attached
+    conn.initialize_attached(None)
+    other = Page("https://fixture.test/other")
+    page.context.pages.append(other)
+
+    def close_on_read(_script):
+        page.closed = True
+        page.handlers["close"]()
+        raise RuntimeError("transport observed the target close")
+
+    page.evaluate = close_on_read
+    with pytest.raises(DeviceError) as error:
+        conn.viewport_size()
+    assert error.value.code == "web_target_closed"
+    assert conn._page is page and not other.closed
+    assert conn.session_finish("s1")["detached"] and stopped == [True]
+
+
 def test_closed_window_never_switches_target_and_still_detaches(attached):
     conn, page, stopped = attached
     conn.initialize_attached(None)
@@ -386,6 +405,7 @@ def test_snapshot_skips_a_swapped_guest_before_evaluating_its_dead_context(attac
 
     class SwappedGuest:
         url = "about:blank"
+        parent_frame = page
 
         def frame_element(self):
             if not has_owner:
@@ -402,7 +422,7 @@ def test_snapshot_skips_a_swapped_guest_before_evaluating_its_dead_context(attac
 
     page.wait_for_timeout = lambda _timeout: None
     page.frames = [page, SwappedGuest()]
-    page.evaluate = lambda script: (
+    page.evaluate = lambda script, *args: (
         {"width": 800, "height": 600} if script == "() => ({width: innerWidth, height: innerHeight})"
         else {"nodes": [{"text": "Ready", "bounds": [0, 0, 30, 20]}]}
     )
@@ -418,18 +438,20 @@ def test_snapshot_still_reads_live_child_frames_at_their_page_offset(attached):
     conn.initialize_attached(FILE_URL)
     disposed = []
     handle = SimpleNamespace(
-        evaluate=lambda _script: False,
-        bounding_box=lambda: {"x": 10, "y": 20},
+        evaluate=lambda _script, *args: (
+            {"left": 10, "top": 20, "sx": 1, "sy": 1,
+             "clip": {"left": 0, "top": 0, "right": 300, "bottom": 200}} if args else False
+        ),
         dispose=lambda: disposed.append(True),
     )
     child = SimpleNamespace(
         url="https://fixture.test/frame",
-        frame_element=lambda: handle,
-        evaluate=lambda _script: {"nodes": [{"text": "Child", "bounds": [1, 2, 3, 4]}]},
+        frame_element=lambda: handle, parent_frame=page,
+        evaluate=lambda _script, _clip: {"nodes": [{"text": "Child", "bounds": [1, 2, 3, 4]}]},
     )
     page.wait_for_timeout = lambda _timeout: None
     page.frames = [page, child]
-    page.evaluate = lambda script: (
+    page.evaluate = lambda script, *args: (
         {"width": 800, "height": 600} if script == "() => ({width: innerWidth, height: innerHeight})" else {"nodes": []}
     )
 

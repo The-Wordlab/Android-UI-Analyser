@@ -17,6 +17,7 @@
       1200
     ],
     "clickable": false,
+    "pointer_blocked": null,
     "enabled": true,
     "focused": false,
     "checkable": false,

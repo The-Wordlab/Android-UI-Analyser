@@ -93,7 +93,7 @@ def _still_running(serial: str | None, pid: int | None) -> bool:
     return False
 
 
-def _reset_device_changes(cache: Path, serial: str | None) -> None:
+def _reset_device_changes(cache: Path, serial: str | None, lease_registry: str) -> None:
     """Replay this device's pending undos while it is still reachable."""
     if not serial:
         return
@@ -108,7 +108,9 @@ def _reset_device_changes(cache: Path, serial: str | None) -> None:
     config.cache.dir = str(cache)
     config.lease.enabled = False
     platform = PlatformFactory(config).create()
-    report = teardown.reap(serial, platform=platform, cache_dir=cache, force=True)
+    report = teardown.reap(
+        serial, platform=platform, cache_dir=cache, lease_registry_dir=lease_registry, grace_s=0,
+    )
     for item in report.get("undone", []):
         logger.warning("undid %s on %s: %s", item["kind"], serial, item["result"])
 
@@ -158,7 +160,7 @@ def run_watchdog(
             # Hand the device's own changes back before the device goes away: the host-side
             # residue (an orphan mitmdump holding its listen port) outlives the emulator.
             with __import__("contextlib").suppress(Exception):
-                _reset_device_changes(cache, serial)
+                _reset_device_changes(cache, serial, lease_registry)
             logger.warning(
                 "idle %.0fs >= %.0fs — auto-stopping aua-started headless instance %s (%s)",
                 idle_for,

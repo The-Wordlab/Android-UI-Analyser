@@ -187,6 +187,12 @@ def normalize_contract_answer(answer: dict[str, Any], expected: Sequence[str]) -
         "criterion_index": index, "result": "not_verified", "evidence": "Judge omitted this criterion; no evidence was supplied.",
     }) for index in range(len(expected))]
     statuses = [item.get("result") for item in result["criteria"]]
+    if result.get("verdict") == "fail" and "failed" not in statuses:
+        # A contract verdict fails on a criterion. Live on 2026-12-02 a vote answered fail at 0.99
+        # with every criterion verified and a reason describing success, and the row became
+        # QA_ERROR. Asked again it can name the criterion that failed or answer what it found.
+        raise RunError("verdict is fail but no criterion is failed: mark the criterion that failed, "
+                       "or give the verdict your criteria support")
     if "failed" in statuses:
         result["verdict"] = "fail"
     elif "not_verified" in statuses and result.get("verdict") in {"pass", "pass_with_warning"}:
@@ -959,7 +965,7 @@ class Decider:
         rung = 0
         forced_choice = True
         rung_attempts = 0
-        request_start = len(self.request_ms)
+        spent_ms: list[float] = []  # this decision's own requests; votes run concurrently
         decision_deadline = time.monotonic() + self.decision_timeout_s
 
         def new_route_deadline() -> float:
@@ -1082,7 +1088,8 @@ class Decider:
                 rung_attempts = self.repair_budget + 1
                 continue
             finally:
-                self.request_ms.append((time.monotonic() - tick) * 1000)
+                spent_ms.append((time.monotonic() - tick) * 1000)
+                self.request_ms.append(spent_ms[-1])
             usage = response.get("usage") if isinstance(response, dict) else None
             record["usage"].append(usage)
             if self.guard is not None and isinstance(response, dict):
@@ -1146,7 +1153,7 @@ class Decider:
                     self._log({**record, "event": "schema_repair", "route_index": rung,
                                "route_model": rung_model, "forced_tool_choice": forced_choice,
                                "error": error})
-        record["request_ms"] = sum(self.request_ms[request_start:])
+        record["request_ms"] = sum(spent_ms)
         if result is None:
             record["error"] = error
             self._log(record)
@@ -1233,6 +1240,10 @@ def _story_action(action: dict[str, Any] | None, tool: str | None, chosen_on: An
         told = _story_action({key: value for key, value in action.items() if key != "not_sent"},
                              tool, chosen_on)
         return f"{told} -- AUA refused it before sending, so nothing was pressed"
+    if action is not None and action.get("failed_with"):
+        told = _story_action({key: value for key, value in action.items() if key != "failed_with"},
+                             tool, chosen_on)
+        return f"{told} -- AUA reported this action failed ({action['failed_with']})"
     if action is not None and action.get("app_stopped"):
         # A force-stop leaves no screen of its own, so it is usually in steps_not_shown; without
         # this the judge read a real cold restart as unproven.
@@ -1569,12 +1580,23 @@ async def judge_outcome_votes(decider: Decider, *, votes: int = 1, **kwargs: Any
     """One neutral vote by default, flagged ``single_vote``; with two, neutral and skeptical must agree.
 
     Measured over 44 judged rows the second vote agreed 34 times, turned two confident fails into
-    'unverified', and caught one made-up proof frame, for 5-7s and double the judge cost per row.
+    'unverified', and caught one made-up proof frame, for double the judge cost per row. The votes
+    are independent questions about the same evidence, so they are asked at the same time: asked
+    one after the other, the second added 1.5-3.5s to every judged run.
     """
     if type(votes) is not int or votes < 1 or votes > 2:
         raise RunError("judge votes must be 1 or 2")
     stances = ["neutral", "skeptical"][:votes]
-    results = [await judge_outcome(decider, stance=stance, **kwargs) for stance in stances]
+    tasks = [asyncio.ensure_future(judge_outcome(decider, stance=stance, **kwargs)) for stance in stances]
+    try:
+        results = list(await asyncio.gather(*tasks))
+    except BaseException:
+        # One vote failing fails the verdict, as it did when they were asked in turn; the other
+        # is not left running and billing after the run has moved on.
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
     combined = combine_votes(results)
     combined["single_vote"] = votes == 1
     return combined

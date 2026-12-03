@@ -187,3 +187,11 @@ def test_a_press_that_was_never_sent_says_so() -> None:
     story = judge_story(FRAMES, actions)
     assert "nothing was pressed" in story[5]["action"]
     assert "nothing was pressed" not in story[4]["action"]
+
+
+def test_an_action_aua_reported_failed_says_so_where_its_screen_is_missing() -> None:
+    actions = [dict(action) for action in ACTIONS]
+    actions[2] = {**actions[2], "failed_with": "device"}
+    story = judge_story([FRAMES[0], FRAMES[2], FRAMES[5]], actions)
+    assert story[2]["steps_not_shown"][0] == {
+        "step": 2, "action": "scroll down -- AUA reported this action failed (device)"}

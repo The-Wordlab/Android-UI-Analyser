@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 
 from android_ui_analyser import proxy_mock as pm
 from android_ui_analyser.engine import Engine
-from android_ui_analyser.errors import UsageError
+from android_ui_analyser.errors import DeviceError, UsageError
 from conftest import FakeDevice, make_config
 
 # The serial conftest.FakeDevice reports; proxy state is per-target.
@@ -390,3 +391,65 @@ def test_mitmdump_bin_prefers_venv(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     fake.chmod(0o755)
     monkeypatch.setattr(pm.sys, "executable", str(tmp_path / "python"))
     assert pm.mitmdump_bin() == str(fake)
+
+def test_stop_mitm_keeps_process_and_port_records_if_signalling_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pm.pid_path(tmp_path).write_text("12345")
+    pm.save_listen_port(tmp_path, 50123)
+    monkeypatch.setattr(pm, "pid_alive", lambda pid: True)
+    command = f"mitmdump -s {pm.addon_path(tmp_path)}"
+    monkeypatch.setattr(
+        pm.subprocess, "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=command),
+    )
+
+    def cannot_signal(pid: int, signal: int) -> None:
+        raise PermissionError("signal rejected")
+
+    monkeypatch.setattr(pm.os, "kill", cannot_signal)
+    with pytest.raises(DeviceError, match="could not stop"):
+        pm.stop_owned_mitm(tmp_path, 12345)
+    assert pm.pid_path(tmp_path).read_text() == "12345"
+    assert pm.load_listen_port(tmp_path) == 50123
+
+
+def test_stopping_an_old_proxy_leaves_newer_cache_sidecars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pm.pid_path(tmp_path).write_text("12345")
+    pm.save_listen_port(tmp_path, 50123)
+    monkeypatch.setattr(pm, "pid_alive", lambda pid: False)
+    assert not pm.stop_owned_mitm(tmp_path, 11111)
+    assert pm.pid_path(tmp_path).read_text() == "12345"
+    assert pm.load_listen_port(tmp_path) == 50123
+
+
+def test_android_proxy_removal_requires_success_or_an_already_absent_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from android_ui_analyser.platforms.android_device import Uiautomator2Device
+
+    device = object.__new__(Uiautomator2Device)
+    device.serial = "test-runtime"
+    def result(stderr: str) -> None:
+        monkeypatch.setattr(
+            subprocess, "run",
+            lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, stderr=stderr),
+        )
+    result("adb: device offline")
+    with pytest.raises(DeviceError, match="device offline"):
+        device.remove_reverse_port(50123)
+    result("adb: error: listener 'tcp:50123' not found")
+    device.remove_reverse_port(50123)
+
+
+def test_android_proxy_stop_requires_readback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from android_ui_analyser.platforms.android_device import Uiautomator2Device
+
+    device = object.__new__(Uiautomator2Device)
+    monkeypatch.setattr(device, "shell", lambda command: "127.0.0.1:50123")
+    with pytest.raises(DeviceError, match="did not apply"):
+        device.set_http_proxy(None)

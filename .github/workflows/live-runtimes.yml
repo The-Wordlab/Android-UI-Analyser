@@ -1,0 +1,50 @@
+name: Live runtimes
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra dev --extra web
+      - run: .venv/bin/python -m playwright install --with-deps chromium firefox webkit
+      - name: Require live browser regressions to pass
+        run: |
+          report="$RUNNER_TEMP/browsers.xml"
+          .venv/bin/pytest -n0 --junitxml="$report" \
+            tests/test_web_native_select.py \
+            tests/test_web_scroll_to_walks_past_a_sideways_scroller.py \
+            tests/test_web_icon_inside_a_button_is_not_another_control.py \
+            tests/test_web_target_tap.py \
+            tests/test_web_visible_viewport.py
+          python3 - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              sys.exit("The live browser tests must run without skips.")
+          PY
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise AUA on Android Settings
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          script: AUA_BIN=.venv/bin/aua bash scripts/smoke-android-settings.sh

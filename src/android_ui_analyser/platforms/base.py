@@ -32,6 +32,8 @@ from .geometry import DisplayGeometry
 from .runtime import TargetRuntime
 from .services import (
     CAPABILITY_METHODS,
+    PROXY,
+    LegacyProxyService,
     TargetSupervisionService,
     VirtualTargetsService,
     missing_members,
@@ -95,6 +97,8 @@ class PlatformAdapter(ABC):
     platform_api_version: ClassVar[int] = PLATFORM_API_VERSION
     api_version: ClassVar[int] = PLATFORM_API_VERSION  # compatibility for early plugin drafts
     capabilities: ClassVar[frozenset[str]] = frozenset()
+    # Opt in only when list_targets includes every target that connect can reach.
+    exhaustive_target_inventory: ClassVar[bool] = False
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -581,7 +585,9 @@ class PlatformAdapter(ABC):
             if service is None:
                 raise UnsupportedPlatformCapabilityError(self.name, key)
             missing = missing_members(key, service)
-            if missing:
+            if key == PROXY and missing == ["stop_owned_mitm"] and not hasattr(service, "stop_owned_mitm"):
+                service = LegacyProxyService(service)
+            elif missing:
                 raise InvalidPlatformCapabilityError(self.name, key, missing)
             self._capability_cache[key] = service
         return self._capability_cache[key]

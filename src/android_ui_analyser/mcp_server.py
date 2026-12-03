@@ -25,15 +25,10 @@ import mcp.types as types
 from mcp.server.lowlevel import Server
 
 from . import __version__
+from .action_wait import adopted_action_fields, checking_dispatched_action
 from .capabilities import capabilities_for_goal, capability_manifest, render_mcp_instructions
 from .config import Config, load_config
-from .engine import (
-    _AWAIT_PREDICATE_HELD,
-    Engine,
-    _parse_await_terms,
-    _regex_literal_hint,
-    _safe_adopted_change,
-)
+from .engine import Engine, _parse_await_terms
 from .errors import AuaError, UsageError
 from .mcp_profiles import WEB_INSTRUCTIONS, WEB_TOOL_NAMES, ToolProfile
 from .platforms import PlatformAdapter, TargetRef
@@ -398,47 +393,19 @@ def _fold_action_until(
         return payload
     if not payload.get("ok") or payload.get("observation_present") is None:
         return payload
-    awaited = _dump(
-        engine.await_predicate(
+    timeout_ms = int(args.get("until_timeout", 30000))
+    with checking_dispatched_action(str(predicate)):
+        awaited = engine.await_predicate(
             str(predicate),
-            timeout_ms=int(args.get("until_timeout", 30000)),
+            timeout_ms=timeout_ms,
             poll_ms=int(args.get("until_poll", 500)),
             observe=True,
             adopt_action=True,
         )
-    )
-    if not isinstance(awaited, dict):
-        return payload
-    previous_change = payload.get("change")
-    for key in (
-        "await_outcome",
-        "await_terms",
-        "arrival_mismatch",
-        "elapsed_ms",
-        "observation",
-        "observation_present",
-        "known_screen",
-        "action_diff_summary",
-        "change",
-        "next_actions",
-        "routes",
-        "note",
-    ):
-        value = awaited.get(key)
-        if key == "change":
-            value = _safe_adopted_change(previous_change, value)
-        payload[key] = value
-    if awaited.get("await_outcome") == "timeout":
-        payload["note"] = (
-            f"the action landed; `until` timed out after "
-            f"{int(args.get('until_timeout', 30000))}ms. Match the exact screen label or "
-            "resource-id; this is a predicate timeout, not proof that the action failed."
-        )
-        regex_hint = _regex_literal_hint(str(predicate))
-        if regex_hint:
-            payload["note"] += " " + regex_hint
-    elif awaited.get("await_outcome") in _AWAIT_PREDICATE_HELD:
-        payload["stale_risk"] = None
+    for key, value in adopted_action_fields(
+        awaited, predicate=str(predicate), requested_ms=timeout_ms, previous_change=payload.get("change"),
+    ).items():
+        payload[key] = _dump(value)
     return payload
 
 
@@ -608,6 +575,14 @@ def _tool_definitions() -> list[types.Tool]:
                         "description": (
                             "Start a compatible selected-platform virtual target when no "
                             "matching target is free."
+                        ),
+                    },
+                    "avoid_targets": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Serials this session must not use, such as a target a failed run "
+                            "broke on. AUA picks another free one or provisions a new one."
                         ),
                     },
                     "needs": {
@@ -3707,6 +3682,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         }
         if "provision_target" in args:
             start_kwargs["provision_target"] = bool(args["provision_target"])
+        if args.get("avoid_targets"):
+            start_kwargs["avoid_targets"] = [str(item) for item in args["avoid_targets"]]
         if "virtual_target" in args:
             start_kwargs["virtual_target"] = args["virtual_target"]
         if "helper" in args:

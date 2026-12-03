@@ -188,6 +188,52 @@ def test_sweep_replays_each_target_through_its_recorded_platform(tmp_path: Path)
     assert device_ledger.read_ledger(ios_ref) == []
 
 
+def test_sweep_checks_exhaustive_inventory_once_and_retries_reconnected_targets(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from android_ui_analyser.platforms.android import AndroidPlatform
+    from android_ui_analyser.schema import DeviceInfo
+
+    assert AndroidPlatform.exhaustive_target_inventory
+    target = _Target("available")
+    adapter = _Adapter("fixture", target)
+    online = [target.serial]
+    inventories = []
+    connected = []
+    released = []
+
+    def inventory():
+        inventories.append(True)
+        return [DeviceInfo(serial=name) for name in online]
+
+    def connect(name):
+        connected.append(name)
+        return _Target(name)
+
+    monkeypatch.setattr(adapter, "exhaustive_target_inventory", True, raising=False)
+    monkeypatch.setattr(adapter, "list_targets", inventory, raising=False)
+    monkeypatch.setattr(adapter, "connect", connect)
+    monkeypatch.setattr(adapter, "capability", lambda _: SimpleNamespace(clear_state=released.append))
+    absent = TargetRef("fixture", "absent")
+    for ref in (absent, TargetRef("fixture", target.serial)):
+        _record(ref, tmp_path)
+    device_ledger.record(
+        absent, key="proxy_ownership", kind="proxy_ownership", op="clear_proxy_ownership",
+        cache_dir=tmp_path, leased=True,
+    )
+
+    teardown.sweep(platform=adapter, cache_dir=tmp_path, grace_s=0)
+    assert len(inventories) == 1
+    assert connected == ["available"]
+    assert released == ["absent"]
+    assert [entry.key for entry in device_ledger.read_ledger(absent)] == ["http_proxy"]
+
+    online.append("absent")
+    teardown.sweep(platform=adapter, cache_dir=tmp_path, grace_s=0)
+    assert connected == ["available", "absent"]
+    assert not device_ledger.read_ledger(absent)
+
+
 def test_sweep_never_uses_the_selected_adapter_for_another_platform(tmp_path: Path) -> None:
     android_ref = TargetRef("android", "same-id")
     _record(android_ref, tmp_path)

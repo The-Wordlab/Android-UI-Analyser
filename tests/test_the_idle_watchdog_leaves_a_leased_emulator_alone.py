@@ -53,7 +53,7 @@ def _stub_runtime(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "android_ui_analyser.emulator.stop_spawned_instance",
         lambda **kw: stops.append(kw) or {"ok": True},
     )
-    monkeypatch.setattr(emulator_watchdog, "_reset_device_changes", lambda cache, serial: None)
+    monkeypatch.setattr(emulator_watchdog, "_reset_device_changes", lambda cache, serial, registry: None)
     return {"stops": stops}
 
 

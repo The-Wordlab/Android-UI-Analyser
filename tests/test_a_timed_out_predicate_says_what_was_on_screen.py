@@ -1,74 +1,77 @@
-"""`await_outcome: timeout` alone cannot tell a wrong predicate from a broken app.
-
-Run 8 of the fresh-agent series (2026-08-10) waited on `text:No results` against a screen reading
-"No apps found", and on `text:Sign` against one headed "Create your account". Both actions had
-landed. Both burned the full 30s default and then reported a timeout the agent had to diagnose by
-eye, writing afterwards that it "made it seem like something was wrong when actually the UI had
-settled" and asking for exactly this: a line saying the action succeeded but the predicate did not
-match. That was 60s of a 165s run — the slowest of the series.
-
-`nearest_elements` already answers "you asked for X, here is what is actually there" when a
-selector matches nothing. A timed-out predicate is the same question, so it gets the same answer.
-"""
+"""A timed out arrival condition cannot diagnose the app or prove the intended effect."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-from android_ui_analyser.cli import _await_timeout_note, _predicate_needle
-from android_ui_analyser.schema import Element
+from android_ui_analyser.action_wait import _arrival_check_note
+from android_ui_analyser.schema import ActionResult, AnalyzeResult, Element, Meta, Screen
 
 
-def _screen(*texts: str) -> SimpleNamespace:
-    elements = [
-        Element(
-            id=i,
-            type="TextView",
-            bounds=[0, i * 10, 100, i * 10 + 10],
-            center=[50, i * 10 + 5],
-            text=t,
-        )
-        for i, t in enumerate(texts)
+def _screen(*texts: str) -> ActionResult:
+    return ActionResult(
+        ok=False,
+        action="await",
+        await_outcome="timeout",
+        observation=AnalyzeResult(
+            screen=Screen(width=100, height=100, source="hierarchy"),
+            meta=Meta(duration_ms=1, tier_used="hierarchy", path="hierarchy"),
+            elements=[
+                Element(
+                    id=i,
+                    type="TextView",
+                    bounds=(0, i * 10, 100, i * 10 + 10),
+                    center=(50, i * 10 + 5),
+                    text=text,
+                )
+                for i, text in enumerate(texts)
+            ],
+        ),
+    )
+
+
+def test_reports_dispatch_and_the_unproven_condition_with_the_actual_budget() -> None:
+    result = _screen("No apps found", "Cancel")
+    result.wait_budget_ms = 2500
+    result.note = "The wait was capped."
+    note = _arrival_check_note("text:No results", 30000, result)
+
+    assert "dispatched" in note
+    assert "'text:No results' was unconfirmed" in note
+    assert "2500ms" in note and "30000ms" not in note
+    assert "No apps found" in note
+    assert "The wait was capped." in note
+    assert "Do not repeat" in note
+    assert "Inspect the returned observation" in note
+
+
+def test_compound_timeout_ranks_the_terms_that_missed() -> None:
+    result = _screen("Loading", "Ready", "Send", "Finished draft")
+    result.await_terms = [
+        {"term": "text:Ready", "satisfied": True},
+        {"term": "text:Finished", "satisfied": False},
     ]
-    return SimpleNamespace(observation=SimpleNamespace(elements=elements))
+    note = _arrival_check_note("text:Ready,text:Finished", 50, result)
+    assert note.index("Finished draft") < note.index(" | ")
 
 
-def test_the_needle_is_the_literal_the_caller_hoped_to_see() -> None:
-    assert _predicate_needle("text:No results") == "No results"
-    assert _predicate_needle("!text:Loading") == "Loading"
-    assert _predicate_needle("rid:createButton") == "createButton"
-    assert _predicate_needle("text:Done,rid:card") == "Done", "the first term is the subject"
+def test_no_final_readback_points_to_a_read_only_recovery() -> None:
+    result = ActionResult(
+        ok=False,
+        action="await",
+        await_outcome="timeout",
+        observation_present=False,
+        note="Final observation omitted because the shared wait budget was exhausted.",
+    )
+    note = _arrival_check_note("text:Whatever", 5000, result)
+    assert "Final observation omitted" in note and "Do not repeat" in note
+    assert "`aua analyze`" in note and "`analyze_screen`" in note
 
 
-def test_it_says_the_action_landed_and_the_predicate_did_not() -> None:
-    note = _await_timeout_note("text:No results", 30000, _screen("No apps found"))
-
-    assert "the action landed" in note, note
-    assert "the predicate, not the app" in note, note
-    assert "30000ms" in note, note
-
-
-def test_it_shows_the_label_that_was_actually_there() -> None:
-    note = _await_timeout_note("text:No results", 30000, _screen("No apps found", "Cancel"))
-
-    assert "No apps found" in note, "the whole point is to hand over the real label"
-
-
-def test_it_names_the_right_budget_flag() -> None:
-    """Run 8 passed `--timeout 10000` and still waited 30s; the knob is `--until-timeout`."""
-    note = _await_timeout_note("text:Sign", 30000, _screen("Create your account"))
-
-    assert "--until-timeout" in note, note
-
-
-def test_it_points_at_the_cheaper_predicate_shape() -> None:
-    note = _await_timeout_note("text:Sign", 30000, _screen("Create your account"))
-
-    assert "rid:<target>" in note, note
-
-
-def test_an_empty_screen_still_gets_an_answer() -> None:
-    note = _await_timeout_note("text:Whatever", 5000, SimpleNamespace(observation=None))
-
-    assert "the action landed" in note, note
-    assert "Re-read the screen" in note, note
+def test_a_missing_network_event_is_not_diagnosed_with_similar_ui_labels() -> None:
+    result = _screen("Continue")
+    result.await_terms = [
+        {"term": "text:Continue", "satisfied": True},
+        {"term": "net:GET:/ready", "satisfied": False},
+    ]
+    note = _arrival_check_note("text:Continue,net:GET:/ready", 50, result)
+    assert "Closest on screen" not in note
+    assert "original expectation" in note
