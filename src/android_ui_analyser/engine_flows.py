@@ -47,6 +47,8 @@ if TYPE_CHECKING:
 
 
 _MAX_FLOW_DEPTH = 5  # bound on nested `flow:` sub-flow composition (cycle backstop)
+# How long a flow's entry check re-reads a screen that holds only system chrome (see flow_run).
+_FLOW_ENTRY_SETTLE_S = 3.0
 
 
 class _ResolvedFlowNode(NamedTuple):
@@ -2197,6 +2199,26 @@ def flow_run(
         refresh_context=True,
         transit_step=steps_slice[0] if from_step > 0 else None,
     )
+    # While an app hands one window to the next, a splash to its first screen, the hierarchy can
+    # hold nothing but the status bar. That is no other app in front, only no window yet: on
+    # 2026-12-03 a guest entry flow started right after a cold launch was refused because "the
+    # foreground package is com.android.systemui", and the sign-in landing was up a moment later.
+    # So a screen of system chrome alone is read again for a short while before it is refused.
+    settle_deadline = time.monotonic() + _FLOW_ENTRY_SETTLE_S
+    while (
+        entry_mismatch is not None
+        and entry_mismatch["code"] == "flow_app_mismatch"
+        and matches_any(res.screen.package or "", self.config.memory.ignore_packages)
+        and time.monotonic() < settle_deadline
+    ):
+        time.sleep(0.25)
+        res = self.analyze(source="hierarchy", with_ocr=False, no_cache=True)
+        active_context, entry_mismatch = self._flow_runtime_state(
+            flow,
+            res,
+            refresh_context=True,
+            transit_step=steps_slice[0] if from_step > 0 else None,
+        )
     if entry_mismatch is not None and not (
         entry_mismatch["code"] == "flow_app_mismatch"
         and self._flow_leading_launch_establishes_origin(flow, steps_slice)
