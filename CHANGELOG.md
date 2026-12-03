@@ -44,6 +44,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app controller now sees how much of a capped wait is left. AUA ends every wait
+  within a few seconds, and the controller adds a note saying how much of the wait it asked for
+  remains. The note was only added to dict results, and the MCP client returns JSON text, so no
+  real run ever showed it: a run asked to wait 30 s for a reply gave up after about 12 s while
+  the app still showed "Thinking...". The controller is also told to wait out a reply rather than
+  wait for words it guesses.
 - The outcome judge no longer calls a press that changed nothing a loading capture. Such a
   frame is now `unconfirmed: true`, and a loading screen stays `loading: true`. A dead chip's taps
   were labelled loading, so both judges set them aside as "loading captures" although nothing was
