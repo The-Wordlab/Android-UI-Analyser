@@ -44,6 +44,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- `flow run` no longer refuses a flow because the screen showed only the status bar at the moment
+  it started. Between two of an app's windows, a splash handing over to its first screen, the
+  hierarchy can hold nothing but system chrome, and a guest entry flow started right after a cold
+  launch was refused as "the foreground package is com.android.systemui" while the app's landing
+  was up a moment later. Such a screen is now read again for up to 3 seconds before the flow is
+  refused; a screen that stays system chrome is still refused.
+- The real-app controller is told when a setup flow did not start at all. A refused flow returns
+  an error with no step and no remaining steps, and the note handed to the controller said the
+  flow "still owed: nothing", as if the precondition were done.
 - The real-app judge accepts a complete settled screen as proof that something is not shown,
   and treats a permission prompt over the app as the platform's, not the screen the app opened
   on. A skeptical vote used to wait for an entry that "explicitly establishes absence", which no
