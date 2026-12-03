@@ -44,6 +44,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judge accepts a complete settled screen as proof that something is not shown,
+  and treats a permission prompt over the app as the platform's, not the screen the app opened
+  on. A skeptical vote used to wait for an entry that "explicitly establishes absence", which no
+  screen can, and ended correct runs QA_ERROR. Re-asked on one correct run's saved evidence it
+  left such bullets unverified in 31 of 80 votes before and 0 of 40 after. It also marked "the app
+  opens on the chat" failed over the notification prompt in up to 9 of 20 votes, and in none
+  after. On a dead chip's run it still failed 28 of 30 votes, and a reply that never arrived
+  passed none of 20.
 - The real-app judge can check how soon something appeared. Each journey entry now carries
   `at_s`, when its screen came back on the harness clock, and the journey note explains it.
   Without it a reply on the very screen its send produced was held not_verified for "within
