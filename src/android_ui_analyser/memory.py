@@ -1572,6 +1572,11 @@ def _semantic_resource_family(resource_id: str | None) -> tuple[str | None, int]
     return None, 0
 
 
+_MENU_PREFIXES = ("side_menu_", "nav_drawer_", "drawer_")
+# ``sideMenuButton`` opens the menu itself; it is not an item inside it.
+_MENU_CONTROL_WORDS = frozenset({"button", "btn", "icon", "toggle", "open", "close"})
+
+
 def _destination_from_resource(resource_id: str | None) -> str | None:
     """Infer the destination represented by an action's stable resource id."""
     value = _resource_slug(resource_id)
@@ -1579,6 +1584,13 @@ def _destination_from_resource(resource_id: str | None) -> str | None:
         return None
     if value.startswith("bottom_bar_"):
         return value.removeprefix("bottom_bar_")
+    # An item in a side menu or drawer names where it leads, not the menu:
+    # ``sideMenuReports`` opens Reports. Keeping the prefix named the chat a
+    # "side_menu_…" screen, and a controller then read the menu as still open.
+    for menu in _MENU_PREFIXES:
+        item = value.removeprefix(menu)
+        if item != value and item not in _MENU_CONTROL_WORDS:
+            return item
     if value.startswith("button_"):
         candidate = value.removeprefix("button_")
         if candidate in {"settings", "notifications", "profile"}:

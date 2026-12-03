@@ -33,6 +33,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A screen reached from a side-menu or drawer item is named after the item, not the menu.
+  Tapping `sideMenuReports` used to record the screen it opened as `side_menu_reports`. In
+  one case the chat was learned as a `side_menu_…` screen, and a controller then thought the
+  menu was still open and stopped. Maps learned before this fix keep their old names.
+
 - `app launch` closes another process's crash dialog that covers the app. A freshly booted
   emulator can crash one of its own services, and "Bluetooth keeps stopping" then covered the app
   on every launch, so the launch failed with `launch_observation_mismatch`. AUA now taps Close
