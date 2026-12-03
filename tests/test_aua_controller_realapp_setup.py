@@ -551,13 +551,17 @@ def test_a_success_claim_straight_after_a_named_step_the_goal_continues_past_is_
 
 
 class CappedWaitAua(SetupAua):
-    """AUA ends a wait at its ceiling and says so only in its own result fields."""
+    """AUA ends a wait at its ceiling and says so only in its own result fields.
+
+    The wait comes back the way the MCP client really returns it: one JSON text item, not a
+    dict. The note below was skipped in every real run while a dict-returning fake passed."""
 
     async def call_tool(self, name, arguments):
         if name == "wait_and_analyze":
             self.calls.append((name, copy.deepcopy(arguments)))
-            return {**copy.deepcopy(self.screen), "wait_ceiling_ms": 5000,
-                    "wait_clamped_from_ms": arguments.get("timeout")}
+            payload = {**copy.deepcopy(self.screen), "wait_ceiling_ms": 5000,
+                       "wait_clamped_from_ms": arguments.get("timeout")}
+            return {"content": [{"type": "text", "text": json.dumps(payload)}], "isError": False}
         return await super().call_tool(name, arguments)
 
 

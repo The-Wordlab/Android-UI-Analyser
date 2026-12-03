@@ -1697,8 +1697,10 @@ async def run_realapp(
 
         def continue_capped_wait(arguments: Mapping[str, Any], outcome: Any) -> Any:
             requested = arguments.get("timeout")
-            if not isinstance(outcome, dict) or not isinstance(requested, int) or isinstance(requested, bool):
+            if not isinstance(requested, int) or isinstance(requested, bool):
                 return outcome
+            # The MCP client returns its JSON text, not a dict; read it the way the agent loop does.
+            outcome = tool_result(outcome)
             if not wait_series:
                 wait_series.update(started=time.monotonic(), requested_ms=float(requested))
             ceiling = outcome.get("wait_ceiling_ms")
