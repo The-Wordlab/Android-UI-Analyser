@@ -44,6 +44,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judge can check how soon something appeared. Each journey entry now carries
+  `at_s`, when its screen came back on the harness clock, and the journey note explains it.
+  Without it a reply on the very screen its send produced was held not_verified for "within
+  about 30 seconds". Re-judged on that run's evidence, the skeptical vote verified the bullet in
+  4 of 4 votes with the clock and 0 of 4 without.
+- The decision navigator takes a refused target or text answer as no choice. When the operation
+  is "finished" there is no control to name, and the model may refuse; the run report then said
+  the request failed (ValueError, HTTP 200). A refused operation still counts as a failed request.
 - The real-app controller now sees how much of a capped wait is left. AUA ends every wait
   within a few seconds, and the controller adds a note saying how much of the wait it asked for
   remains. The note was only added to dict results, and the MCP client returns JSON text, so no
