@@ -82,8 +82,9 @@ class FakeClient:
     """Answers the three questions with fixed choices, and keeps what it was sent."""
 
     def __init__(self, operation="press", target="1", op_conf=0.99, target_conf=0.95,
-                 text="1", text_conf=0.95, error=None):
+                 text="1", text_conf=0.95, error=None, op_spread=None):
         self.operation, self.target, self.text = operation, target, text
+        self.op_spread = op_spread
         self.op_conf, self.target_conf, self.text_conf = op_conf, target_conf, text_conf
         self.error = error
         self.calls = 0
@@ -96,7 +97,10 @@ class FakeClient:
         self.questions.append(questions)
         if self.error:
             raise self.error
-        answers = {"operation": answer(self.operation, self.op_conf),
+        operation = answer(self.operation, self.op_conf)
+        if self.op_spread:
+            operation.probabilities = dict(self.op_spread)
+        answers = {"operation": operation,
                    "target": answer(self.target, self.target_conf)}
         if "text" in questions:
             answers["text"] = answer(self.text, self.text_conf)
@@ -611,3 +615,50 @@ def test_jev_does_not_read_past_a_step_only_the_chat_model_can_take() -> None:
     navigator.observed("app_relaunch_and_analyze")
     asyncio.run(navigator(moved("fp-4")))
     assert client.states[-1]["goal"] == brief, "once both are done it reads the whole brief again"
+
+
+# ------------------------------------------------- press and type are one move on a sure field
+
+
+def field_index(screen, element_id):
+    options = candidates(compact_frame(screen, keep_ids=True)["observation"])
+    return next(index for index, handle in numbered(options)[1].items() if handle == element_id)
+
+
+def on_field(spread, op_conf, *, target="el:field", text_conf=0.95):
+    client = FakeClient(operation=max(spread, key=spread.get), op_conf=op_conf, op_spread=spread,
+                        target=field_index(FIELD_SCREEN, target), target_conf=0.98, text_conf=text_conf)
+    return propose(client, goal=BRIEF, screen=FIELD_SCREEN, tools=WIDE_TOOLS)
+
+
+def test_type_and_press_on_a_sure_field_add_up_to_typing() -> None:
+    # 2026-12-03: type 0.66, press 0.32, operation confidence 0.59, the field at 0.98.
+    action, navigator = on_field({"type": 0.66, "press": 0.32, "wait": 0.01}, 0.59)
+    assert action["tool"] == "input_and_analyze"
+    assert action["arguments"] == {"id": "el:field", "text": "Hello there", "submit": False}
+    assert navigator.proposals[-1]["merged"] == "press+type"
+    assert navigator.proposals[-1]["gate"] == 0.98
+    assert "press and type together" in action["reason"]
+
+
+def test_press_and_type_on_a_sure_field_add_up_to_pressing_it() -> None:
+    # The same screen asked again: press 0.71, type 0.25, operation confidence 0.65.
+    action, _ = on_field({"press": 0.71, "type": 0.25, "back": 0.01}, 0.65)
+    assert action["tool"] == TAP_TOOL
+    assert action["arguments"] == {"id": "el:field"}
+
+
+def test_typing_with_no_sure_text_presses_the_field_first() -> None:
+    action, _ = on_field({"type": 0.66, "press": 0.32}, 0.59, text_conf=0.5)
+    assert action["tool"] == TAP_TOOL
+    assert action["arguments"] == {"id": "el:field"}
+
+
+def test_the_sum_is_only_for_a_field_and_only_when_it_clears_the_gate() -> None:
+    action, navigator = on_field({"press": 0.6, "type": 0.38}, 0.55, target="el:send")
+    assert action is None, "a sure button is not a field: pressing and typing differ there"
+    assert navigator.report()["declined"] == {"below_confidence": 1}
+    action, navigator = on_field({"press": 0.45, "type": 0.3, "wait": 0.25}, 0.4)
+    assert action is None, "0.75 that the field is next is not sure enough"
+    assert navigator.report()["declined"] == {"below_confidence": 1}
+

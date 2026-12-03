@@ -35,7 +35,7 @@ def translate_questions(questions: Mapping[str, Any]):
         criteria = question["criteria"]
         if len(criteria) == 1:
             choice = next(iter(criteria))
-            deterministic[name] = SimpleNamespace(choice=choice, confidence=1.0)
+            deterministic[name] = SimpleNamespace(choice=choice, confidence=1.0, probabilities={choice: 1.0})
         elif len(criteria) >= 2:
             api_questions.append({"name": name, "type": "choice",
                                   "instructions": question["instructions"],
@@ -44,6 +44,19 @@ def translate_questions(questions: Mapping[str, Any]):
         else:
             raise ValueError("empty choice menu")
     return api_questions, deterministic
+
+
+def spread_of(answer: Mapping[str, Any]) -> dict[str, float]:
+    """Each option's probability, as the decisions API returns them; empty when it sends none."""
+    spread: dict[str, float] = {}
+    for item in answer.get("probabilities") or []:
+        if not isinstance(item, Mapping):
+            continue
+        value, probability = item.get("value"), item.get("probability")
+        if (isinstance(value, str) and type(probability) in (int, float)
+                and math.isfinite(probability) and 0 <= probability <= 1):
+            spread[value] = float(probability)
+    return spread
 
 
 def decode_answers(body: Mapping[str, Any], questions: Mapping[str, Any], deterministic):
@@ -63,7 +76,8 @@ def decode_answers(body: Mapping[str, Any], questions: Mapping[str, Any], determ
         if (isinstance(confidence, bool) or not isinstance(confidence, (float, int))
                 or not math.isfinite(confidence) or not 0 <= confidence <= 1):
             raise ValueError("confidence outside 0..1")
-        answers[name] = SimpleNamespace(choice=choice, confidence=float(confidence))
+        answers[name] = SimpleNamespace(choice=choice, confidence=float(confidence),
+                                        probabilities=spread_of(answer))
     if set(answers) != set(questions):
         raise ValueError("missing answer")
     return answers

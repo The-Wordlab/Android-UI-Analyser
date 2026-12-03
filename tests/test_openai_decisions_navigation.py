@@ -130,3 +130,16 @@ def test_failed_transcript_never_contains_credentials(screen, tmp_path):
     asyncio.run(navigator(screen))
     assert "test-key" not in transcript.read_text()
     assert json.loads(transcript.read_text())["error_type"] == "HTTPStatusError"
+
+
+def test_each_options_probability_is_kept_with_the_answer() -> None:
+    from experiments.aua_controller.decisions_navigator import decode_answers
+    questions = {"operation": {"type": "choice", "instructions": "?",
+                               "criteria": {"press": "p", "type": "t", "wait": "w"}}}
+    body = {"answers": [{"type": "choice", "name": "operation", "choice": "type", "confidence": 0.59,
+                         "probabilities": [{"value": "type", "probability": 0.66},
+                                           {"value": "press", "probability": 0.32},
+                                           {"value": "wait", "probability": "x"}]}]}
+    answers = decode_answers(body, questions, {})
+    assert answers["operation"].probabilities == {"type": 0.66, "press": 0.32}
+

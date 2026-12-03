@@ -458,7 +458,8 @@ class BoundedNavigator:
             return None
         turn, answers = asked
         operation = answers["operation"]
-        record: dict[str, Any] = {"kind": operation.choice, "gate": round(operation.confidence, 4),
+        kind, gate = operation.choice, operation.confidence
+        record: dict[str, Any] = {"kind": kind, "gate": round(gate, 4),
                                   "gate_needed": self.min_confidence, "options": len(self._options)}
 
         def settle(accepted: bool, why: str | None = None) -> None:
@@ -471,10 +472,19 @@ class BoundedNavigator:
             self.last_decision = turn
             self._record(turn)
 
-        if operation.confidence < self.min_confidence:
+        if gate < self.min_confidence:
+            on_field = self._field_move(answers, by_index)
+            if on_field is not None:
+                kind, gate = on_field
+                record.update(kind=kind, gate=round(gate, 4), merged="press+type")
+        if gate < self.min_confidence:
             settle(False, "below_confidence")
             return None
-        plan, why = self._plan(operation.choice, answers, by_index, record)
+        plan, why = self._plan(kind, answers, by_index, record)
+        if plan is None and record.get("merged") and kind == "type":
+            # Nothing sure to type yet: pressing the field is the same move's first half.
+            kind = record["kind"] = "press"
+            plan, why = self._plan(kind, answers, by_index, record)
         if plan is None:
             settle(False, why)
             return None
@@ -484,8 +494,8 @@ class BoundedNavigator:
 
         # A waiting screen re-fingerprints on every frame it redraws, so keying a wait on the
         # fingerprint would never repeat and never escalate. The activity is what holds still.
-        screen_key = self._last_activity if operation.choice == "wait" else fingerprint
-        pair = (str(screen_key), f"{operation.choice}:{operand}")
+        screen_key = self._last_activity if kind == "wait" else fingerprint
+        pair = (str(screen_key), f"{kind}:{operand}")
         if screen_key is not None and pair in self._seen:
             settle(False, "repeat_on_unchanged_screen")
             return None
@@ -496,7 +506,28 @@ class BoundedNavigator:
         if screen_key is not None:
             self._seen.add(pair)
         return {"tool": tool, "arguments": arguments,
-                "reason": f"System One {operation.choice} at confidence {record['gate']:.2f}: {label}"}
+                "reason": f"System One {kind} at confidence {record['gate']:.2f}"
+                          + (" (press and type together, on the field)" if record.get("merged") else "")
+                          + f": {label}"}
+
+    def _field_move(self, answers: Mapping[str, Any], by_index: Mapping[str, str]) -> tuple[str, float] | None:
+        """Press and type on the text field the target answer is sure of: one move with two names.
+
+        Pressing a field and typing into it are the same next step, so the model splits its belief
+        between them. On 2026-12-03 it gave press 0.32 and type 0.66 with the chat's message field at
+        0.98, then press 0.71 and type 0.25 at 0.99, and neither half cleared the gate alone. Their
+        sum is the belief that the field is next. Only when the target is that field: the target
+        question is conditional, so a sure target alone never says a press is due.
+        """
+        target = answers.get("target")
+        handle = by_index.get(str(target.choice)) if target is not None else None
+        if handle is None or target.confidence < self.min_confidence:
+            return None
+        if not self._options.get(handle, "").endswith(FIELD_SUFFIX):
+            return None
+        spread = getattr(answers["operation"], "probabilities", None) or {}
+        press, typing = float(spread.get("press", 0.0)), float(spread.get("type", 0.0))
+        return ("type" if typing > press else "press"), press + typing
 
     def _plan(self, kind: str, answers: Mapping[str, Any], by_index: Mapping[str, str],
               record: dict[str, Any]):
