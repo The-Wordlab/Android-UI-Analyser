@@ -1596,12 +1596,23 @@ async def run_realapp(
                 remaining = ", ".join(
                     str(step) for step in flow.get("remaining_steps") or []
                 )
-                setup_notes.append(
-                    f"the setup flow stopped at step {flow.get('step_index')} "
-                    f"({flow.get('code')}) on screen "
-                    f"{flow.get('current_screen') or 'unknown'}; it still owed: "
-                    f"{remaining or 'nothing'}"
-                )
+                refused = flow.get("error")
+                if isinstance(refused, Mapping):
+                    # The flow never started, so it names no step and owes no remaining list.
+                    # Saying "it still owed: nothing" here told the controller on 2026-12-03
+                    # that a guest entry was done when not one of its steps had run.
+                    setup_notes.append(
+                        "the setup flow did not start "
+                        f"({str(refused.get('message') or refused.get('code') or 'refused')[:200]}), "
+                        "so none of its steps ran and the whole precondition is still owed"
+                    )
+                else:
+                    setup_notes.append(
+                        f"the setup flow stopped at step {flow.get('step_index')} "
+                        f"({flow.get('code')}) on screen "
+                        f"{flow.get('current_screen') or 'unknown'}; it still owed: "
+                        f"{remaining or 'nothing'}"
+                    )
                 result.setdefault("warnings", []).append(
                     f"setup flow {index} diverged: " + json.dumps(flow)[:400]
                 )

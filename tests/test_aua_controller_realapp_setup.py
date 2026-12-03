@@ -912,6 +912,19 @@ def test_a_diverging_setup_flow_hands_the_controller_the_screen_it_reached(tmp_p
     ]
 
 
+def test_a_setup_flow_that_never_started_is_not_reported_as_owing_nothing(tmp_path):
+    # 2026-12-03: a refused flow returns only an error, with no step and no remaining steps, and
+    # the note told the controller "it still owed: nothing" when not one step had run.
+    aua = SetupAua(flow_ok=False)
+    model = two_step_model()
+
+    run(tmp_path, aua, model, setup_flows=[("name: enter_app_as_guest", {})])
+
+    first = json.dumps(model.payloads[0])
+    assert "did not start" in first and "none of its steps ran" in first
+    assert "owed: nothing" not in first
+
+
 def test_the_model_is_told_which_part_of_setup_did_not_finish():
     """Driving on silently is worse than not driving on.
 
