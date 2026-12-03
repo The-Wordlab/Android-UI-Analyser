@@ -54,6 +54,12 @@ class TestTheToolToProveIt:
         assert "does nothing when you tap it" in REALAPP_SYSTEM
         assert 'finish with "not_achievable"' in REALAPP_SYSTEM
 
+    def test_a_reply_still_being_written_is_waited_for_not_guessed(self) -> None:
+        """A run waited for "Hi there", a reply it guessed, then finished not_achievable while
+        the app still showed "Thinking..." with most of the goal's 30 s left."""
+        assert "never for words you guess" in REALAPP_SYSTEM
+        assert "wait again before you finish" in REALAPP_SYSTEM
+
     def test_the_instructions_differ_because_the_authority_differs(self) -> None:
         assert "you decide when the goal is met" in REALAPP_SYSTEM
         assert "you are not the one who decides it is met" in CONTRACT_SYSTEM

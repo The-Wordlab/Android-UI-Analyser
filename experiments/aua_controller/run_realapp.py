@@ -155,6 +155,9 @@ every step you still can, then finish with "achieved" and say what you saw. Use 
 when something stops you from doing a step.
 A control that does nothing when you tap it, with the screen unchanged after one more try, is the
 app failing that step, not a blocker: finish with "not_achievable" and name the control.
+You cannot know a reply's words in advance, so wait for it with idle: true and the goal's timeout,
+never for words you guess. A status such as "Thinking..." means the reply is still coming: while it
+shows and the goal's wait has time left, wait again before you finish.
 """
 CONTRACT_SYSTEM = """
 This run adds expect_and_analyze to the compact-v1 subset: the note above about expect being
