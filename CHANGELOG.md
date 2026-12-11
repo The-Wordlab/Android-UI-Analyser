@@ -50,6 +50,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judges no longer see the controller's finish among the steps no screen showed.
+  Listed after the last screen, it read as an app action, and votes took it for the menu tap that
+  screen did show: the menu bullet was refused 4 times in 20 with it and once without.
 - The real-app judges see the contract's bullets numbered (`- [0] ...`), the index they must
   cite. Left to count, a vote read eight bullets as seven and answered the last one
   `not_applicable`, which no verdict blocks: in 1 to 8 of every 20 votes, and in none of 40 once

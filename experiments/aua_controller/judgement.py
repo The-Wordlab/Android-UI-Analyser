@@ -1382,7 +1382,11 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
         # An action whose screen was left out is still named, so the judge knows what was
         # attempted and that no screen for it is in evidence. Its label resolves against the
         # last shown screen when the id came from there, else against what AUA resolved.
-        between = [item for item in steps if previous_step < item < upper]
+        # The controller's finish touches no screen, so it has none to leave out. Listed after the
+        # last screen (2026-12-11), it read as an action no screen showed, and 2 of 20 votes took
+        # it for the side-menu tap the last entry did show and refused the bullet it proved.
+        between = [item for item in steps if previous_step < item < upper
+                   and by_step[item].get("tool") != "session_finish"]
         missing = [{"step": item, "action": _story_action(by_step[item], None, previous)}
                    for item in between if not by_step[item].get("app_stopped")]
         if missing:
