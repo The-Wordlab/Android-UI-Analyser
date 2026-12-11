@@ -44,6 +44,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judges no longer see what the controller concluded. Its finishing claim used to
+  reach them labelled untrusted, and it still swayed them: a controller that took an empty
+  Teacher chat for the start screen finished "not_achievable", and re-asked twenty times on that
+  run's evidence the neutral judge failed the chat bullet 18 times with the claim and 3 without
+  it, the skeptical 16 and 6. A dead icebreaker chip still failed 19 and 20 of 20 without its
+  claim. The controller is also told that a new, empty conversation can look like the start
+  screen, and that one naming what it chose, such as "Ask Teacher", has opened.
 - `record start` no longer stays blocked forever by a recording undo that has no boot identity.
   One written while the target was going offline carries none, so the check that retires an undo
   from an earlier boot could never match it, and `recording_cleanup_pending` refused every later
