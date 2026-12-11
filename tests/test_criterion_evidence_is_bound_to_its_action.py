@@ -73,3 +73,19 @@ class TestAbsence:
 
     def test_a_goal_without_a_contract_gets_the_same_rule(self) -> None:
         assert "Absence is shown the only way it can be" in judgement.outcome_question(None)
+
+
+class TestMeaningNotWidget:
+    """"A list of characters" over a one-card carousel was "not a list" to the judge (2026-12-11).
+    Re-asked on a correct run's evidence, the neutral vote passed 9 of 20 without the rule and 20
+    of 20 with it; a bullet the carousel really misses stayed refused 20 of 20."""
+
+    def test_a_carousel_is_a_list(self) -> None:
+        assert "a carousel or pager that shows one card at a time" in QUESTION
+        assert "it is the card reached by moving on once" in QUESTION
+
+    def test_a_name_inside_a_label_is_shown(self) -> None:
+        assert "including inside a label, title or placeholder" in QUESTION
+
+    def test_a_bullet_about_the_layout_itself_is_still_judged_by_the_layout(self) -> None:
+        assert '"all at once" or "on one screen", is judged by the layout' in QUESTION

@@ -1427,6 +1427,22 @@ def outcome_question(contract: Any) -> str:
                  "absence explicitly, because no screen can. A system dialog over the app, such as a "
                  "permission prompt, belongs to the platform, not the app: the app's screen is the "
                  "one behind it, and answering the dialog is not navigating the app.")
+    # A contract is written in a person's words. "A list of characters" over a carousel showing
+    # one card at a time was "not a list" to the judge. Re-asked on one correct run's saved
+    # evidence with that wording (2026-12-11, GPT-6 Luna, low reasoning), the neutral vote passed
+    # 9 of 20 without this and 20 of 20 with it, the skeptical 16 and 19 of 20. "Every name on one
+    # screen", which a carousel does not meet, stayed refused 20 of 20, and the dead icebreaker
+    # chip's run still failed 20 of 20 in both votes.
+    question += (" Read every criterion the way a person testing the app reads it: by what it "
+                 "means to the user, never by the kind of control or layout its words happen to "
+                 "suggest. A list, menu or set of things is any group of them the user can see or "
+                 "move through, however it is laid out: a vertical list, a grid, a row of chips, or "
+                 "a carousel or pager that shows one card at a time. \"The second\" one is second in "
+                 "the order the app itself presents them; in a carousel or pager it is the card "
+                 "reached by moving on once. A name or word is shown wherever the screen shows it, "
+                 "including inside a label, title or placeholder such as \"Ask Teacher\". Only a "
+                 "criterion about the layout itself, such as \"vertical\", \"in a grid\", \"all at "
+                 "once\" or \"on one screen\", is judged by the layout.")
     # A criterion of the form "doing X leaves you at Y" is verified by the screen X produced, and
     # by no other. On 2026-09-17 a run where back from a deeplinked screen went to Home was passed
     # 8/8 because the controller then tapped the Tools tab to recover, and that tap's screen showed
