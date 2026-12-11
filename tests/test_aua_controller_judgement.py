@@ -547,6 +547,23 @@ def test_judge_requests_reasoning_budget_without_mutating_controller_profile():
     assert sender.payloads[0]["max_tokens"] == 8192
 
 
+def test_a_judge_that_goes_straight_to_openai_keeps_its_profiles_effort(monkeypatch):
+    """OpenAI takes an effort, not a token budget. Swapping a medium effort for the answer reserve
+    made llm_route send its default, low, so every direct judge reasoned at low whatever its
+    profile said (2026-12-11)."""
+    from android_ui_analyser import llm_route
+
+    monkeypatch.setenv(llm_route.OPENAI_KEY, "sk-test")
+    sender = Sender([tool_reply("record_verdict", verdict("pass"))])
+    medium = {**SETTINGS, "reasoning": {"effort": "medium", "exclude": False}}
+    asyncio.run(decider(sender, model="openai/gpt-6-luna", request_config=medium, max_tokens=8192).decide(
+        role="judge", instructions="i", question="q", context={},
+        schema=OUTCOME_SCHEMA, name="record_verdict"))
+    call = llm_route.prepare(sender.payloads[0])
+    assert call.route == "openai" and call.body["reasoning"] == {"effort": "medium"}
+    assert call.body["max_output_tokens"] == 8192
+
+
 def test_default_judge_deadlines_do_not_change_controller_request_timeout():
     subject = decider(Sender([]))
     assert subject.route_timeout_s == 45 and subject.decision_timeout_s == 90

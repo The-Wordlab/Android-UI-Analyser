@@ -45,6 +45,8 @@ from experiments.aua_controller.session_state import (
 )
 from experiments.aua_controller.transport import tool_choice_route_missing
 
+from android_ui_analyser import llm_route
+
 ORACLE = "model_judgement_v1"
 VERDICTS = ("pass", "pass_with_warning", "fail", "blocked", "unverified")
 SCREEN_KINDS = (
@@ -1038,10 +1040,13 @@ class Decider:
                 payload = configure_payload(payload, rung_settings)
                 reasoning = dict(payload.get("reasoning") or {})
                 if (self.reasoning_max_tokens is not None and payload["max_tokens"] > self.reasoning_max_tokens
-                        and reasoning.get("enabled") is not False and reasoning.get("effort") != "none"):
+                        and reasoning.get("enabled") is not False and reasoning.get("effort") != "none"
+                        and not llm_route.goes_direct(rung_model)):
                     # Request an answer reserve without changing the controller or manifest.
                     # Effort-only providers may map this budget rather than enforce a hard cap;
                     # usage-based exhaustion detection and wall deadlines remain authoritative.
+                    # OpenAI takes no budget, only an effort, so a request going there keeps the
+                    # profile's: the swap ran every direct judge at low until 2026-12-11.
                     reasoning.pop("effort", None)
                     reasoning["max_tokens"] = min(int(reasoning.get("max_tokens") or self.reasoning_max_tokens),
                                                    self.reasoning_max_tokens)

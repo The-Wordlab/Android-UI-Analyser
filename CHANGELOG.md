@@ -50,6 +50,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A judge that goes straight to OpenAI now reasons at its profile's effort. The judge swapped the
+  effort for a token budget, which OpenAI does not take, so the request fell back to low: a
+  medium profile ran at low.
 - The real-app judges no longer see the controller's finish among the steps no screen showed.
   Listed after the last screen, it read as an app action, and votes took it for the menu tap that
   screen did show: the menu bullet was refused 4 times in 20 with it and once without.
