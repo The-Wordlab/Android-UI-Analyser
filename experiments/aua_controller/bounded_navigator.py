@@ -24,6 +24,7 @@ SCROLL_TOOL = "scroll_and_analyze"
 BACK_TOOL = "back_gesture_and_analyze"
 WAIT_TOOL = "wait_and_analyze"
 INPUT_TOOL = "input_and_analyze"
+SWIPE_TOOLS = frozenset({"swipe_and_analyze"})
 # "type exactly `Hi!`": text the author wrote into the brief, so it is no secret and needs no model.
 EXACT_TEXT = re.compile(r"\btype\s+exactly\s+`([^`\n]{1,200})`", re.IGNORECASE)
 
@@ -374,36 +375,54 @@ class BoundedNavigator:
         self.declined[why] = self.declined.get(why, 0) + 1
         self.last_declined = why
 
-    def observed(self, tool: str, arguments: Mapping[str, Any] | None = None) -> None:
+    def observed(self, tool: str, arguments: Mapping[str, Any] | None = None, *,
+                 label: str | None = None) -> None:
         """Record what the run did on this step, in the words the model itself answers in.
 
         The tool is AUA's function name. The model never says `tap_and_analyze`; it answers
         "press 'Privacy'", and a history written in the harness's vocabulary is one the model has
         to translate before it can read what it did. Steps the chat model took are named the same
-        way, because the journey is one story.
+        way, because the journey is one story. *label* names the element an id points at when
+        this navigator never saw its screen, as for a step a cached route replayed.
         """
         self._called.add(tool)
         arguments = arguments or {}
         handle = arguments.get("id")
-        label = self._options.get(handle) if isinstance(handle, str) else None
+        known = self._options.get(handle) if isinstance(handle, str) else None
         typed = str(arguments.get("text") or "")
         if tool == INPUT_TOOL and typed in self.texts:
             self._typed.append(typed)
-        if self._pending is None:
-            return
-        if tool == INPUT_TOOL and label and label.endswith(FIELD_SUFFIX):
+        # The control by its name: from this navigator's menu, from the caller, or from the
+        # selector the step used. For typing, `text` is what was typed, never a name.
+        selector = None if tool == INPUT_TOOL else (arguments.get("text") or arguments.get("desc"))
+        name = known or label or (str(selector) if selector else None)
+        direction = str(arguments.get("direction") or "")
+        if tool == INPUT_TOOL and known and known.endswith(FIELD_SUFFIX):
             # Named after the field's tap line, typing read "tap the text field so text can be
             # typed into it", and the model asked to type again on every later screen. Only a text
             # the brief quotes is ever repeated here; anything else may be a secret.
-            field = label[: -len(FIELD_SUFFIX)]
+            field = known[: -len(FIELD_SUFFIX)]
             what = f"`{typed}`" if typed in self.texts else "text"
             sent = " and send it" if arguments.get("submit") else ""
-            self._pending["you_chose"] = f"type {what} into the text field '{field}'{sent}"
-        elif label:
-            phrase = move_phrase(label)
-            self._pending["you_chose"] = phrase[0].lower() + phrase[1:]
+            chose = f"type {what} into the text field '{field}'{sent}"
+        elif tool in SWIPE_TOOLS:
+            # 2026-12-11: a swipe on a card was written "press 'Teacher'". Twelve swipes read as
+            # twelve presses, and on the chat they led to, the navigator pressed Menu to start over.
+            chose = " ".join(filter(None, ["swipe", direction, f"on '{name}'" if name else ""]))
+        elif tool == SCROLL_TOOL:
+            chose = " ".join(filter(None, ["scroll", direction]))
+        elif tool == TAP_TOOL and name:
+            phrase = move_phrase(known) if known else f"Press '{name}'"
+            chose = phrase[0].lower() + phrase[1:]
         else:
-            self._pending["you_chose"] = TOOL_WORDS.get(tool, tool)
+            word = TOOL_WORDS.get(tool, tool.removesuffix("_and_analyze").replace("_", " "))
+            chose = f"{word} '{name}'" if name and tool not in TOOL_WORDS else word
+        if self._pending is None:
+            # Nothing has been asked yet, as while a cached route replays its steps. The step is
+            # still part of the story: without it the journey began mid-route.
+            self._journey.append({"n": len(self._journey) + 1, "you_chose": chose})
+            return
+        self._pending["you_chose"] = chose
 
     def forget(self) -> None:
         """Drop the open turn: its action was never sent.

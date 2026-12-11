@@ -926,7 +926,7 @@ def test_jev_navigator_cost_is_included_once_even_when_judgement_fails(tmp_path,
         async def __call__(self, observation):
             return None
 
-        def observed(self, name, arguments):
+        def observed(self, name, arguments, *, label=None):
             pass
 
         def report(self):

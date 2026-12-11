@@ -1123,6 +1123,19 @@ async def capture_setup_proof(
         await asyncio.sleep(2)
 
 
+
+def element_label(result: Any, element_id: Any) -> str | None:
+    """The visible text or description of *element_id* in *result*'s screen, if it is there."""
+    # A label is not evidence, so this reads the screen as it came back rather than through the
+    # proof-grade resolver, which refuses a frame missing details a label never needs.
+    observation = result.get("observation") if isinstance(result, Mapping) and isinstance(element_id, str) else None
+    elements = observation.get("elements") if isinstance(observation, Mapping) else None
+    for element in elements or ():
+        if isinstance(element, Mapping) and element.get("id") == element_id:
+            name = element.get("text") or element.get("desc")
+            return str(name) if name else None
+    return None
+
 async def replay_setup_flow(
     call: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]],
     flow_yaml: str,
@@ -1914,12 +1927,19 @@ async def run_realapp(
         # the navigator and the chat model take over wherever one no longer fits the screen.
         replay = RouteReplay(cached_route, offered=offered, inner=navigator) if cached_route else None
 
+        last_seen = {"result": initial}
+
         async def navigated_call(name, arguments):
             # Whoever chose the step, the navigator judges the next one against what the run
-            # has actually done -- the same history the offline measurement gave it.
+            # has actually done -- the same history the offline measurement gave it. A step it
+            # did not choose is named from the screen it was taken on, which it may never have
+            # been shown: a cached route replays before its first question.
             if navigator is not None:
-                navigator.observed(name, arguments)
-            return await controller_call(name, arguments)
+                navigator.observed(name, arguments,
+                                   label=element_label(last_seen["result"], arguments.get("id")))
+            result = await controller_call(name, arguments)
+            last_seen["result"] = result
+            return result
 
         report = await run_agent(
             send=send, call_tool=navigated_call if navigator is not None else controller_call,
