@@ -44,6 +44,19 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A swipe aimed at an element drags across that element when no scroll container holds it. It
+  used to cross the whole screen when the screen had no scroll container, or move 2 pixels at the
+  element's centre when one existed elsewhere. MCP `swipe` now takes the element (`id`, or
+  `rid`/`text`/`desc`), and the real-app controller may pass its `id`. The Characters deck moves
+  only for a drag on its card, and the screen-wide swipe started 26 px to the right of it, so two
+  runs never reached the second character.
+- The real-app controller and judge read a contract's words for what the user sees, not for a
+  kind of widget: a carousel that shows one card at a time is a list, "the second" is the card
+  reached by moving on once, and a name inside a label such as "Ask Teacher" is shown. Only a
+  bullet about the layout itself is judged by the layout. Re-asked on a correct run's evidence
+  worded "a list of characters", the neutral judge passed 9 of 20 votes before and 20 of 20
+  after, the skeptical 16 and 19 of 20. A bullet the carousel does not meet stayed refused in
+  20 of 20, and a dead icebreaker chip still failed 20 of 20.
 - `flow run` no longer refuses a flow because the screen showed only the status bar at the moment
   it started. Between two of an app's windows, a splash handing over to its first screen, the
   hierarchy can hold nothing but system chrome, and a guest entry flow started right after a cold
