@@ -44,6 +44,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The decision navigator's journey now says what the run really did. A swipe on a card was
+  written "press 'Teacher'", a tap by visible text "press a control", and a cached route's
+  steps were left out because they ran before its first question. On one run twelve swipes
+  read as twelve presses with no menu ever opened, so on the Teacher chat the navigator pressed
+  Menu to start the route again. Swipes and scrolls now name their direction and element, a
+  tap by text names that text, and every step enters the journey.
 - The real-app controller is told once when its moves go back and forth between the same two
   screens, each undoing the one before, and is asked to take the goal's next step instead. Two
   runs swiped a deck between its first and second cards until the step budget ran out: the
