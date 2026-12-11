@@ -107,6 +107,11 @@ REALAPP_COMPACT_PROPERTIES = {
     # is the same positional trap that makes a raw swipe unsaveable -- and the promoter has already
     # refused flows carrying a fixed scroll distance (the same carousel needed 7, then 12, then 17).
     "scroll_and_analyze": frozenset({"direction"}),
+    # A swipe may name the element it happens on, which is an identity rather than geometry. A
+    # card deck that publishes no scroll container moves only for a drag on its card: on
+    # 2026-12-11 the screen-wide swipe started 26 px right of the Characters card, and two runs
+    # never reached the second character.
+    "swipe_and_analyze": frozenset({"direction", "id"}),
     # The URI is the whole action: which link was followed is the evidence a deeplink bullet is
     # judged on. `package`/`prefer` stay out -- they are routing detail, and a flow that bakes a
     # chooser preference is describing this host rather than the journey.
@@ -158,6 +163,12 @@ app failing that step, not a blocker: finish with "not_achievable" and name the 
 You cannot know a reply's words in advance, so wait for it with idle: true and the goal's timeout,
 never for words you guess. A status such as "Thinking..." means the reply is still coming: while it
 shows and the goal's wait has time left, wait again before you finish.
+The goal's words name what a user sees and does, not a kind of widget. A list or set of things is
+any group of them you can see or move through, however it is laid out: a vertical list, a grid, a
+row of chips, or a carousel, deck or pager that shows one card at a time. "The second" one is
+second in the order the app shows them; in a carousel or deck, move on once by swiping on the card
+itself (swipe_and_analyze with the card's id). Small page dots such as "2 of 6" usually only show
+the position. A layout that differs from the goal's words is never a reason to stop.
 """
 CONTRACT_SYSTEM = """
 This run adds expect_and_analyze to the compact-v1 subset: the note above about expect being

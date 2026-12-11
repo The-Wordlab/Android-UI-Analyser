@@ -50,3 +50,21 @@ def test_a_contract_naming_a_deeplink_can_actually_follow_one():
     assert "package" not in kept and "prefer" not in kept, (
         "routing detail describes this host, not the journey"
     )
+
+
+def test_a_swipe_can_be_aimed_at_a_card_but_never_given_geometry():
+    """A card deck with no scroll container moves only for a drag on its card (2026-12-11)."""
+    from experiments.aua_controller.run_realapp import realapp_compact_schema
+
+    kept = realapp_compact_schema("swipe_and_analyze", {
+        "type": "object", "description": "Swipe.",
+        "properties": {"direction": {"type": "string"}, "id": {"type": "string"},
+                       "rid": {"type": "string"}, "coords": {"type": "array"}}})
+    assert set(kept["properties"]) == {"direction", "id"}
+
+
+def test_the_controller_reads_a_carousel_as_a_list():
+    from experiments.aua_controller.run_realapp import REALAPP_SYSTEM
+
+    assert "carousel, deck or pager" in REALAPP_SYSTEM
+    assert "swipe_and_analyze with the card's id" in REALAPP_SYSTEM
