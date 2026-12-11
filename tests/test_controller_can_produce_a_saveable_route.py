@@ -70,3 +70,5 @@ def test_the_controller_reads_a_carousel_as_a_list():
     assert "swipe_and_analyze with the card's id" in REALAPP_SYSTEM
     # 2026-12-11: an empty Teacher chat was taken for the start screen and tapped twice more.
     assert "when it names what you chose" in REALAPP_SYSTEM
+    # 2026-12-11: told to "choose the second character", a run tapped the page dot "2 of 6".
+    assert "The card in front is the chosen one" in REALAPP_SYSTEM
