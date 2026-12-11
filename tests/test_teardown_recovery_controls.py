@@ -192,3 +192,42 @@ def test_rotating_a_referenced_credential_blocks_mixing_new_mutations(
                              platform_options_fingerprint=rotated)
     assert caught.value.code == "platform_options_recovery_mismatch"
     assert [entry.key for entry in device_ledger.read_ledger("rotation-target")] == ["old"]
+
+
+def _gone_pid() -> int:
+    import os
+
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - the child exits at once
+        os._exit(0)
+    os.waitpid(pid, 0)
+    return pid
+
+
+def test_a_recording_undo_with_no_boot_and_a_dead_owner_no_longer_blocks(tmp_path: Path) -> None:
+    # 2026-12-03: written while emulator-5558 went offline, so it had no boot identity, and it
+    # blocked every later recording on that serial for eight days.
+    device = FakeDevice(serial="recording-target")
+    engine = Engine(make_config(cache={"dir": str(tmp_path)}, lease={"enabled": False}), device=device)
+    device_ledger.record(device.serial, key="screen_recording", kind="screen_recording",
+                         op="discard_recording", args={"remote_path": "/sdcard/old.mp4"},
+                         owner="claude-gone", owner_pid=_gone_pid(), instance_token=None)
+
+    assert engine.record_start("/sdcard/new.mp4").ok
+    pending = device_ledger.read_ledger(device.serial)
+    assert [entry.args for entry in pending if entry.key == "screen_recording"] == [
+        {"remote_path": "/sdcard/new.mp4"}]
+
+
+def test_a_recording_undo_with_no_boot_still_blocks_while_its_owner_lives(tmp_path: Path) -> None:
+    import os
+
+    device = FakeDevice(serial="recording-target")
+    engine = Engine(make_config(cache={"dir": str(tmp_path)}, lease={"enabled": False}), device=device)
+    device_ledger.record(device.serial, key="screen_recording", kind="screen_recording",
+                         op="discard_recording", args={"remote_path": "/sdcard/old.mp4"},
+                         owner="claude-alive", owner_pid=os.getpid(), instance_token=None)
+
+    with pytest.raises(DeviceError) as caught:
+        engine.record_start("/sdcard/new.mp4")
+    assert caught.value.code == "recording_cleanup_pending"

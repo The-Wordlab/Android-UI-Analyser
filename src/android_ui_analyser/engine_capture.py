@@ -166,6 +166,23 @@ def record_start(self: Engine, path: str | None = None) -> ActionResult:
                         registry_dir=self.config.lease.registry_dir, platform=self.platform.name,
                     )
                     pending = None
+    if pending is not None and not pending.instance_token:
+        from . import device_ledger
+
+        # An undo written while the target could not say which boot it was carries no boot
+        # identity, so the boot check above can never retire it. On 2026-12-03 a recording
+        # started as emulator-5558 went offline; its undo blocked every later recording on every
+        # emulator that took that serial, six runs over eight days. With its owner gone and no
+        # recorder live on the target (checked above), nothing on the target can still be
+        # undone and nobody else will: archive the entry, as `aua teardown discard` would.
+        if device_ledger.owner_state(pending) == "gone":
+            device_ledger.discard_unrecoverable_recording(
+                runtime.target_id, pending,
+                reason="recording undo had no boot identity, its owner is gone and no recorder is live",
+                registry_dir=self.config.lease.registry_dir,
+                platform=self.platform.name,
+            )
+            pending = None
     if pending is not None:
         raise DeviceError(
             "an earlier screen recording still has pending target-side cleanup",
