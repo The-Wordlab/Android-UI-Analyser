@@ -1280,11 +1280,16 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="swipe",
             description="Swipe a direction (up|down|left|right) or by explicit "
-            "[x1,y1,x2,y2] coordinates.",
+            "[x1,y1,x2,y2] coordinates. With an element (id/rid/text/desc) the swipe happens "
+            "on it: inside the scrollable that holds it, else across the element itself. Aim a "
+            "carousel, card deck or pager at its card; a swipe across the screen can miss it.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+                    "id": _ELEMENT_ID_PROP,
+                    **{key: value for key, value in _SELECTOR_PROPS.items()
+                       if key in {"rid", "text", "desc", "index"}},
                     "coords": {
                         "type": "array",
                         "items": {"type": "integer"},
@@ -3891,6 +3896,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(
             engine.swipe(
                 direction=args.get("direction"),
+                from_id=_ordinal(args.get("id")),
+                selector=_selector_from_args(args),
                 coords=coord_tuple,
                 observe=args.get("observe", True),
                 with_image=img,
