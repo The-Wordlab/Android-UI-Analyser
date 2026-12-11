@@ -81,6 +81,25 @@ def contract_criteria(contract: str | None) -> list[str]:
     return criteria
 
 
+def numbered_contract(contract: str) -> str:
+    """The contract with each criterion's index in front of it, the index a vote must cite.
+
+    Left to count, a vote read eight bullets as seven and answered the last one not_applicable,
+    which no verdict blocks: in 1 to 8 of 20 votes per arm on 2026-12-11, and in none of 40 once
+    the bullets carried their numbers. Numbers the same lines `contract_criteria` reads.
+    """
+    lines = []
+    index = 0
+    for line in str(contract).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- ") and stripped[2:].strip():
+            indent = line[:len(line) - len(line.lstrip())]
+            line = f"{indent}- [{index}] {stripped[2:].strip()}"
+            index += 1
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def normalize_optional_summaries(answer: Any, schema: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
     """Bound unused narrative summaries only; never repair authoritative or required fields."""
     if not isinstance(answer, dict):
@@ -1582,7 +1601,7 @@ async def judge_outcome(
     if progress is not None:
         context["aua_goal_progress"] = progress
     if contract:
-        context["authored_contract"] = str(contract)[:12000]
+        context["authored_contract"] = numbered_contract(str(contract))[:12000]
     question = outcome_question(contract)
     criteria = contract_criteria(contract)
     decision = await decider.decide(

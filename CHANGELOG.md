@@ -44,6 +44,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judges see the contract's bullets numbered (`- [0] ...`), the index they must
+  cite. Left to count, a vote read eight bullets as seven and answered the last one
+  `not_applicable`, which no verdict blocks: in 1 to 8 of every 20 votes, and in none of 40 once
+  numbered.
 - A description the icon namer guessed from an unlabelled icon's pixels no longer marks a screen
   as loading. The dimmed thumbs-up behind an open side menu was named "loading indicator", and
   the menu a run had reached was recorded as still loading.

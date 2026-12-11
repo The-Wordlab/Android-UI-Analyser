@@ -985,6 +985,21 @@ def test_the_authored_contract_reaches_the_judge_and_element_text_does_not_repla
     body = json.dumps(judged[0]["messages"])
     assert "authored_contract" in body and "Surfaces render light" in body
     assert "authority" in body, "the judge is told the contract decides, not its own reading"
+    # Numbered, so a vote cites an index it read rather than one it counted to.
+    assert "- [0] The theme list marks" in body and "- [1] Surfaces render light." in body
+
+
+def test_contract_numbers_follow_the_bullets_the_verdict_is_checked_against():
+    from experiments.aua_controller.judgement import contract_criteria, numbered_contract
+
+    contract = ("## UX contract\n- The menu opens.\n- The chat shows the\n  welcome message.\n"
+                "- No error is shown.\n\n## Judgement guidance (not criteria)\nAny route is fine.")
+    numbered = numbered_contract(contract)
+
+    assert numbered.splitlines()[1:5] == ["- [0] The menu opens.", "- [1] The chat shows the",
+                                          "  welcome message.", "- [2] No error is shown."]
+    assert len(contract_criteria(numbered)) == len(contract_criteria(contract)) == 3
+    assert numbered.endswith("## Judgement guidance (not criteria)\nAny route is fine.")
 
 
 def test_vision_pairs_each_judged_frame_with_its_own_screenshot(tmp_path):
