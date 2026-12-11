@@ -37,6 +37,7 @@ from experiments.aua_controller.decisions_navigator import DecisionsNavigator
 from experiments.aua_controller.hosted import BACKENDS, validate_endpoint, validate_request_config
 from experiments.aua_controller.hosted_projection import hosted_model_view
 from experiments.aua_controller.judgement import (
+    MAX_IMAGES,
     Decider,
     ScreenNamer,
     annotate_judge_frames,
@@ -1222,7 +1223,7 @@ async def run_realapp(
     nav_min_confidence: float = 0.85,
     nav_action_space: str = "taps",
     judge_frames: int = 8,
-    judge_images: int = 4,
+    judge_images: int = MAX_IMAGES,
     name_screens: bool = False,
     max_named_screens: int = 8,
     max_steps: int = 24,
@@ -2512,8 +2513,8 @@ def main() -> int:
                         help="How many observations to show the judge, spread across the whole "
                              "journey. A contract bullet about the route is unverifiable from "
                              "the tail alone.")
-    parser.add_argument("--judge-images", type=int, default=4, choices=range(1, 6),
-                        help="Bounded rendered checkpoints; use 5 only for a multi-state contract")
+    parser.add_argument("--judge-images", type=int, default=MAX_IMAGES, choices=range(1, MAX_IMAGES + 1),
+                        help="Most screenshots the judges see, one per distinct screen")
     parser.add_argument("--map", action="store_true", help="Name screens and summarise the route (paid)")
     parser.add_argument("--max-steps", type=int, default=24)
     parser.add_argument("--preserve-end-state", action="store_true",

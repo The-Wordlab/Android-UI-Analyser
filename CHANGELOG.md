@@ -25,6 +25,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- The real-app judges see up to ten screenshots, one per distinct screen, instead of four, and
+  `--judge-images` accepts 1 to 10 (default 10). With four, a ten-step chat run sent the
+  permission prompt and two carousel cards but not the opened chat two bullets were about, because
+  the opened chat and the home screen shared one map family. Re-asked twenty times, the two votes
+  refused "name and avatar in the header" 14 and 16 times with the four screenshots and 5 and 11
+  times with every screen.
 - The decision navigator treats press and type on a text field as one move. When the target
   answer is sure of a text field and the operation splits between pressing it and typing into it,
   their probabilities add up: it types the quoted text when typing scored higher and the text is

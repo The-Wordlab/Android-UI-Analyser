@@ -414,8 +414,13 @@ def evidence_frame(result: Any, *, max_elements: int = 40, keep_ids: bool = Fals
 
 
 MAX_IMAGE_WIDTH = 360
-MAX_IMAGES = 4
-MAX_IMAGE_CHECKPOINTS = 5  # explicit caller opt-in; ordinary selection remains four
+# Room for every distinct screen of an ordinary run. With four, a ten-step chat run (2026-12-11)
+# sent the permission prompt and two carousel cards, and neither the chat its bullets were about
+# nor the reply: the opened chat and the home screen share one map family, and that family's
+# one seat went to the reply. Twenty votes each refused "name and avatar in the
+# header" 14 and 16 times with those four screenshots, 5 and 11 times with every screen.
+MAX_IMAGES = 10
+MAX_IMAGE_CHECKPOINTS = MAX_IMAGES
 MAX_TEXT_FRAMES = 32
 
 

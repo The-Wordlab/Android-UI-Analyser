@@ -234,7 +234,7 @@ the per-criterion evidence remains the acceptance authority.
 
 Judges receive the requested compact observation sample (hard cap 32), without the former
 silent eight-frame truncation. Selection preserves observed screen families, changed selection
-states, checkpoint boundaries and lifecycle epochs. Up to four images prioritize a same-screen
+states, checkpoint boundaries and lifecycle epochs. Up to ten images (four until 2026-12-11) prioritize a same-screen
 state pair and exclude exact/near duplicate captures only when their observed element state
 also agrees. A changed checkmark is never discarded merely because its pixels are similar.
 Image-to-evidence-ref/action-step metadata distinguishes post-restart observations from earlier
