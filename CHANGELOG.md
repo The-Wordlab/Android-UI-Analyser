@@ -44,6 +44,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- `record start` no longer stays blocked forever by a recording undo that has no boot identity.
+  One written while the target was going offline carries none, so the check that retires an undo
+  from an earlier boot could never match it, and `recording_cleanup_pending` refused every later
+  recording on that serial: six runs over eight days on emulator-5558. When such an undo's owner
+  process is gone and no recorder is live, it is archived, as `aua teardown discard` would do. It
+  still blocks while its owner lives.
 - A swipe aimed at an element drags across that element when no scroll container holds it. It
   used to cross the whole screen when the screen had no scroll container, or move 2 pixels at the
   element's centre when one existed elsewhere. MCP `swipe` now takes the element (`id`, or
