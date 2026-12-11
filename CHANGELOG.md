@@ -44,6 +44,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app judge is told that a criterion asking a screen to show a name needs no title or
+  header for it, unless the criterion says so. The skeptical vote read "opens a chat that shows
+  that character's name" as "shows it as the chat's title" and refused "Ask Teacher": on a
+  correct run it passed 8 of 20 votes before and 20 of 20 after. Reworded to a name that chat
+  never shows, the same bullet failed 20 of 20 either way.
 - The decision navigator's journey now says what the run really did. A swipe on a card was
   written "press 'Teacher'", a tap by visible text "press a control", and a cached route's
   steps were left out because they ran before its first question. On one run twelve swipes

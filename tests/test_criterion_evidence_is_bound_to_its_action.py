@@ -86,6 +86,7 @@ class TestMeaningNotWidget:
 
     def test_a_name_inside_a_label_is_shown(self) -> None:
         assert "including inside a label, title or placeholder" in QUESTION
+        assert "needs no title or header for it unless the criterion says so" in QUESTION
 
     def test_a_bullet_about_the_layout_itself_is_still_judged_by_the_layout(self) -> None:
         assert '"all at once" or "on one screen", is judged by the layout' in QUESTION

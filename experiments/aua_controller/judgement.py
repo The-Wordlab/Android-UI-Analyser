@@ -1435,7 +1435,10 @@ def outcome_question(contract: Any) -> str:
     # evidence with that wording (2026-12-11, GPT-6 Luna, low reasoning), the neutral vote passed
     # 9 of 20 without this and 20 of 20 with it, the skeptical 16 and 19 of 20. "Every name on one
     # screen", which a carousel does not meet, stayed refused 20 of 20, and the dead icebreaker
-    # chip's run still failed 20 of 20 in both votes.
+    # chip's run still failed 20 of 20 in both votes. The skeptical vote still read "shows that
+    # character's name" as "shows it as the chat's title": on a correct run it passed 8 of 20, and
+    # 20 of 20 once told a name needs no title; a bullet naming Friend, whom that chat never shows,
+    # failed 20 of 20 either way.
     question += (" Read every criterion the way a person testing the app reads it: by what it "
                  "means to the user, never by the kind of control or layout its words happen to "
                  "suggest. A list, menu or set of things is any group of them the user can see or "
@@ -1443,8 +1446,9 @@ def outcome_question(contract: Any) -> str:
                  "a carousel or pager that shows one card at a time. \"The second\" one is second in "
                  "the order the app itself presents them; in a carousel or pager it is the card "
                  "reached by moving on once. A name or word is shown wherever the screen shows it, "
-                 "including inside a label, title or placeholder such as \"Ask Teacher\". Only a "
-                 "criterion about the layout itself, such as \"vertical\", \"in a grid\", \"all at "
+                 "including inside a label, title or placeholder such as \"Ask Teacher\"; a "
+                 "criterion that a screen shows a name needs no title or header for it unless the "
+                 "criterion says so. Only a criterion about the layout itself, such as \"vertical\", \"in a grid\", \"all at "
                  "once\" or \"on one screen\", is judged by the layout.")
     # A criterion of the form "doing X leaves you at Y" is verified by the screen X produced, and
     # by no other. On 2026-09-17 a run where back from a deeplinked screen went to Home was passed
