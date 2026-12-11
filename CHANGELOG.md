@@ -44,6 +44,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The real-app controller is told once when its moves go back and forth between the same two
+  screens, each undoing the one before, and is asked to take the goal's next step instead. Two
+  runs swiped a deck between its first and second cards until the step budget ran out: the
+  existing no-progress stop only noticed one screen repeating.
 - The real-app judges no longer see what the controller concluded. Its finishing claim used to
   reach them labelled untrusted, and it still swayed them: a controller that took an empty
   Teacher chat for the start screen finished "not_achievable", and re-asked twenty times on that
