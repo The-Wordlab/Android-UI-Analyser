@@ -291,7 +291,7 @@ replaying the action.
 (`achieved | already_satisfied | blocked | not_achievable`) and a short `note`. The runner
 records it as an untrusted claim without releasing the lease. Only the harness's `finally` cleanup
 calls AUA `session_finish`; that keeps the device owned through fresh evidence, judgement, and
-recording finalization. The claim reaches the judge labelled `controller_claim_untrusted`.
+recording finalization. The judges never see the claim: they read only "controller finished", because a claim shown to them, even labelled untrusted, swayed their verdict.
 
 The first user message carries the goal and then whatever `session_start` returned as
 `relevant_knowledge`: the accepted knowledge items whose aliases match the goal, at most five,

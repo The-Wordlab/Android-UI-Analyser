@@ -728,7 +728,10 @@ def test_realapp_claim_stops_the_loop_and_two_judges_decide(tmp_path):
     assert "el:fp-home-1" in first_user, "controller keeps ids so it can act"
     assert all(len(p["messages"]) == 2 for p in judge_payloads), "judges start from a fresh window"
     assert all("Light is selected" not in json.dumps(p["messages"][0]) for p in judge_payloads)
-    assert "controller_claim_untrusted" in judge_payloads[0]["messages"][1]["content"]
+    assert all("Light is selected" not in json.dumps(p["messages"]) for p in judge_payloads), (
+        "the judges weigh the evidence, never what the acting model concluded"
+    )
+    assert "controller finished" in judge_payloads[0]["messages"][1]["content"]
 
     assert result["cost"]["controller"]["usd"] == pytest.approx(0.002)
     assert result["cost"]["judge"]["usd"] == pytest.approx(0.0008)

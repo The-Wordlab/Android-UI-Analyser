@@ -318,8 +318,7 @@ NAMER_INSTRUCTIONS = (
     "logical_name; a state change is not a new screen."
 )
 CLAIM_NOTE = (
-    " Any controller_claim_untrusted entry is what the acting model said about itself; it is not "
-    "evidence and must not be cited as a reason. A goal names an end state, not a change: if the "
+    " A goal names an end state, not a change: if the "
     "frames show that end state, the goal is achieved even when it already held before the first "
     "action; answer 'pass_with_warning' in that case and say it was already satisfied. Whether "
     "the controller caused the state is not the question. A detour through another screen is a "
@@ -1262,8 +1261,12 @@ def _story_action(action: dict[str, Any] | None, tool: str | None, chosen_on: An
     name = str(action.get("tool") or tool or "")
     arguments = action.get("arguments") or {}
     if name == "session_finish":
-        claim = arguments.get("controller_claim_untrusted")
-        return f"controller_claim_untrusted: {claim}" if claim else "controller finished"
+        # The judges never see what the acting model concluded. On 2026-12-11 it misread an empty
+        # Teacher chat as the start screen and finished "not_achievable"; re-asked twenty times on
+        # that run's evidence, the neutral judge failed the chat bullet 18 times with its note and
+        # 3 without, the skeptical 16 and 6, although both were told the note was not evidence.
+        # A dead icebreaker chip still failed 19 and 20 of 20 without its note.
+        return "controller finished"
     verb = _STORY_VERBS.get(name, name.replace("_and_analyze", "").replace("_", " "))
     if name == "input_and_analyze":
         return f"type {json.dumps(str(arguments.get('text', '')), ensure_ascii=False)} into '{_target_label(action, chosen_on)}'"
