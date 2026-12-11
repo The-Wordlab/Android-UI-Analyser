@@ -1274,7 +1274,11 @@ def _observation_is_loading(self: Engine, observation: AnalyzeResult | None) -> 
         kind = (element.type or "").casefold()
         if kind.endswith("progressbar"):
             return True
-        label = " ".join(value for value in (element.text, element.content_desc) if value).strip()
+        # A description AUA guessed from an unlabelled icon's pixels is not the app saying it is
+        # loading. Live (2026-12-11) the dimmed thumbs-up behind an open drawer was named "loading
+        # indicator", and the drawer the run had reached was recorded as still loading.
+        description = element.content_desc if element.named_by is None else None
+        label = " ".join(value for value in (element.text, description) if value).strip()
         if re.search(r"\b(?:loading|please wait)\b", label, re.IGNORECASE):
             return True
     return False
