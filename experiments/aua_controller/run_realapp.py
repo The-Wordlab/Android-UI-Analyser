@@ -168,7 +168,9 @@ any group of them you can see or move through, however it is laid out: a vertica
 row of chips, or a carousel, deck or pager that shows one card at a time. "The second" one is
 second in the order the app shows them; in a carousel or deck, move on once by swiping on the card
 itself (swipe_and_analyze with the card's id). Small page dots such as "2 of 6" usually only show
-the position. A layout that differs from the goal's words is never a reason to stop.
+the position. A layout that differs from the goal's words is never a reason to stop. A new
+conversation with no messages yet can look like the start screen, only a greeting and a message
+box; when it names what you chose, such as "Ask Teacher", the tap opened it.
 """
 CONTRACT_SYSTEM = """
 This run adds expect_and_analyze to the compact-v1 subset: the note above about expect being

@@ -68,3 +68,5 @@ def test_the_controller_reads_a_carousel_as_a_list():
 
     assert "carousel, deck or pager" in REALAPP_SYSTEM
     assert "swipe_and_analyze with the card's id" in REALAPP_SYSTEM
+    # 2026-12-11: an empty Teacher chat was taken for the start screen and tapped twice more.
+    assert "when it names what you chose" in REALAPP_SYSTEM
