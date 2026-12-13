@@ -287,6 +287,36 @@ def test_long_toolbar_title_beats_short_action_and_inbound_banner(tmp_path) -> N
     assert record.name_source == "title"
 
 
+def test_a_side_menu_item_names_where_it_leads_not_the_menu(tmp_path) -> None:
+    store = _store(tmp_path)
+    chat = _hier(
+        _node(
+            "android.widget.EditText",
+            rid="x:id/messageField",
+            clk=True,
+            b="[40,1500][900,1600]",
+        ),
+    )
+
+    outcome = store.record_screen(
+        package=P,
+        elements=_elements(chat),
+        inbound_label="Ada",
+        inbound_resource_id="sideMenuProfile_Ada",
+        inbound_kind="tap",
+        screen_height=1700,
+    )
+
+    assert outcome.name == "profile_ada"
+
+
+def test_the_button_that_opens_the_side_menu_still_names_the_menu() -> None:
+    from android_ui_analyser.memory import _destination_from_resource
+
+    assert _destination_from_resource("sideMenuButton") == "side_menu"
+    assert _destination_from_resource("sideMenuReports") == "reports"
+
+
 def test_repeated_resource_namespace_names_detail_without_top_title(tmp_path) -> None:
     store = _store(tmp_path)
     detail = _hier(

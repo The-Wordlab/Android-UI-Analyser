@@ -24,6 +24,7 @@ SCROLL_TOOL = "scroll_and_analyze"
 BACK_TOOL = "back_gesture_and_analyze"
 WAIT_TOOL = "wait_and_analyze"
 INPUT_TOOL = "input_and_analyze"
+SWIPE_TOOLS = frozenset({"swipe_and_analyze"})
 # "type exactly `Hi!`": text the author wrote into the brief, so it is no secret and needs no model.
 EXACT_TEXT = re.compile(r"\btype\s+exactly\s+`([^`\n]{1,200})`", re.IGNORECASE)
 
@@ -374,36 +375,54 @@ class BoundedNavigator:
         self.declined[why] = self.declined.get(why, 0) + 1
         self.last_declined = why
 
-    def observed(self, tool: str, arguments: Mapping[str, Any] | None = None) -> None:
+    def observed(self, tool: str, arguments: Mapping[str, Any] | None = None, *,
+                 label: str | None = None) -> None:
         """Record what the run did on this step, in the words the model itself answers in.
 
         The tool is AUA's function name. The model never says `tap_and_analyze`; it answers
         "press 'Privacy'", and a history written in the harness's vocabulary is one the model has
         to translate before it can read what it did. Steps the chat model took are named the same
-        way, because the journey is one story.
+        way, because the journey is one story. *label* names the element an id points at when
+        this navigator never saw its screen, as for a step a cached route replayed.
         """
         self._called.add(tool)
         arguments = arguments or {}
         handle = arguments.get("id")
-        label = self._options.get(handle) if isinstance(handle, str) else None
+        known = self._options.get(handle) if isinstance(handle, str) else None
         typed = str(arguments.get("text") or "")
         if tool == INPUT_TOOL and typed in self.texts:
             self._typed.append(typed)
-        if self._pending is None:
-            return
-        if tool == INPUT_TOOL and label and label.endswith(FIELD_SUFFIX):
+        # The control by its name: from this navigator's menu, from the caller, or from the
+        # selector the step used. For typing, `text` is what was typed, never a name.
+        selector = None if tool == INPUT_TOOL else (arguments.get("text") or arguments.get("desc"))
+        name = known or label or (str(selector) if selector else None)
+        direction = str(arguments.get("direction") or "")
+        if tool == INPUT_TOOL and known and known.endswith(FIELD_SUFFIX):
             # Named after the field's tap line, typing read "tap the text field so text can be
             # typed into it", and the model asked to type again on every later screen. Only a text
             # the brief quotes is ever repeated here; anything else may be a secret.
-            field = label[: -len(FIELD_SUFFIX)]
+            field = known[: -len(FIELD_SUFFIX)]
             what = f"`{typed}`" if typed in self.texts else "text"
             sent = " and send it" if arguments.get("submit") else ""
-            self._pending["you_chose"] = f"type {what} into the text field '{field}'{sent}"
-        elif label:
-            phrase = move_phrase(label)
-            self._pending["you_chose"] = phrase[0].lower() + phrase[1:]
+            chose = f"type {what} into the text field '{field}'{sent}"
+        elif tool in SWIPE_TOOLS:
+            # 2026-12-11: a swipe on a card was written "press 'Teacher'". Twelve swipes read as
+            # twelve presses, and on the chat they led to, the navigator pressed Menu to start over.
+            chose = " ".join(filter(None, ["swipe", direction, f"on '{name}'" if name else ""]))
+        elif tool == SCROLL_TOOL:
+            chose = " ".join(filter(None, ["scroll", direction]))
+        elif tool == TAP_TOOL and name:
+            phrase = move_phrase(known) if known else f"Press '{name}'"
+            chose = phrase[0].lower() + phrase[1:]
         else:
-            self._pending["you_chose"] = TOOL_WORDS.get(tool, tool)
+            word = TOOL_WORDS.get(tool, tool.removesuffix("_and_analyze").replace("_", " "))
+            chose = f"{word} '{name}'" if name and tool not in TOOL_WORDS else word
+        if self._pending is None:
+            # Nothing has been asked yet, as while a cached route replays its steps. The step is
+            # still part of the story: without it the journey began mid-route.
+            self._journey.append({"n": len(self._journey) + 1, "you_chose": chose})
+            return
+        self._pending["you_chose"] = chose
 
     def forget(self) -> None:
         """Drop the open turn: its action was never sent.
@@ -458,7 +477,8 @@ class BoundedNavigator:
             return None
         turn, answers = asked
         operation = answers["operation"]
-        record: dict[str, Any] = {"kind": operation.choice, "gate": round(operation.confidence, 4),
+        kind, gate = operation.choice, operation.confidence
+        record: dict[str, Any] = {"kind": kind, "gate": round(gate, 4),
                                   "gate_needed": self.min_confidence, "options": len(self._options)}
 
         def settle(accepted: bool, why: str | None = None) -> None:
@@ -471,10 +491,19 @@ class BoundedNavigator:
             self.last_decision = turn
             self._record(turn)
 
-        if operation.confidence < self.min_confidence:
+        if gate < self.min_confidence:
+            on_field = self._field_move(answers, by_index)
+            if on_field is not None:
+                kind, gate = on_field
+                record.update(kind=kind, gate=round(gate, 4), merged="press+type")
+        if gate < self.min_confidence:
             settle(False, "below_confidence")
             return None
-        plan, why = self._plan(operation.choice, answers, by_index, record)
+        plan, why = self._plan(kind, answers, by_index, record)
+        if plan is None and record.get("merged") and kind == "type":
+            # Nothing sure to type yet: pressing the field is the same move's first half.
+            kind = record["kind"] = "press"
+            plan, why = self._plan(kind, answers, by_index, record)
         if plan is None:
             settle(False, why)
             return None
@@ -484,8 +513,8 @@ class BoundedNavigator:
 
         # A waiting screen re-fingerprints on every frame it redraws, so keying a wait on the
         # fingerprint would never repeat and never escalate. The activity is what holds still.
-        screen_key = self._last_activity if operation.choice == "wait" else fingerprint
-        pair = (str(screen_key), f"{operation.choice}:{operand}")
+        screen_key = self._last_activity if kind == "wait" else fingerprint
+        pair = (str(screen_key), f"{kind}:{operand}")
         if screen_key is not None and pair in self._seen:
             settle(False, "repeat_on_unchanged_screen")
             return None
@@ -496,7 +525,28 @@ class BoundedNavigator:
         if screen_key is not None:
             self._seen.add(pair)
         return {"tool": tool, "arguments": arguments,
-                "reason": f"System One {operation.choice} at confidence {record['gate']:.2f}: {label}"}
+                "reason": f"System One {kind} at confidence {record['gate']:.2f}"
+                          + (" (press and type together, on the field)" if record.get("merged") else "")
+                          + f": {label}"}
+
+    def _field_move(self, answers: Mapping[str, Any], by_index: Mapping[str, str]) -> tuple[str, float] | None:
+        """Press and type on the text field the target answer is sure of: one move with two names.
+
+        Pressing a field and typing into it are the same next step, so the model splits its belief
+        between them. On 2026-12-03 it gave press 0.32 and type 0.66 with the chat's message field at
+        0.98, then press 0.71 and type 0.25 at 0.99, and neither half cleared the gate alone. Their
+        sum is the belief that the field is next. Only when the target is that field: the target
+        question is conditional, so a sure target alone never says a press is due.
+        """
+        target = answers.get("target")
+        handle = by_index.get(str(target.choice)) if target is not None else None
+        if handle is None or target.confidence < self.min_confidence:
+            return None
+        if not self._options.get(handle, "").endswith(FIELD_SUFFIX):
+            return None
+        spread = getattr(answers["operation"], "probabilities", None) or {}
+        press, typing = float(spread.get("press", 0.0)), float(spread.get("type", 0.0))
+        return ("type" if typing > press else "press"), press + typing
 
     def _plan(self, kind: str, answers: Mapping[str, Any], by_index: Mapping[str, str],
               record: dict[str, Any]):

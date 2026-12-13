@@ -38,8 +38,14 @@ from experiments.aua_controller.hosted import (
     validate_request_config,
 )
 from experiments.aua_controller.run_live import RunError, completion
-from experiments.aua_controller.session_state import judgement_observation_frame, observation_frame
+from experiments.aua_controller.session_state import (
+    WRAPPERS,
+    judgement_observation_frame,
+    observation_frame,
+)
 from experiments.aua_controller.transport import tool_choice_route_missing
+
+from android_ui_analyser import llm_route
 
 ORACLE = "model_judgement_v1"
 VERDICTS = ("pass", "pass_with_warning", "fail", "blocked", "unverified")
@@ -75,6 +81,25 @@ def contract_criteria(contract: str | None) -> list[str]:
         elif criteria and line[:1].isspace() and stripped:
             criteria[-1] = f"{criteria[-1]} {stripped}"
     return criteria
+
+
+def numbered_contract(contract: str) -> str:
+    """The contract with each criterion's index in front of it, the index a vote must cite.
+
+    Left to count, a vote read eight bullets as seven and answered the last one not_applicable,
+    which no verdict blocks: in 1 to 8 of 20 votes per arm on 2026-12-11, and in none of 40 once
+    the bullets carried their numbers. Numbers the same lines `contract_criteria` reads.
+    """
+    lines = []
+    index = 0
+    for line in str(contract).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- ") and stripped[2:].strip():
+            indent = line[:len(line) - len(line.lstrip())]
+            line = f"{indent}- [{index}] {stripped[2:].strip()}"
+            index += 1
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def normalize_optional_summaries(answer: Any, schema: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
@@ -314,8 +339,7 @@ NAMER_INSTRUCTIONS = (
     "logical_name; a state change is not a new screen."
 )
 CLAIM_NOTE = (
-    " Any controller_claim_untrusted entry is what the acting model said about itself; it is not "
-    "evidence and must not be cited as a reason. A goal names an end state, not a change: if the "
+    " A goal names an end state, not a change: if the "
     "frames show that end state, the goal is achieved even when it already held before the first "
     "action; answer 'pass_with_warning' in that case and say it was already satisfied. Whether "
     "the controller caused the state is not the question. A detour through another screen is a "
@@ -392,8 +416,13 @@ def evidence_frame(result: Any, *, max_elements: int = 40, keep_ids: bool = Fals
 
 
 MAX_IMAGE_WIDTH = 360
-MAX_IMAGES = 4
-MAX_IMAGE_CHECKPOINTS = 5  # explicit caller opt-in; ordinary selection remains four
+# Room for every distinct screen of an ordinary run. With four, a ten-step chat run (2026-12-11)
+# sent the permission prompt and two carousel cards, and neither the chat its bullets were about
+# nor the reply: the opened chat and the home screen share one map family, and that family's
+# one seat went to the reply. Twenty votes each refused "name and avatar in the
+# header" 14 and 16 times with those four screenshots, 5 and 11 times with every screen.
+MAX_IMAGES = 10
+MAX_IMAGE_CHECKPOINTS = MAX_IMAGES
 MAX_TEXT_FRAMES = 32
 
 
@@ -434,8 +463,11 @@ def annotate_judge_frames(entries: Sequence[dict[str, Any]]) -> list[dict[str, A
             epoch += 1
         raw = entry.get("raw")
         if isinstance(raw, dict):
-            result.append({**raw, "_judge_evidence": {"ref": entry.get("ref"), "sequence": sequence,
-                           "after_tool": tool, "after_step": entry.get("step"), "lifecycle_epoch": epoch}})
+            position = {"ref": entry.get("ref"), "sequence": sequence, "after_tool": tool,
+                        "after_step": entry.get("step"), "lifecycle_epoch": epoch}
+            if isinstance(entry.get("at_s"), (int, float)):
+                position["at_s"] = entry["at_s"]
+            result.append({**raw, "_judge_evidence": position})
     return result
 
 
@@ -1008,10 +1040,13 @@ class Decider:
                 payload = configure_payload(payload, rung_settings)
                 reasoning = dict(payload.get("reasoning") or {})
                 if (self.reasoning_max_tokens is not None and payload["max_tokens"] > self.reasoning_max_tokens
-                        and reasoning.get("enabled") is not False and reasoning.get("effort") != "none"):
+                        and reasoning.get("enabled") is not False and reasoning.get("effort") != "none"
+                        and not llm_route.goes_direct(rung_model)):
                     # Request an answer reserve without changing the controller or manifest.
                     # Effort-only providers may map this budget rather than enforce a hard cap;
                     # usage-based exhaustion detection and wall deadlines remain authoritative.
+                    # OpenAI takes no budget, only an effort, so a request going there keeps the
+                    # profile's: the swap ran every direct judge at low until 2026-12-11.
                     reasoning.pop("effort", None)
                     reasoning["max_tokens"] = min(int(reasoning.get("max_tokens") or self.reasoning_max_tokens),
                                                    self.reasoning_max_tokens)
@@ -1255,8 +1290,12 @@ def _story_action(action: dict[str, Any] | None, tool: str | None, chosen_on: An
     name = str(action.get("tool") or tool or "")
     arguments = action.get("arguments") or {}
     if name == "session_finish":
-        claim = arguments.get("controller_claim_untrusted")
-        return f"controller_claim_untrusted: {claim}" if claim else "controller finished"
+        # The judges never see what the acting model concluded. On 2026-12-11 it misread an empty
+        # Teacher chat as the start screen and finished "not_achievable"; re-asked twenty times on
+        # that run's evidence, the neutral judge failed the chat bullet 18 times with its note and
+        # 3 without, the skeptical 16 and 6, although both were told the note was not evidence.
+        # A dead icebreaker chip still failed 19 and 20 of 20 without its note.
+        return "controller finished"
     verb = _STORY_VERBS.get(name, name.replace("_and_analyze", "").replace("_", " "))
     if name == "input_and_analyze":
         return f"type {json.dumps(str(arguments.get('text', '')), ensure_ascii=False)} into '{_target_label(action, chosen_on)}'"
@@ -1298,6 +1337,23 @@ def _screen_line(frame: Any) -> str:
     return " · ".join(parts) if parts else "(nothing readable on screen)"
 
 
+def _arrival_state(frame: Any) -> str | None:
+    """AUA's arrival verdict for a post-action capture, wherever the tool result wrapped it."""
+    item = frame
+    for _ in range(6):
+        if not isinstance(item, dict):
+            return None
+        arrival = item.get("arrival")
+        if isinstance(arrival, dict) and arrival.get("state"):
+            return str(arrival["state"])
+        observation = item.get("observation")
+        meta = observation.get("meta") if isinstance(observation, dict) else None
+        if isinstance(meta, dict) and meta.get("arrival_state"):
+            return str(meta["arrival_state"])
+        item = next((item[key] for key in WRAPPERS if isinstance(item.get(key), dict)), None)
+    return None
+
+
 def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The run as a reader would tell it: one entry per shown observation -- what was done,
     what was then on screen -- with only the extra facts that apply to that entry.
@@ -1322,6 +1378,8 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
             if (action is not None or previous is None) else "final observation",
             "screen": _screen_line(frame),
         }
+        if isinstance(evidence.get("at_s"), (int, float)):
+            entry["at_s"] = evidence["at_s"]
         # A step-less entry is the final observation when it closes the story and the launch
         # screen otherwise: every action precedes the last entry, none precedes the launch.
         closes = index == len(frames) - 1
@@ -1329,7 +1387,11 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
         # An action whose screen was left out is still named, so the judge knows what was
         # attempted and that no screen for it is in evidence. Its label resolves against the
         # last shown screen when the id came from there, else against what AUA resolved.
-        between = [item for item in steps if previous_step < item < upper]
+        # The controller's finish touches no screen, so it has none to leave out. Listed after the
+        # last screen (2026-12-11), it read as an action no screen showed, and 2 of 20 votes took
+        # it for the side-menu tap the last entry did show and refused the bullet it proved.
+        between = [item for item in steps if previous_step < item < upper
+                   and by_step[item].get("tool") != "session_finish"]
         missing = [{"step": item, "action": _story_action(by_step[item], None, previous)}
                    for item in between if not by_step[item].get("app_stopped")]
         if missing:
@@ -1345,7 +1407,12 @@ def judge_story(frames: Sequence[Any], actions: Sequence[dict[str, Any]] = ()) -
         if previous is not None and fingerprint and fingerprint == frame_fingerprint(previous):
             entry["changed"] = False
         if observation_frame(frame) is None and judgement_observation_frame(frame) is not None:
-            entry["loading"] = True
+            # A press that changed nothing yet is not a loading screen. Calling it one made the
+            # judges discount a dead chip's taps as "loading captures" when nothing was loading.
+            if _arrival_state(frame) in {"no_change", "unconfirmed"}:
+                entry["unconfirmed"] = True
+            else:
+                entry["loading"] = True
         calls = _frame_network_calls(evidence_frame(frame))
         if calls:
             entry["network"] = calls
@@ -1380,9 +1447,42 @@ def outcome_question(contract: Any) -> str:
                     "each criterion once by that rule. If a criterion cannot be checked from this "
                     "evidence, do not assume it passed: mark it not_verified and return 'unverified' "
                     "unless another criterion is outright broken, which is 'fail'.")
-    question += (" An entry marked loading proves only what was visible at that capture, including "
+    question += (" An entry marked loading or unconfirmed proves only what was visible at that capture, including "
                  "a pending indicator; it does not prove a settled destination or completion -- use "
                  "later entries for those.")
+    # No screen can state that something is missing; a complete settled one can only leave it out.
+    # Re-asked on one correct run's saved evidence (2026-12-03, GPT-6 Luna, low reasoning), the
+    # skeptical vote held "no error is shown" or "the loading indicator goes away" unverified in
+    # 31 of 80 votes without this and 0 of 40 with it, and failed "the app opens on the chat" over
+    # the notification prompt in up to 9 of 20. On a dead chip's run it still failed 28 of 30 votes
+    # (2 unverified), and a reply that never arrived still passed none of 20.
+    question += (" Absence is shown the only way it can be: by a settled entry -- not loading, not "
+                 "unconfirmed -- whose `screen` is complete (it does not end in `…+N more`) or whose "
+                 "screenshot is attached, and which does not show the thing. Such an entry verifies "
+                 "that the thing is not there, or has gone; never ask for an entry that states the "
+                 "absence explicitly, because no screen can. A system dialog over the app, such as a "
+                 "permission prompt, belongs to the platform, not the app: the app's screen is the "
+                 "one behind it, and answering the dialog is not navigating the app.")
+    # A contract is written in a person's words. "A list of characters" over a carousel showing
+    # one card at a time was "not a list" to the judge. Re-asked on one correct run's saved
+    # evidence with that wording (2026-12-11, GPT-6 Luna, low reasoning), the neutral vote passed
+    # 9 of 20 without this and 20 of 20 with it, the skeptical 16 and 19 of 20. "Every name on one
+    # screen", which a carousel does not meet, stayed refused 20 of 20, and the dead icebreaker
+    # chip's run still failed 20 of 20 in both votes. The skeptical vote still read "shows that
+    # character's name" as "shows it as the chat's title": on a correct run it passed 8 of 20, and
+    # 20 of 20 once told a name needs no title; a bullet naming Friend, whom that chat never shows,
+    # failed 20 of 20 either way.
+    question += (" Read every criterion the way a person testing the app reads it: by what it "
+                 "means to the user, never by the kind of control or layout its words happen to "
+                 "suggest. A list, menu or set of things is any group of them the user can see or "
+                 "move through, however it is laid out: a vertical list, a grid, a row of chips, or "
+                 "a carousel or pager that shows one card at a time. \"The second\" one is second in "
+                 "the order the app itself presents them; in a carousel or pager it is the card "
+                 "reached by moving on once. A name or word is shown wherever the screen shows it, "
+                 "including inside a label, title or placeholder such as \"Ask Teacher\"; a "
+                 "criterion that a screen shows a name needs no title or header for it unless the "
+                 "criterion says so. Only a criterion about the layout itself, such as \"vertical\", \"in a grid\", \"all at "
+                 "once\" or \"on one screen\", is judged by the layout.")
     # A criterion of the form "doing X leaves you at Y" is verified by the screen X produced, and
     # by no other. On 2026-09-17 a run where back from a deeplinked screen went to Home was passed
     # 8/8 because the controller then tapped the Tools tab to recover, and that tap's screen showed
@@ -1411,7 +1511,8 @@ def outcome_question(contract: Any) -> str:
                  "supply proof from a different action: when one follows an action with no other "
                  "action between them, the entry it produced is that same action's result once the "
                  "screen settled. Judge the action from it when the action's own entry was caught "
-                 "mid-transition -- a splash, `loading: true`, or a screen that had not changed yet.")
+                 "mid-transition -- a splash, `loading: true`, `unconfirmed: true`, or a screen "
+                 "that had not changed yet.")
     return question
 
 
@@ -1446,8 +1547,13 @@ async def judge_outcome(
             "with [brackets] around a control that can be pressed and ✓ after one the app reports as "
             "selected -- many apps report no selection state at all, so a missing ✓ is not evidence "
             "of anything; "
-            "`step` numbers the action that produced it. `changed: false` means the screen was "
+            "`step` numbers the action that produced it. `at_s` is when that entry's screen came "
+            "back, in seconds from the start of the run on the harness clock: something done after "
+            "one entry and shown by a later one took at most the difference of their `at_s`, so "
+            "judge how soon something appeared from it. `changed: false` means the screen was "
             "identical to the previous entry. `loading: true` means it was captured mid-transition. "
+            "`unconfirmed: true` means nothing had visibly changed when it was captured right "
+            "after the action, which may be too soon to tell whether the action did anything. "
             "`steps_not_shown` names actions whose resulting screens were captured but are not in "
             "this story, so nothing about them is in evidence, except what their `action` itself "
             "reports AUA did. `app_force_stopped` names force-stops AUA performed between the previous "
@@ -1509,7 +1615,7 @@ async def judge_outcome(
     if progress is not None:
         context["aua_goal_progress"] = progress
     if contract:
-        context["authored_contract"] = str(contract)[:12000]
+        context["authored_contract"] = numbered_contract(str(contract))[:12000]
     question = outcome_question(contract)
     criteria = contract_criteria(contract)
     decision = await decider.decide(

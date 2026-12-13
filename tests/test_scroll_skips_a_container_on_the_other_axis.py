@@ -80,3 +80,25 @@ def test_android_reports_no_axis_and_keeps_its_container(tmp_path, direction) ->
 
     assert eng.platform.normalize_tree(_ANDROID_LIST, (1080, 2400)).scroll_axis == {}
     assert eng._scroll_box(direction=direction) == ((0, 400, 1080, 700), True)
+
+
+CARD = (134, 200, 286, 400)
+
+
+@pytest.mark.parametrize("axis", ["y", None])
+def test_a_swipe_aimed_at_a_card_no_container_holds_drags_across_the_card(monkeypatch, axis) -> None:
+    # 2026-12-11: the Characters deck publishes no scroll container and moves only for a drag
+    # that starts on its card. Aimed at the card, the swipe used the whole screen, or a 2-pixel
+    # drag at the card's centre when a container existed elsewhere on the page.
+    elements = [node(5, CARD, text="Teacher")]
+    if axis:
+        elements.append(node(6, (0, 450, 300, 600), scrollable=True))
+    tree = NormalizedTree(elements, app_id="example.app", scroll_axis={6: axis} if axis else {})
+    eng, runtime = engine(monkeypatch, [tree])
+    monkeypatch.setattr(eng, "_target", lambda *_args, **_kwargs: elements[0])
+
+    assert eng._scroll_box(from_id=5, direction="left") == (CARD, False)
+
+    eng.swipe("left", from_id=5, observe=False)
+    x1, y1, x2, y2 = runtime.swipes[0][:4]
+    assert CARD[0] < x2 < x1 < CARD[2] and CARD[1] < y1 < CARD[3], "the drag starts and ends on the card"

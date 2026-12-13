@@ -332,6 +332,7 @@ async def run_agent(
         "stop_reason": None, "error": None, "final_model_text": None, "terminal_submission": None,
         "terminal_claims": 0, "terminal_claim_limit": terminal_claim_limit,
         "no_progress_streak": 0, "no_progress_limit": no_progress_limit, "last_fingerprint": None,
+        "back_and_forth_notes": 0,
         "report_is_untrusted": True, "caller_owns_verification_and_cleanup": True,
     }
 
@@ -340,8 +341,11 @@ async def run_agent(
         path = evidence_dir / f"{ref}.json"
         data = json.dumps(result, ensure_ascii=False, indent=2).encode() + b"\n"
         path.write_bytes(data)
+        # When the result came back, on the harness clock: the judge cannot check "within about
+        # 30 seconds" from screens alone, and AUA's own timestamps differ in kind per tool.
         report["evidence"].append({"ref": ref, "path": str(path.relative_to(output)), "kind": kind,
-                                   "tool": tool, "sha256": hashlib.sha256(data).hexdigest()})
+                                   "tool": tool, "sha256": hashlib.sha256(data).hexdigest(),
+                                   "at_s": round(time.monotonic() - started, 1)})
         projected = observation_filter(copy.deepcopy(result))
         if model_observation_filter is not None:
             projected = model_observation_filter(projected)
@@ -356,6 +360,27 @@ async def run_agent(
         if available <= 0:
             raise RunError("controller elapsed time budget exhausted")
         return available
+
+    screens_seen: list[str] = []
+
+    def note_back_and_forth(visible: dict[str, Any], result: dict[str, Any]) -> None:
+        # 2026-12-11: two runs reached the second card of a deck, swiped back to the first, and
+        # repeated that until the step budget ran out, each move undoing the one before. Seeing
+        # the same screen as the one before last, twice in a row, says so once.
+        frame = observation_frame(result)
+        fingerprint = frame["meta"]["fingerprint"] if frame is not None else None
+        if not fingerprint:
+            return
+        screens_seen.append(fingerprint)
+        last = screens_seen[-4:]
+        alternating = len(last) == 4 and last[0] == last[2] and last[1] == last[3] and last[0] != last[1]
+        already_noted = len(screens_seen) >= 5 and screens_seen[-5] == last[1]
+        if alternating and not already_noted:
+            report["back_and_forth_notes"] += 1
+            visible["host_note"] = (
+                "Your last moves went back and forth between the same two screens, each one "
+                "undoing the one before. Do not undo your last move again: from this screen, "
+                "take the goal's next step, or finish.")
 
     def append_result(visible, actor, action, native):
         nonlocal last_context
@@ -746,6 +771,8 @@ async def run_agent(
                         _append(output / "tool-calls.jsonl", reread)
                     append_result(visible, "host", reread_action, None)
                 continue
+            if call.get("executed") is True:
+                note_back_and_forth(visible, result)
             append_result(visible, actor, action, native)
             if (call.get("executed") is True and name in terminal_tools and result.get("ok") is True
                     and not result.get("error") and not result.get("mcp_is_error")):

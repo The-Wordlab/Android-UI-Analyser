@@ -728,7 +728,11 @@ def test_realapp_claim_stops_the_loop_and_two_judges_decide(tmp_path):
     assert "el:fp-home-1" in first_user, "controller keeps ids so it can act"
     assert all(len(p["messages"]) == 2 for p in judge_payloads), "judges start from a fresh window"
     assert all("Light is selected" not in json.dumps(p["messages"][0]) for p in judge_payloads)
-    assert "controller_claim_untrusted" in judge_payloads[0]["messages"][1]["content"]
+    assert all("Light is selected" not in json.dumps(p["messages"]) for p in judge_payloads), (
+        "the judges weigh the evidence, never what the acting model concluded"
+    )
+    # Nor that it finished: listed as a step no screen showed, votes took it for an app action.
+    assert "controller finished" not in judge_payloads[0]["messages"][1]["content"]
 
     assert result["cost"]["controller"]["usd"] == pytest.approx(0.002)
     assert result["cost"]["judge"]["usd"] == pytest.approx(0.0008)
@@ -923,7 +927,7 @@ def test_jev_navigator_cost_is_included_once_even_when_judgement_fails(tmp_path,
         async def __call__(self, observation):
             return None
 
-        def observed(self, name, arguments):
+        def observed(self, name, arguments, *, label=None):
             pass
 
         def report(self):
@@ -1210,3 +1214,31 @@ def test_the_judge_casts_one_vote_by_default(tmp_path):
     asked = [p for p in model.payloads
              if isinstance(p.get("tool_choice"), dict) and p["tool_choice"]["function"]["name"] == "record_verdict"]
     assert len(asked) == 1
+
+
+def test_a_back_and_forth_between_two_screens_is_pointed_out_once(tmp_path):
+    # 2026-12-11: two runs swiped a deck's first and second cards back and forth until the
+    # step budget ran out.
+    responses = [model_call("tap", {"id": f"el:{i}"}, call_id=f"native-{i}") for i in range(7)]
+    results = [frame("fp-a"), frame("fp-b"), frame("fp-a"), frame("fp-b"), frame("fp-a"), frame("fp-b"),
+               frame("fp-c")]
+    sent = []
+    replies = iter(responses)
+
+    async def send(payload):
+        sent.append(copy.deepcopy(payload))
+        return copy.deepcopy(next(replies))
+
+    report, _ = run_loop(tmp_path, responses, results, send=send, max_steps=7)
+
+    shown = [json.loads(message["content"]) for message in sent[-1]["messages"] if message["role"] == "tool"]
+    noted = [index for index, result in enumerate(shown) if "host_note" in result]
+    assert noted == [3], "the fourth screen completes A, B, A, B; the note is not repeated after it"
+    assert "back and forth" in shown[3]["host_note"]
+    assert report["back_and_forth_notes"] == 1
+
+
+def test_screens_that_keep_changing_get_no_back_and_forth_note(tmp_path):
+    responses = [model_call("tap", {"id": f"el:{i}"}, call_id=f"native-{i}") for i in range(5)]
+    report, _ = run_loop(tmp_path, responses, [frame(f"fp-{i}") for i in range(5)], max_steps=5)
+    assert report["back_and_forth_notes"] == 0

@@ -52,3 +52,41 @@ class TestCausalAttribution:
         source = inspect.getsource(judgement)
         assert '"after_step"' in source and '"after_tool"' in source
         assert '"step"' in inspect.getsource(judgement.judge_story)
+
+
+class TestAbsence:
+    """A skeptical vote marked "no error is shown" not_verified because no entry "explicitly
+    establishes absence", and a run whose reply had plainly arrived ended QA_ERROR (2026-12-03).
+    Re-asked on that run's evidence it did so in 31 of 80 votes without the rule, 0 of 40 with it."""
+
+    def test_a_complete_settled_screen_without_the_thing_proves_it_is_absent(self) -> None:
+        assert "Absence is shown the only way it can be" in QUESTION
+        assert "never ask for an entry that states the absence explicitly" in QUESTION
+
+    def test_only_a_settled_and_complete_screen_can_prove_absence(self) -> None:
+        """A capture mid-transition, or a screen list cut at its cap, leaves things out."""
+        assert "not loading, not unconfirmed" in QUESTION
+        assert "does not end in `…+N more`" in QUESTION
+
+    def test_a_permission_prompt_is_not_the_screen_the_app_opened_on(self) -> None:
+        assert "permission prompt, belongs to the platform, not the app" in QUESTION
+
+    def test_a_goal_without_a_contract_gets_the_same_rule(self) -> None:
+        assert "Absence is shown the only way it can be" in judgement.outcome_question(None)
+
+
+class TestMeaningNotWidget:
+    """"A list of characters" over a one-card carousel was "not a list" to the judge (2026-12-11).
+    Re-asked on a correct run's evidence, the neutral vote passed 9 of 20 without the rule and 20
+    of 20 with it; a bullet the carousel really misses stayed refused 20 of 20."""
+
+    def test_a_carousel_is_a_list(self) -> None:
+        assert "a carousel or pager that shows one card at a time" in QUESTION
+        assert "it is the card reached by moving on once" in QUESTION
+
+    def test_a_name_inside_a_label_is_shown(self) -> None:
+        assert "including inside a label, title or placeholder" in QUESTION
+        assert "needs no title or header for it unless the criterion says so" in QUESTION
+
+    def test_a_bullet_about_the_layout_itself_is_still_judged_by_the_layout(self) -> None:
+        assert '"all at once" or "on one screen", is judged by the layout' in QUESTION

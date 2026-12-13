@@ -33,6 +33,23 @@ notes, so you can check for a newer version — and read what changed — withou
   `platforms.web.chrome_profile` option (default `Default`; see chrome://version), and export
   `PLAYWRIGHT_MCP_EXTENSION_TOKEN` to skip Chrome's approval page. Needs the `web` extra. A
   failed attach says how to install it.
+- The real-app judges see up to ten screenshots, one per distinct screen, instead of four, and
+  `--judge-images` accepts 1 to 10 (default 10). With four, a ten-step chat run sent the
+  permission prompt and two carousel cards but not the opened chat two bullets were about, because
+  the opened chat and the home screen shared one map family. Re-asked twenty times, the two votes
+  refused "name and avatar in the header" 14 and 16 times with the four screenshots and 5 and 11
+  times with every screen.
+- The decision navigator treats press and type on a text field as one move. When the target
+  answer is sure of a text field and the operation splits between pressing it and typing into it,
+  their probabilities add up: it types the quoted text when typing scored higher and the text is
+  sure, and otherwise presses the field. A run had press 0.32 and type 0.66 on a field picked at
+  0.98, and every such step went to the chat model. The decisions API's per-option probabilities
+  are now kept with each answer.
+
+- The real-app controller finishes with `not_achievable`, not `blocked`, when a control does
+  nothing after two taps. A dead icebreaker chip was finished `blocked`, and a harness that never
+  lets a blocked claim confirm a failure reported QA_ERROR for a reproducible product defect.
+
 - The real-app controller carries on when it sends feature flags to a release build. Android's
   `run-as` refuses a non-debuggable build, so the flags cannot be read back; the run now records
   that as a warning instead of stopping. Any other failed read-back still stops the run.
@@ -40,6 +57,103 @@ notes, so you can check for a newer version — and read what changed — withou
   now waits for one model request instead of two, which saved 1.5-3.5s on every judged run.
 
 ### Fixed
+
+- A judge that goes straight to OpenAI now reasons at its profile's effort. The judge swapped the
+  effort for a token budget, which OpenAI does not take, so the request fell back to low: a
+  medium profile ran at low.
+- The real-app judges no longer see the controller's finish among the steps no screen showed.
+  Listed after the last screen, it read as an app action, and votes took it for the menu tap that
+  screen did show: the menu bullet was refused 4 times in 20 with it and once without.
+- The real-app judges see the contract's bullets numbered (`- [0] ...`), the index they must
+  cite. Left to count, a vote read eight bullets as seven and answered the last one
+  `not_applicable`, which no verdict blocks: in 1 to 8 of every 20 votes, and in none of 40 once
+  numbered.
+- A description the icon namer guessed from an unlabelled icon's pixels no longer marks a screen
+  as loading. The dimmed thumbs-up behind an open side menu was named "loading indicator", and
+  the menu a run had reached was recorded as still loading.
+- The real-app judge is told that a criterion asking a screen to show a name needs no title or
+  header for it, unless the criterion says so. The skeptical vote read "opens a chat that shows
+  that character's name" as "shows it as the chat's title" and refused "Ask Teacher": on a
+  correct run it passed 8 of 20 votes before and 20 of 20 after. Reworded to a name that chat
+  never shows, the same bullet failed 20 of 20 either way.
+- The decision navigator's journey now says what the run really did. A swipe on a card was
+  written "press 'Teacher'", a tap by visible text "press a control", and a cached route's
+  steps were left out because they ran before its first question. On one run twelve swipes
+  read as twelve presses with no menu ever opened, so on the Teacher chat the navigator pressed
+  Menu to start the route again. Swipes and scrolls now name their direction and element, a
+  tap by text names that text, and every step enters the journey.
+- The real-app controller is told once when its moves go back and forth between the same two
+  screens, each undoing the one before, and is asked to take the goal's next step instead. Two
+  runs swiped a deck between its first and second cards until the step budget ran out: the
+  existing no-progress stop only noticed one screen repeating. It is also told that in a deck
+  the card in front is the chosen one, and that page dots are not tapped: told to "choose the
+  second character", a third run tapped the "2 of 6" dot instead of the card's own button.
+- The real-app judges no longer see what the controller concluded. Its finishing claim used to
+  reach them labelled untrusted, and it still swayed them: a controller that took an empty
+  Teacher chat for the start screen finished "not_achievable", and re-asked twenty times on that
+  run's evidence the neutral judge failed the chat bullet 18 times with the claim and 3 without
+  it, the skeptical 16 and 6. A dead icebreaker chip still failed 19 and 20 of 20 without its
+  claim. The controller is also told that a new, empty conversation can look like the start
+  screen, and that one naming what it chose, such as "Ask Teacher", has opened.
+- `record start` no longer stays blocked forever by a recording undo that has no boot identity.
+  One written while the target was going offline carries none, so the check that retires an undo
+  from an earlier boot could never match it, and `recording_cleanup_pending` refused every later
+  recording on that serial: six runs over eight days on emulator-5558. When such an undo's owner
+  process is gone and no recorder is live, it is archived, as `aua teardown discard` would do. It
+  still blocks while its owner lives.
+- A swipe aimed at an element drags across that element when no scroll container holds it. It
+  used to cross the whole screen when the screen had no scroll container, or move 2 pixels at the
+  element's centre when one existed elsewhere. MCP `swipe` now takes the element (`id`, or
+  `rid`/`text`/`desc`), and the real-app controller may pass its `id`. The Characters deck moves
+  only for a drag on its card, and the screen-wide swipe started 26 px to the right of it, so two
+  runs never reached the second character.
+- The real-app controller and judge read a contract's words for what the user sees, not for a
+  kind of widget: a carousel that shows one card at a time is a list, "the second" is the card
+  reached by moving on once, and a name inside a label such as "Ask Teacher" is shown. Only a
+  bullet about the layout itself is judged by the layout. Re-asked on a correct run's evidence
+  worded "a list of characters", the neutral judge passed 9 of 20 votes before and 20 of 20
+  after, the skeptical 16 and 19 of 20. A bullet the carousel does not meet stayed refused in
+  20 of 20, and a dead icebreaker chip still failed 20 of 20.
+- `flow run` no longer refuses a flow because the screen showed only the status bar at the moment
+  it started. Between two of an app's windows, a splash handing over to its first screen, the
+  hierarchy can hold nothing but system chrome, and a guest entry flow started right after a cold
+  launch was refused as "the foreground package is com.android.systemui" while the app's landing
+  was up a moment later. Such a screen is now read again for up to 3 seconds before the flow is
+  refused; a screen that stays system chrome is still refused.
+- The real-app controller is told when a setup flow did not start at all. A refused flow returns
+  an error with no step and no remaining steps, and the note handed to the controller said the
+  flow "still owed: nothing", as if the precondition were done.
+- The real-app judge accepts a complete settled screen as proof that something is not shown,
+  and treats a permission prompt over the app as the platform's, not the screen the app opened
+  on. A skeptical vote used to wait for an entry that "explicitly establishes absence", which no
+  screen can, and ended correct runs QA_ERROR. Re-asked on one correct run's saved evidence it
+  left such bullets unverified in 31 of 80 votes before and 0 of 40 after. It also marked "the app
+  opens on the chat" failed over the notification prompt in up to 9 of 20 votes, and in none
+  after. On a dead chip's run it still failed 28 of 30 votes, and a reply that never arrived
+  passed none of 20.
+- The real-app judge can check how soon something appeared. Each journey entry now carries
+  `at_s`, when its screen came back on the harness clock, and the journey note explains it.
+  Without it a reply on the very screen its send produced was held not_verified for "within
+  about 30 seconds". Re-judged on that run's evidence, the skeptical vote verified the bullet in
+  4 of 4 votes with the clock and 0 of 4 without.
+- The decision navigator takes a refused target or text answer as no choice. When the operation
+  is "finished" there is no control to name, and the model may refuse; the run report then said
+  the request failed (ValueError, HTTP 200). A refused operation still counts as a failed request.
+- The real-app controller now sees how much of a capped wait is left. AUA ends every wait
+  within a few seconds, and the controller adds a note saying how much of the wait it asked for
+  remains. The note was only added to dict results, and the MCP client returns JSON text, so no
+  real run ever showed it: a run asked to wait 30 s for a reply gave up after about 12 s while
+  the app still showed "Thinking...". The controller is also told to wait out a reply rather than
+  wait for words it guesses.
+- The outcome judge no longer calls a press that changed nothing a loading capture. Such a
+  frame is now `unconfirmed: true`, and a loading screen stays `loading: true`. A dead chip's taps
+  were labelled loading, so both judges set them aside as "loading captures" although nothing was
+  loading.
+
+- A screen reached from a side-menu or drawer item is named after the item, not the menu.
+  Tapping `sideMenuReports` used to record the screen it opened as `side_menu_reports`. In
+  one case the chat was learned as a `side_menu_…` screen, and a controller then thought the
+  menu was still open and stopped. Maps learned before this fix keep their old names.
 
 - `app launch` closes another process's crash dialog that covers the app. A freshly booted
   emulator can crash one of its own services, and "Bluetooth keeps stopping" then covered the app

@@ -37,6 +37,7 @@ from experiments.aua_controller.decisions_navigator import DecisionsNavigator
 from experiments.aua_controller.hosted import BACKENDS, validate_endpoint, validate_request_config
 from experiments.aua_controller.hosted_projection import hosted_model_view
 from experiments.aua_controller.judgement import (
+    MAX_IMAGES,
     Decider,
     ScreenNamer,
     annotate_judge_frames,
@@ -107,6 +108,11 @@ REALAPP_COMPACT_PROPERTIES = {
     # is the same positional trap that makes a raw swipe unsaveable -- and the promoter has already
     # refused flows carrying a fixed scroll distance (the same carousel needed 7, then 12, then 17).
     "scroll_and_analyze": frozenset({"direction"}),
+    # A swipe may name the element it happens on, which is an identity rather than geometry. A
+    # card deck that publishes no scroll container moves only for a drag on its card: on
+    # 2026-12-11 the screen-wide swipe started 26 px right of the Characters card, and two runs
+    # never reached the second character.
+    "swipe_and_analyze": frozenset({"direction", "id"}),
     # The URI is the whole action: which link was followed is the evidence a deeplink bullet is
     # judged on. `package`/`prefer` stay out -- they are routing detail, and a flow that bakes a
     # chooser preference is describing this host rather than the journey.
@@ -153,6 +159,20 @@ asked, use "not_achievable". A separate reviewer verifies your claim from the sc
 A check that shows something other than what the goal expects is a result, not a blocker: do
 every step you still can, then finish with "achieved" and say what you saw. Use "blocked" only
 when something stops you from doing a step.
+A control that does nothing when you tap it, with the screen unchanged after one more try, is the
+app failing that step, not a blocker: finish with "not_achievable" and name the control.
+You cannot know a reply's words in advance, so wait for it with idle: true and the goal's timeout,
+never for words you guess. A status such as "Thinking..." means the reply is still coming: while it
+shows and the goal's wait has time left, wait again before you finish.
+The goal's words name what a user sees and does, not a kind of widget. A list or set of things is
+any group of them you can see or move through, however it is laid out: a vertical list, a grid, a
+row of chips, or a carousel, deck or pager that shows one card at a time. "The second" one is
+second in the order the app shows them; in a carousel or deck, move on once by swiping on the card
+itself (swipe_and_analyze with the card's id). The card in front is the chosen one: to choose a
+card, bring it to the front, then use its own button. Small page dots such as "2 of 6" only show
+the position; do not tap them. A layout that differs from the goal's words is never a reason to stop. A new
+conversation with no messages yet can look like the start screen, only a greeting and a message
+box; when it names what you chose, such as "Ask Teacher", the tap opened it.
 """
 CONTRACT_SYSTEM = """
 This run adds expect_and_analyze to the compact-v1 subset: the note above about expect being
@@ -1104,6 +1124,19 @@ async def capture_setup_proof(
         await asyncio.sleep(2)
 
 
+
+def element_label(result: Any, element_id: Any) -> str | None:
+    """The visible text or description of *element_id* in *result*'s screen, if it is there."""
+    # A label is not evidence, so this reads the screen as it came back rather than through the
+    # proof-grade resolver, which refuses a frame missing details a label never needs.
+    observation = result.get("observation") if isinstance(result, Mapping) and isinstance(element_id, str) else None
+    elements = observation.get("elements") if isinstance(observation, Mapping) else None
+    for element in elements or ():
+        if isinstance(element, Mapping) and element.get("id") == element_id:
+            name = element.get("text") or element.get("desc")
+            return str(name) if name else None
+    return None
+
 async def replay_setup_flow(
     call: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]],
     flow_yaml: str,
@@ -1190,7 +1223,7 @@ async def run_realapp(
     nav_min_confidence: float = 0.85,
     nav_action_space: str = "taps",
     judge_frames: int = 8,
-    judge_images: int = 4,
+    judge_images: int = MAX_IMAGES,
     name_screens: bool = False,
     max_named_screens: int = 8,
     max_steps: int = 24,
@@ -1591,12 +1624,23 @@ async def run_realapp(
                 remaining = ", ".join(
                     str(step) for step in flow.get("remaining_steps") or []
                 )
-                setup_notes.append(
-                    f"the setup flow stopped at step {flow.get('step_index')} "
-                    f"({flow.get('code')}) on screen "
-                    f"{flow.get('current_screen') or 'unknown'}; it still owed: "
-                    f"{remaining or 'nothing'}"
-                )
+                refused = flow.get("error")
+                if isinstance(refused, Mapping):
+                    # The flow never started, so it names no step and owes no remaining list.
+                    # Saying "it still owed: nothing" here told the controller on 2026-12-03
+                    # that a guest entry was done when not one of its steps had run.
+                    setup_notes.append(
+                        "the setup flow did not start "
+                        f"({str(refused.get('message') or refused.get('code') or 'refused')[:200]}), "
+                        "so none of its steps ran and the whole precondition is still owed"
+                    )
+                else:
+                    setup_notes.append(
+                        f"the setup flow stopped at step {flow.get('step_index')} "
+                        f"({flow.get('code')}) on screen "
+                        f"{flow.get('current_screen') or 'unknown'}; it still owed: "
+                        f"{remaining or 'nothing'}"
+                    )
                 result.setdefault("warnings", []).append(
                     f"setup flow {index} diverged: " + json.dumps(flow)[:400]
                 )
@@ -1695,8 +1739,10 @@ async def run_realapp(
 
         def continue_capped_wait(arguments: Mapping[str, Any], outcome: Any) -> Any:
             requested = arguments.get("timeout")
-            if not isinstance(outcome, dict) or not isinstance(requested, int) or isinstance(requested, bool):
+            if not isinstance(requested, int) or isinstance(requested, bool):
                 return outcome
+            # The MCP client returns its JSON text, not a dict; read it the way the agent loop does.
+            outcome = tool_result(outcome)
             if not wait_series:
                 wait_series.update(started=time.monotonic(), requested_ms=float(requested))
             ceiling = outcome.get("wait_ceiling_ms")
@@ -1882,12 +1928,19 @@ async def run_realapp(
         # the navigator and the chat model take over wherever one no longer fits the screen.
         replay = RouteReplay(cached_route, offered=offered, inner=navigator) if cached_route else None
 
+        last_seen = {"result": initial}
+
         async def navigated_call(name, arguments):
             # Whoever chose the step, the navigator judges the next one against what the run
-            # has actually done -- the same history the offline measurement gave it.
+            # has actually done -- the same history the offline measurement gave it. A step it
+            # did not choose is named from the screen it was taken on, which it may never have
+            # been shown: a cached route replays before its first question.
             if navigator is not None:
-                navigator.observed(name, arguments)
-            return await controller_call(name, arguments)
+                navigator.observed(name, arguments,
+                                   label=element_label(last_seen["result"], arguments.get("id")))
+            result = await controller_call(name, arguments)
+            last_seen["result"] = result
+            return result
 
         report = await run_agent(
             send=send, call_tool=navigated_call if navigator is not None else controller_call,
@@ -1954,7 +2007,8 @@ async def run_realapp(
             raw = json.loads((output / "controller" / entry["path"]).read_text(encoding="utf-8"))
             if judgement_observation_frame(raw) is not None:
                 frames.append({"ref": entry["ref"], "tool": entry.get("tool"),
-                               "step": evidence_steps.get(entry["ref"]), "raw": raw})
+                               "step": evidence_steps.get(entry["ref"]), "at_s": entry.get("at_s"),
+                               "raw": raw})
         actions = judge_action_history(call_records, initial)
         # Recording is journey evidence, not judge latency evidence. Export it while the exact
         # device boot is still unquestionably alive; a slow pair of hosted judges used to keep
@@ -2459,8 +2513,8 @@ def main() -> int:
                         help="How many observations to show the judge, spread across the whole "
                              "journey. A contract bullet about the route is unverifiable from "
                              "the tail alone.")
-    parser.add_argument("--judge-images", type=int, default=4, choices=range(1, 6),
-                        help="Bounded rendered checkpoints; use 5 only for a multi-state contract")
+    parser.add_argument("--judge-images", type=int, default=MAX_IMAGES, choices=range(1, MAX_IMAGES + 1),
+                        help="Most screenshots the judges see, one per distinct screen")
     parser.add_argument("--map", action="store_true", help="Name screens and summarise the route (paid)")
     parser.add_argument("--max-steps", type=int, default=24)
     parser.add_argument("--preserve-end-state", action="store_true",

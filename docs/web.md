@@ -30,7 +30,8 @@ uv pip install -e '.[web]'
 playwright install chromium
 ```
 
-Playwright 1.63+ is required for cancellable reads. AUA supports the reorganized 1.65.2
+The `web` extra installs Playwright 1.66 or later, which `existing-chrome` needs; cancellable
+reads alone work from 1.63. AUA supports the reorganized 1.65.2
 transport without requiring the older private `Connection._abort` method. The public sync
 wrappers retain version-specific defaults and handle conversion; deadline cancellation drains
 the corresponding protocol replies before returning.

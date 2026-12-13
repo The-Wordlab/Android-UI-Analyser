@@ -1792,16 +1792,20 @@ def _scroll_box(
         axis = "x" if direction.lower() in ("left", "right") else "y"
         candidates = [el for el in candidates if tree.scroll_axis.get(el.id, axis) == axis]
     boxes = scrollable_boxes(candidates, (w, h))
-    if not boxes:
-        return screen, False
     anchor = None
     if from_id is not None or selector:
-        anchor = self._target(from_id, selector, verb="swipe").center
+        anchor = self._target(from_id, selector, verb="swipe")
     if anchor is not None:
-        inside = [b for b in boxes if _contains(b, anchor)]
+        inside = [b for b in boxes if _contains(b, anchor.center)]
         if inside:  # innermost container under the anchor wins (nested scrollables)
             return min(inside, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])), True
-        return (anchor[0], anchor[1], anchor[0], anchor[1]), False
+        # Nothing scrollable holds it, so drag across the element itself, as a finger on it
+        # would. A card deck or pager often publishes no scroll container: on 2026-12-11 the
+        # Characters deck moved only for a drag that started on its card, and this used to be
+        # the whole screen (with no scrollables) or a 2-pixel drag at the card's centre.
+        return tuple(anchor.bounds), False  # type: ignore[return-value]
+    if not boxes:
+        return screen, False
     return boxes[0], True
 
 

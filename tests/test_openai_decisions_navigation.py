@@ -106,6 +106,27 @@ def test_paid_invalid_answers_fall_back_and_keep_the_charge(screen, mutation):
     assert report["usd"] > 0 and report["cost_complete"] is True
 
 
+def test_a_refused_target_when_finished_is_an_answer_not_a_failed_request(screen):
+    """A run's last step answered "finished" and refused to name a control, and the report said
+    the request failed (ValueError, HTTP 200). Nothing failed: there is no control to press."""
+    def finished(body):
+        body["answers"][0].update(choice="finished")
+        body["answers"][1:] = [{"type": "refusal", "name": "target"}]
+    navigator = nav(Client(mutate=finished))
+    assert asyncio.run(navigator(screen)) is None
+    report = navigator.report()
+    assert report["failed_requests"] == 0
+    assert navigator.last_declined == "kind:finished"
+
+
+def test_a_refused_target_is_never_pressed(screen):
+    def refuse_target(body):
+        body["answers"][1:] = [{"type": "refusal", "name": "target"}]
+    navigator = nav(Client(mutate=refuse_target))
+    assert asyncio.run(navigator(screen)) is None
+    assert navigator.last_declined == "unknown_target"
+
+
 @pytest.mark.parametrize("client", [Client(status=503), Client(mutate=lambda body: body.pop("usage"))])
 def test_unknown_transport_or_usage_charge_marks_cost_incomplete(screen, client):
     navigator = nav(client)
@@ -130,3 +151,16 @@ def test_failed_transcript_never_contains_credentials(screen, tmp_path):
     asyncio.run(navigator(screen))
     assert "test-key" not in transcript.read_text()
     assert json.loads(transcript.read_text())["error_type"] == "HTTPStatusError"
+
+
+def test_each_options_probability_is_kept_with_the_answer() -> None:
+    from experiments.aua_controller.decisions_navigator import decode_answers
+    questions = {"operation": {"type": "choice", "instructions": "?",
+                               "criteria": {"press": "p", "type": "t", "wait": "w"}}}
+    body = {"answers": [{"type": "choice", "name": "operation", "choice": "type", "confidence": 0.59,
+                         "probabilities": [{"value": "type", "probability": 0.66},
+                                           {"value": "press", "probability": 0.32},
+                                           {"value": "wait", "probability": "x"}]}]}
+    answers = decode_answers(body, questions, {})
+    assert answers["operation"].probabilities == {"type": 0.66, "press": 0.32}
+
