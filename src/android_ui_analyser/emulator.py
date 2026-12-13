@@ -64,6 +64,24 @@ PROXY_AVD_NAME = "aua_proxy"
 PROXY_API_DEFAULT = 30
 PROXY_DEVICE = "pixel_3a"  # compact; we still shrink lcd/ram in config.ini
 _PROXY_LCD = (720, 1280, 320)  # w, h, density — matches "Small Phone" class
+# Android Studio's "Medium Phone" class (Pixel 7: 1080x2400): what people expect in a report.
+_MEDIUM_PHONE_WIDTH = 1080
+_MEDIUM_PHONE_HEIGHTS = range(1920, 2401)
+
+
+def is_medium_phone(width: object, height: object) -> bool:
+    """A 1080-pixel-wide phone screen, neither small nor extra tall, in either orientation."""
+
+    try:
+        short, long = sorted((int(str(width)), int(str(height))))
+    except (TypeError, ValueError):
+        return False
+    return short == _MEDIUM_PHONE_WIDTH and long in _MEDIUM_PHONE_HEIGHTS
+
+
+def _avd_is_medium_phone(detail: dict[str, Any]) -> bool:
+    lcd = detail.get("lcd") or {}
+    return isinstance(lcd, dict) and is_medium_phone(lcd.get("width"), lcd.get("height"))
 _PROXY_RAM_MB = 1536
 _PROXY_DATA_PARTITION = "2G"
 
@@ -945,12 +963,12 @@ def select_avd_for_session(
             hint="`aua emulator ensure-proxy` creates a rootable default AVD.",
         )
     requested = [str(item).strip().lower() for item in (needs or []) if str(item).strip()]
-    supported = {"root", "play", "proxy"}
+    supported = {"root", "play", "proxy", "medium-phone"}
     unknown = sorted(set(requested) - supported)
     if unknown:
         raise UsageError(
             f"cannot select an AVD for unknown requirement(s): {', '.join(unknown)}",
-            hint="Supported device requirements are root, play, and proxy.",
+            hint="Supported device requirements are root, play, proxy, and medium-phone.",
         )
 
     def matches(item: dict[str, Any]) -> bool:
@@ -959,6 +977,7 @@ def select_avd_for_session(
                 "root": item.get("rootable") is True,
                 "proxy": item.get("rootable") is True,
                 "play": item.get("play_store") is True,
+                "medium-phone": _avd_is_medium_phone(item),
             }[need]
             for need in requested
         )
@@ -979,12 +998,16 @@ def select_avd_for_session(
     if not compatible:
         available = ", ".join(
             f"{item.get('name')}"
-            f"(root={bool(item.get('rootable'))},play={bool(item.get('play_store'))})"
+            f"(root={bool(item.get('rootable'))},play={bool(item.get('play_store'))},"
+            f"medium-phone={_avd_is_medium_phone(item)})"
             for item in details
         )
+        hint = f"Configured images: {available}."
+        if "medium-phone" in requested:
+            hint += " Create a Medium Phone or Pixel 7 AVD in Android Studio's Device Manager."
         raise UsageError(
             f"no configured AVD satisfies: {', '.join(requested) or 'default'}",
-            hint=f"Configured images: {available}.",
+            hint=hint,
         )
     # Preserve the emulator tool's configured order. It is stable, user-controlled, and keeps
     # an explicit local default without inventing a second AVD preference configuration.
@@ -2629,6 +2652,7 @@ def _virtual_definition(detail: dict[str, Any]) -> VirtualTargetDefinition:
             "root": detail.get("rootable") is True,
             "proxy": detail.get("rootable") is True,
             "play": detail.get("play_store") is True,
+            "medium-phone": _avd_is_medium_phone(detail),
         },
         details=detail,
     )
@@ -2755,13 +2779,17 @@ def provision_virtual_target(
     """Select a compatible Android definition and start it as one semantic operation."""
 
     # Visibility/audio describe the boot we are about to create, not immutable AVD-image facts.
-    # Android's image selector owns root/Play/proxy; the common start flags own the other two.
-    image_needs = [item for item in request.needs if item in {"root", "play", "proxy"}]
-    unknown = sorted(set(request.needs) - {"root", "play", "proxy", "headed", "audio"})
+    # Android's image selector owns root/Play/proxy/screen; the start flags own the other two.
+    image_facts = {"root", "play", "proxy", "medium-phone"}
+    image_needs = [item for item in request.needs if item in image_facts]
+    unknown = sorted(set(request.needs) - image_facts - {"headed", "audio"})
     if unknown:
         raise UsageError(
             f"cannot provision Android for unknown requirement(s): {', '.join(unknown)}",
-            hint="Supported provisioning requirements are root, play, proxy, headed, and audio.",
+            hint=(
+                "Supported provisioning requirements are root, play, proxy, medium-phone, "
+                "headed, and audio."
+            ),
         )
     selected = select_virtual_target(request.definition_id, needs=image_needs)
     return start_virtual_target(

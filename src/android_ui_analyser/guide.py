@@ -96,7 +96,8 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "dead owner processes free immediately, and claims the first compatible free target for "
         "the calling agent process. If no compatible target is free — including when every "
         "app-compatible target is leased by another live agent — it leaves those targets alone, "
-        "selects a configured AVD from `--needs root,play,proxy`, and boots a unique read-only "
+        "selects a configured AVD from `--needs root,play,proxy,medium-phone`, and boots a "
+        "unique read-only "
         "instance headless automatically. Use "
         "`--no-start-emulator` only when provisioning is forbidden. "
         "For microphone/voice-input tests add `--audio`; AUA checks for a usable authenticated "
@@ -716,8 +717,9 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "is the sole exception to immediate process-death release: its reservation survives a "
         "source crash only until the token expires, so the spawned child cannot lose the device. "
         "Ask for what the device/session must support with "
-        "`aua session start --needs root,play,proxy,animations`; "
+        "`aua session start --needs root,play,proxy,medium-phone,animations`; "
         "AUA selects a capable free device or provisions a matching AVD automatically. "
+        "`medium-phone` (1080 px wide, at most 2400 px tall) is the screen for recorded evidence. "
         "**Exit 9 (`device_leased`) means another agent holds it.** If the serial was only a "
         "redundant stale pin, omit it and stay on your existing assignment. If the user explicitly "
         "requested that target, never redirect: wait, provision with user intent, or reconcile "
@@ -803,7 +805,8 @@ BRIEF_SESSION_PROTOCOL: list[tuple[str, str]] = [
         "leaves them alone and provisions a unique read-only instance. Never list/start/acquire "
         "manually. The sticky "
         "lease stays implicit; omit `--serial` from ordinary commands. Never steal. Add "
-        "`--needs root,play,proxy,animations`, `--headed`, or `--audio` only when required. "
+        "`--needs root,play,proxy,medium-phone,animations`, `--headed`, or `--audio` only when "
+        "required. "
         "`session finish` cleans up.",
     ),
     (

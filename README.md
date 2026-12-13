@@ -2238,7 +2238,7 @@ Run `aua --help`, or `aua <command> --help` for any command. Global flags (`--fo
 | `aua expect-and-analyze …` | Assert visibility / state (exit 8 on failure) |
 | `aua wait-and-analyze --for "<text>"` | Poll until text appears (`--idle` / `--for-stable` / `--changed`) |
 | `aua await-and-analyze '<predicate>'` | Wait on ANDed terms — `text:` `rid:` `desc:` `net:` `log:`, `!` = absent. Reports `await_outcome`: satisfied / screen-changed / timeout |
-| `aua lease list\|acquire\|release` | Who is driving which emulator (claimed automatically; `--needs root,play,proxy,animations`) |
+| `aua lease list\|acquire\|release` | Who is driving which emulator (claimed automatically; `--needs root,play,proxy,medium-phone,animations`) |
 | `aua fanout …` | Run a command across multiple `--serials` |
 | `aua tap-and-analyze <id>` / `aua click-and-analyze <id>` | Tap an element by ID (also `--rid`/`--text`/`--desc`) |
 | `aua double-tap-and-analyze <id>` | Double-tap an element |

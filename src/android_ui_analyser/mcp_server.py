@@ -589,8 +589,10 @@ def _tool_definitions() -> list[types.Tool]:
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "Required capabilities interpreted by the selected platform; "
-                            "animations remains a shared session-environment request."
+                            "Required capabilities interpreted by the selected platform "
+                            "(Android: root, play, proxy, medium-phone); animations remains a "
+                            "shared session-environment request. Record evidence reports on "
+                            "medium-phone, a 1080-pixel-wide phone screen up to 2400 px tall."
                         ),
                     },
                     "headed": {

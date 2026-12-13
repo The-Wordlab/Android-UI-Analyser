@@ -12,11 +12,17 @@ page before anything is uploaded, then checks the result.
 
 ## 1. Collect the evidence
 
+- On Android, record on a standard phone screen. Start the session with
+  `aua session start --needs medium-phone --animations` (MCP `session_start` with
+  `needs: ["medium-phone"]` and `animations: true`). `medium-phone` picks or boots an emulator
+  1080 px wide and at most 2400 px tall, like Android Studio's Medium Phone or a Pixel 7. The
+  720x1280 emulators that keep test runs fast make a report look cramped. If your session runs on
+  another screen, finish it and start a new one for the recording.
 - Record with animations on. Emulators that AUA starts run with animations off so taps settle
   faster; recorded like that, every screen appears in a single frame and the clip plays like a
-  slideshow. Start the session with `aua session start --animations` (MCP `session_start` with
-  `animations: true`); `session finish` puts the old scales back. In a session that is already
-  running, use `aua dev anim on` before recording and `aua dev anim restore` after.
+  slideshow. `--animations` turns them on, and `session finish` puts the old scales back. In a
+  session that is already running, use `aua dev anim on` before recording and
+  `aua dev anim restore` after.
 - Recording: `aua record start` before the flow and `aua record stop <work>/flow.mp4` after it
   (MCP `screen_record_start` / `screen_record_stop`). Save it outside the bundle: Android keeps
   `flow.mp4.segments/` and `flow.mp4.recording.json` next to it, and those should not be

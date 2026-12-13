@@ -156,22 +156,31 @@ def _android_shell(target_id: str, command: str) -> str:
 def probe_android_capabilities(cache_dir: str | Path, target_id: str) -> dict[str, object]:
     """Android runtime facts used by generic lease requirements."""
 
+    from ..emulator import is_medium_phone
+
     path = Path(cache_dir).expanduser() / "caps" / f"{target_id.replace(':', '_')}.json"
     now = time.time()
     with contextlib.suppress(Exception):
         cached = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(cached, dict) and (now - float(cached.get("probed") or 0)) < _CAPS_TTL_S:
+        if (
+            isinstance(cached, dict)
+            and "medium-phone" in cached
+            and (now - float(cached.get("probed") or 0)) < _CAPS_TTL_S
+        ):
             return {**cached, **_runtime_emulator_capabilities(target_id)}
 
     tags = _android_shell(target_id, "getprop ro.build.tags")
     debuggable = _android_shell(target_id, "getprop ro.debuggable")
     vending = _android_shell(target_id, "pm list packages com.android.vending")
     rootable = "test-keys" in tags or debuggable.strip() == "1"
+    # "Override size" follows "Physical size" and is what the screen actually shows.
+    sizes = re.findall(r"(\d+)x(\d+)", _android_shell(target_id, "wm size"))
     capabilities: dict[str, object] = {
         "serial": target_id,
         "root": rootable,
         "play": "com.android.vending" in vending,
         "proxy": rootable,
+        "medium-phone": bool(sizes) and is_medium_phone(*sizes[-1]),
         "probed": now,
         **_runtime_emulator_capabilities(target_id),
     }

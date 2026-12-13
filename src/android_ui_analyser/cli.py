@@ -2634,7 +2634,7 @@ def main(
     needs: str | None = typer.Option(
         None,
         "--needs",
-        metavar="root,play,proxy",
+        metavar="root,play,proxy,medium-phone",
         help="Capabilities the device must have; refuses rather than handing back a device "
         "that cannot do them.",
     ),
@@ -4569,8 +4569,9 @@ def session_start_cmd(
         None,
         "--needs",
         help=(
-            "Requirements: root, play, proxy, animations. AUA selects/boots a matching target "
-            "and owns reversible session setup."
+            "Requirements: root, play, proxy, medium-phone, animations. AUA selects/boots a "
+            "matching target and owns reversible session setup. medium-phone is a 1080x(1920-2400) "
+            "Android screen, the standard for recorded evidence."
         ),
     ),
     package: str | None = typer.Option(
