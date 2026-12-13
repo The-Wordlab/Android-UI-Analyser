@@ -13,15 +13,12 @@ from android_ui_analyser import leases
 from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import DeviceLeasedError
-from android_ui_analyser.platforms.chrome_extension import (
-    ATTACHED_TARGET_ID,
-    ChromeAttachOptions,
-    ChromeExtensionConnection,
-)
 from android_ui_analyser.platforms.identity import target_ref
+from android_ui_analyser.platforms.playwright_extension import ATTACHED_TARGET_ID
 from android_ui_analyser.platforms.registry import PlatformFactory
 from android_ui_analyser.platforms.web import WebPlatform
-from test_chrome_extension import FakeBridge, FakeExtensionLauncher, _config
+from test_playwright_extension import FakeLauncher, _config
+from test_web_platform import FakeConnection
 
 LIVE_OWNER = f"agent-{os.getpid()}-{leases._proc_started(os.getpid())}"
 
@@ -33,8 +30,7 @@ def _engine(tmp_path: Path, owner: str, *, idle_stop_s: float | None = None) -> 
     config.lease.registry_dir = str(tmp_path / "leases")
     if idle_stop_s is not None:
         config.teardown.virtual_target_idle_stop_s = idle_stop_s
-    connection = ChromeExtensionConnection(ChromeAttachOptions(), bridge=FakeBridge())
-    platform = WebPlatform(config, extension_launcher=FakeExtensionLauncher(connection))
+    platform = WebPlatform(config, extension_launcher=FakeLauncher(FakeConnection()))
     platform.options = platform.validate_options(config.platform_options("web"))
     engine = Engine(config, platform=platform)
     engine._lease_owner = owner

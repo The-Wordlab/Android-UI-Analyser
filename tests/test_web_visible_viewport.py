@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from android_ui_analyser.errors import DeviceError
-from android_ui_analyser.platforms.chrome_extension import _SELECT_FACTS_SCRIPT
 from android_ui_analyser.platforms.web_tools import PlaywrightLauncher, WebLaunchOptions
 from android_ui_analyser.platforms.web_tree import find_bounds, normalize
 
@@ -91,8 +90,5 @@ def test_clipped_select_without_an_id_uses_the_same_visible_bounds_for_selection
     tree = normalize(browser.snapshot(), (1280, 800))
     control, = [element for element in tree.elements if element.type == "ComboBox"]
     assert control.resource_id is None and control.bounds[2] - control.bounds[0] == 50
-    # The attached Chrome transport uses the same visible bounds to bind a control without an ID.
-    facts = browser._call(lambda: browser._page.evaluate(_SELECT_FACTS_SCRIPT))
-    assert facts["controls"][0]["bounds"] == pytest.approx(control.bounds, abs=1)
     assert browser.select_option(control, label="Second") == "Second"
     assert find_bounds(browser.snapshot(), screen_size=(1280, 800), query="Second") == control.bounds

@@ -30,6 +30,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- `existing-chrome` now drives your Chrome through Microsoft's
+  [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+  instead of AUA's own extension. It runs full Playwright against the page and keeps AUA's tab
+  in its own **AUA** tab group, closing it at finish. Install the extension
+  (`aua browser extension install` opens its Web Store page) in the profile named by the new
+  `platforms.web.chrome_profile` option (default `Default`; see chrome://version), and export
+  `PLAYWRIGHT_MCP_EXTENSION_TOKEN` to skip Chrome's approval page. Needs the `web` extra. A
+  failed attach says how to install it.
 - The real-app judges see up to ten screenshots, one per distinct screen, instead of four, and
   `--judge-images` accepts 1 to 10 (default 10). With four, a ten-step chat run sent the
   permission prompt and two carousel cards but not the opened chat two bullets were about, because
@@ -163,9 +171,7 @@ notes, so you can check for a newer version — and read what changed — withou
   tap, and explicit point taps still use the requested coordinates.
 - Web visibility checks account for clipping and transparent ancestors. Isolated browsers and
   CDP sessions now locate controls inside bordered and nested frames in page coordinates.
-- Chrome extension attachment survives a competing startup probe, and a disconnected extension
-  can finish its session and release its lease. CDP reports when its selected tab closes during
-  an operation.
+- CDP reports when its selected tab closes during an operation.
 
 - A real-app judge vote that answers `fail` while marking no contract criterion failed is asked
   again, the same way as a vote that duplicates a criterion. One such vote, with every criterion
@@ -188,6 +194,11 @@ notes, so you can check for a newer version — and read what changed — withou
   `failed to install <apk>:`; the session used to give up there. An install the package manager
   refuses with a code (no storage, wrong ABI, signature mismatch) still fails at once. If the
   retry fails too, the error says the device gave no reason twice instead of ending on a colon.
+
+### Removed
+
+- AUA's own Chrome extension, its native messaging host and the `aua browser extension status`
+  command. Remove "AUA" from chrome://extensions; the Playwright Extension replaces it.
 
 ## [0.52.1] - 2026-12-01
 

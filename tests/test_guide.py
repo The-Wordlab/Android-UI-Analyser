@@ -340,7 +340,7 @@ def test_skill_routes_platforms_before_session_start_without_promising_ios_parit
     assert "meta.browser_diagnostics" in web and "exclusive" in web
     assert "--tool-profile web" in web
     assert "platforms.web.headless: false" in web
-    assert "extension only" in web and "no browser download" in web
+    assert "Playwright\n  Extension" in web and "no browser download" in web
 
 
 def test_compact_skill_works_with_plugin_mcp_without_a_global_cli() -> None:
