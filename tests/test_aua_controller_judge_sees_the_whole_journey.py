@@ -22,6 +22,7 @@ import json
 from pathlib import Path
 
 from experiments.aua_controller.judgement import (
+    MAX_IMAGES,
     annotate_judge_frames,
     frame_fingerprint,
     image_frame_sample,
@@ -142,7 +143,7 @@ def test_image_selection_keeps_changed_pair_and_deduplicates_final_and_near_copi
         path = tmp_path / (ref + ".png")
         image.save(path)
         index[ref] = str(path)
-    picked = judge_image_frames(frames, frames[-1], index)
+    picked = judge_image_frames(frames, frames[-1], index, limit=4)
     assert len(picked) == 4 and picked[-1] is frames[-1]
     appearances = [item["observation"]["elements"][1]["text"] for item in picked
                    if item["observation"]["elements"][0]["text"] == "Appearance"]
@@ -174,6 +175,35 @@ def test_a_tap_that_retitles_its_own_screen_keeps_its_before_and_after_images(tm
     assert picked[-1] is frames[-1]
 
 
+def test_every_distinct_screen_of_an_ordinary_run_reaches_the_judge(tmp_path):
+    """Live on 2026-12-11 a conversation the run had opened and the start screen were one map
+    family, a later screen took that family's only image, and the judge never saw the screen two
+    of its bullets were about. Every distinct screen of a ten-step run now fits."""
+    def screen(known, *labels):
+        return [{"text": labels[0]}] + [{"text": label, "clickable": True} for label in labels[1:]], known
+    journey = [screen(None, "Allow notifications?", "Allow"), screen("landing", "Welcome back", "Ask Helper"),
+               screen(None, "Nothing saved yet", "Guides"), screen("guides_deck", "Guides", "Open Guide A"),
+               screen("guides_deck", "Guides", "Open Guide B"),
+               screen("landing", "Guide B is ready", "Ask Guide B"),
+               screen("landing", "A reply from Guide B", "Guide B"),
+               screen(None, "Our new note", "New note")]
+    frames = [{"observation": {"screen": {"width": 360, "height": 640},
+                               "meta": {"fingerprint": f"f{step}", **({"known_screen": known} if known else {})},
+                               "elements": elements},
+               "_judge_evidence": {"after_step": step, "ref": f"E{step}", "sequence": step}}
+              for step, (elements, known) in enumerate(journey)]
+    index = {}
+    from PIL import Image
+    for step in range(len(frames)):
+        path = tmp_path / f"f{step}.png"
+        Image.new("RGB", (24, 48), (20 * step, 90, 255 - 20 * step)).save(path)
+        index[f"f{step}"] = str(path)
+
+    picked = judge_image_frames(frames[:-1], frames[-1], index)
+
+    assert [frame["_judge_evidence"]["ref"] for frame in picked] == [f"E{step}" for step in range(len(frames))]
+
+
 def test_sparse_or_absent_observation_payloads_are_safe():
     frames = [{"observation": None}, _state_frame("Preferences", "A", "a"), {}]
     assert judged_frame_sample(frames, 13) == frames[:-1]
@@ -195,7 +225,7 @@ def test_unnamed_screen_images_span_journey_instead_of_selecting_first_three(tmp
     frames = [{"observation": {"screen": {}, "meta": {"fingerprint": f"f{i}"},
                                "elements": [{"text": f"Control {i}", "clickable": True}]}}
               for i in range(12)]
-    picked = judge_image_frames(frames[:-1], frames[-1], _render_test_frames(tmp_path, frames))
+    picked = judge_image_frames(frames[:-1], frames[-1], _render_test_frames(tmp_path, frames), limit=4)
     positions = [frames.index(value) for value in picked]
     assert len(picked) == 4 and picked[-1] is frames[-1]
     assert positions == sorted(positions)
@@ -216,7 +246,7 @@ def test_image_selection_retains_named_empty_form_outcome_not_pre_action_duplica
     actions = [{"step": 15, "tool": "tap_and_analyze", "resolved_target": {
         "text": "Save", "source": "previous_fresh_observation", "observation_fingerprint": "f14"}}]
     index = _render_test_frames(tmp_path, frames)
-    picked = judge_image_frames(frames[:-1], frames[-1], index, actions=actions)
+    picked = judge_image_frames(frames[:-1], frames[-1], index, limit=4, actions=actions)
     assert len(picked) == 4 and picked[-1] is frames[-1]
     assert frames[15] in picked and frames[14] not in picked
     assert [frames.index(value) for value in picked] == sorted(frames.index(value) for value in picked)
@@ -248,8 +278,8 @@ def test_five_checkpoint_budget_keeps_empty_submit_order_change_return_and_final
     index = _render_test_frames(tmp_path, frames)
     picked = judge_image_frames(frames[:-1], frames[-1], index, limit=5, actions=actions)
     assert [value["_judge_evidence"]["after_step"] for value in picked] == [11, 20, 22, 24, 26]
-    assert len(judge_image_frames(frames[:-1], frames[-1], index, actions=actions)) == 4
-    assert len(judge_image_frames(frames[:-1], frames[-1], index, limit=99, actions=actions)) == 5
+    assert len(judge_image_frames(frames[:-1], frames[-1], index, actions=actions)) == MAX_IMAGES
+    assert len(judge_image_frames(frames[:-1], frames[-1], index, limit=99, actions=actions)) == MAX_IMAGES
     actions[2]["resolved_target"]["source"] = "controller_claim"
     assert order_transition_checkpoints(frames, actions) == []
 

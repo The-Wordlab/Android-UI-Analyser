@@ -912,6 +912,19 @@ def test_a_diverging_setup_flow_hands_the_controller_the_screen_it_reached(tmp_p
     ]
 
 
+def test_a_setup_flow_that_never_started_is_not_reported_as_owing_nothing(tmp_path):
+    # 2026-12-03: a refused flow returns only an error, with no step and no remaining steps, and
+    # the note told the controller "it still owed: nothing" when not one step had run.
+    aua = SetupAua(flow_ok=False)
+    model = two_step_model()
+
+    run(tmp_path, aua, model, setup_flows=[("name: enter_app_as_guest", {})])
+
+    first = json.dumps(model.payloads[0])
+    assert "did not start" in first and "none of its steps ran" in first
+    assert "owed: nothing" not in first
+
+
 def test_the_model_is_told_which_part_of_setup_did_not_finish():
     """Driving on silently is worse than not driving on.
 
@@ -972,6 +985,21 @@ def test_the_authored_contract_reaches_the_judge_and_element_text_does_not_repla
     body = json.dumps(judged[0]["messages"])
     assert "authored_contract" in body and "Surfaces render light" in body
     assert "authority" in body, "the judge is told the contract decides, not its own reading"
+    # Numbered, so a vote cites an index it read rather than one it counted to.
+    assert "- [0] The theme list marks" in body and "- [1] Surfaces render light." in body
+
+
+def test_contract_numbers_follow_the_bullets_the_verdict_is_checked_against():
+    from experiments.aua_controller.judgement import contract_criteria, numbered_contract
+
+    contract = ("## UX contract\n- The menu opens.\n- The chat shows the\n  welcome message.\n"
+                "- No error is shown.\n\n## Judgement guidance (not criteria)\nAny route is fine.")
+    numbered = numbered_contract(contract)
+
+    assert numbered.splitlines()[1:5] == ["- [0] The menu opens.", "- [1] The chat shows the",
+                                          "  welcome message.", "- [2] No error is shown."]
+    assert len(contract_criteria(numbered)) == len(contract_criteria(contract)) == 3
+    assert numbered.endswith("## Judgement guidance (not criteria)\nAny route is fine.")
 
 
 def test_vision_pairs_each_judged_frame_with_its_own_screenshot(tmp_path):

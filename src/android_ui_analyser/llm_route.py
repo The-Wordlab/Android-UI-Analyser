@@ -69,6 +69,12 @@ def openai_model(model: str) -> str | None:
     return name if vendor == "openai" and name in OPENAI_PRICES else None
 
 
+def goes_direct(model: str, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a request for *model* goes straight to OpenAI rather than through OpenRouter."""
+    environ = os.environ if environ is None else environ
+    return bool(openai_model(model) and environ.get(OPENAI_KEY))
+
+
 def openai_cost(model: str, usage: Mapping[str, Any]) -> float:
     """What OpenAI charges for one answer's usage, in USD."""
     if model not in OPENAI_PRICES:
@@ -195,8 +201,8 @@ def _responses_body(payload: dict[str, Any], model: str) -> dict[str, Any]:
                             # Nothing a QA judge sends needs to be kept on OpenAI's side.
                             "store": False}
     reasoning = payload.get("reasoning") or {}
-    # A token budget (the judge's answer reserve) has no OpenAI equivalent; QA's judges run at
-    # low effort, which is also the lowest effort that still reasons.
+    # A token budget has no OpenAI equivalent, so a request with only a budget reasons at low
+    # effort, the lowest that still reasons. The judge keeps its profile's effort for this route.
     body["reasoning"] = {"effort": chat.get("reasoning_effort") or reasoning.get("effort") or "low"}
     if "max_completion_tokens" in chat:
         body["max_output_tokens"] = chat["max_completion_tokens"]

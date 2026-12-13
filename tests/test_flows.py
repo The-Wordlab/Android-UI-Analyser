@@ -843,6 +843,50 @@ def test_flow_run_refuses_wrong_foreground_before_first_action(tmp_path: Path) -
     assert not any(call[0] == "click" for call in device.calls)
 
 
+_STATUS_BAR_ONLY = _hier(
+    _node(
+        "android.widget.FrameLayout",
+        rid="com.android.systemui:id/status_bar",
+        pkg="com.android.systemui",
+    )
+)
+
+
+class _WindowHandover(ScriptedDevice):
+    """A cold launch between windows: the status bar alone, then the app's first screen."""
+
+    def __init__(self, chrome_reads: int, **kw: object) -> None:
+        super().__init__([_STATUS_BAR_ONLY], **kw)  # type: ignore[arg-type]
+        self._chrome_reads = chrome_reads
+
+    def dump_hierarchy(self, compressed: bool = False) -> str:
+        if self.hierarchy_calls >= self._chrome_reads:
+            self._xml = HOME
+        return super().dump_hierarchy(compressed)
+
+
+def test_a_flow_waits_out_a_moment_with_only_the_status_bar_on_screen(tmp_path: Path) -> None:
+    # 2026-12-03: a guest entry flow started right after a cold launch was refused because "the
+    # foreground package is com.android.systemui"; the app's landing was up a moment later.
+    flow_file = tmp_path / "owned.yaml"
+    flow_file.write_text(f"name: owned\napp: {P}\nsteps:\n  - assert_visible: Home\n", encoding="utf-8")
+    device = _WindowHandover(1, package=P, serial="emu-window-handover", text_index={"Home": (0, 0, 10, 10)})
+
+    result = _engine(tmp_path, device).flow_run(file=str(flow_file))
+
+    assert result["ok"] is True
+
+
+def test_a_screen_that_stays_system_chrome_is_still_refused(tmp_path: Path) -> None:
+    flow_file = tmp_path / "owned.yaml"
+    flow_file.write_text(f"name: owned\napp: {P}\nsteps:\n  - tap: Apps\n", encoding="utf-8")
+    device = _WindowHandover(10_000, package="com.android.systemui", serial="emu-shade-down")
+
+    with pytest.raises(UsageError, match="foreground package is com.android.systemui"):
+        _engine(tmp_path, device).flow_run(file=str(flow_file))
+    assert not any(call[0] == "click" for call in device.calls)
+
+
 def test_leading_launch_may_establish_flow_origin_before_other_steps(tmp_path: Path) -> None:
     other = _hier(
         _node(

@@ -107,6 +107,20 @@ def test_an_icon_control_with_no_text_is_named_by_its_developer_id() -> None:
     assert story[0]["screen"] == "Home · [Chat] · [composeFab]"
 
 
+def test_the_controllers_finish_is_not_a_step_left_unshown() -> None:
+    """Listed after the last screen, "controller finished" read as an app action no screen showed,
+    and votes took it for the menu tap that screen did show (2026-12-11). A real action after the
+    last screen is still named."""
+    final = {"tool": None, "ref": "final", "step": None, "raw": _raw("Settings", "Theme", fp="f9")}
+    actions = [*ACTIONS, {"step": 5, "tool": "scroll_and_analyze", "arguments": {"direction": "down"}},
+               {"step": 6, "tool": "session_finish", "arguments": {}},
+               {"step": 7, "tool": "session_finish", "arguments": {}}]
+
+    story = judge_story(annotate_judge_frames([*ENTRIES, final]), actions)
+
+    assert story[-1]["steps_not_shown"] == [{"step": 5, "action": "scroll down"}]
+
+
 def test_extra_facts_appear_only_where_they_apply() -> None:
     story = judge_story(FRAMES, ACTIONS)
     assert story[1]["network"] == ["GET /v1/profile -> 200"]

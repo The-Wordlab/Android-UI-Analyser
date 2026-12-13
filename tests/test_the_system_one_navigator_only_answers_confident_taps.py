@@ -662,3 +662,39 @@ def test_the_sum_is_only_for_a_field_and_only_when_it_clears_the_gate() -> None:
     assert action is None, "0.75 that the field is next is not sure enough"
     assert navigator.report()["declined"] == {"below_confidence": 1}
 
+
+
+def test_a_swipe_on_a_control_is_told_as_a_swipe_not_a_press() -> None:
+    # 2026-12-11: twelve swipes on a deck's cards read as twelve presses, and on the chat they led
+    # to, the navigator pressed Menu to start the route again.
+    client = FakeClient(op_conf=0.1)
+    navigator = TypeSafeNavigator("g", client=client, tools=WIDE_TOOLS)
+    asyncio.run(navigator(SCREEN))
+    navigator.observed("swipe_and_analyze", {"direction": "left", "id": "el:aaa"})
+    asyncio.run(navigator(moved("fp-2")))
+    navigator.observed(TAP_TOOL, {"text": "Privacy"})
+    asyncio.run(navigator(moved("fp-3")))
+    assert [t["you_chose"] for t in client.states[-1]["journey_so_far"]] == [
+        "swipe left on 'Notifications'", "press 'Privacy'"]
+
+
+def test_steps_taken_before_the_first_question_are_in_the_journey() -> None:
+    # A cached route replays before the navigator is asked anything; its steps were left out, so
+    # the journey began mid-route.
+    client = FakeClient(op_conf=0.1)
+    navigator = TypeSafeNavigator("g", client=client, tools=WIDE_TOOLS)
+    navigator.observed(TAP_TOOL, {"id": "el:menu"}, label="Menu button")
+    navigator.observed(TAP_TOOL, {"id": "el:characters"}, label="Characters")
+    asyncio.run(navigator(SCREEN))
+    navigator.observed(TAP_TOOL, {"id": "el:aaa"})
+    asyncio.run(navigator(moved("fp-2")))
+    assert [t["you_chose"] for t in client.states[-1]["journey_so_far"]] == [
+        "press 'Menu button'", "press 'Characters'", "press 'Notifications'"]
+
+
+def test_a_replayed_step_is_named_from_the_screen_it_was_taken_on() -> None:
+    from experiments.aua_controller.run_realapp import element_label
+
+    assert element_label(SCREEN, "el:bbb") == "Privacy"
+    assert element_label(SCREEN, "el:missing") is None
+    assert element_label(SCREEN, None) is None
