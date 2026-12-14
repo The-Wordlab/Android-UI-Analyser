@@ -17,6 +17,10 @@ notes, so you can check for a newer version — and read what changed — withou
   the whole screen and floats a top bar and a message field over it, and a swipe over 70% of the
   list started on one of them, which took the touch: on a chat screen both directions answered
   `already-at-end`. Vertical swipes on such a list now stay within its middle 40%.
+- An app that refuses because a daily allowance is used up now makes the judges answer `blocked`,
+  not `fail`, unless a criterion is about that limit. A run whose earlier runs had spent the
+  device's image edits was failed by both judges, and its retry met the same spent allowance, so
+  a working app was reported as a confirmed failure.
 
 ## [0.53.0] - 2026-12-13
 

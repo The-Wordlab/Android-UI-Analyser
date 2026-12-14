@@ -348,6 +348,20 @@ CLAIM_NOTE = (
     "journey. When screenshots are attached, they can prove conventional unlabeled controls and "
     "empty layout regions that a screen's labels cannot name."
 )
+# An app enforcing a daily allowance is a used-up test account, not a broken app. On 2026-12-14
+# an image edit answered "the image limit has been reached" because earlier runs had spent that
+# emulator's edits, and both judges failed it, so a clean retry confirmed a critical failure the
+# product did not have. Re-asked on that run's saved evidence and screenshots (GPT-6 Luna, medium
+# reasoning, 10 votes per stance), the neutral vote went from 5 fail and 5 blocked to 10 blocked,
+# the skeptical from 9 fail to 9 blocked and 1 fail. A passing run whose last image carried the
+# upgrade banner stayed 10 of 10 pass in both, and a dead chip's failing run stayed 10 of 10 fail
+# in the neutral vote and 9 fail, 1 unverified in the skeptical.
+QUOTA_NOTE = (
+    " The app's own message that a usage limit or daily allowance is used up (for example 'limit "
+    "has been reached', often with an upgrade offer) is a quota condition of the test account, "
+    "not the app failing: answer 'blocked' and name it, unless a criterion is about that limit or "
+    "its message."
+)
 ROUTE_INSTRUCTIONS = (
     "Summarise this route for a durable map and memory entry: how a tester gets from the first "
     "screen to the last, which landmarks confirm each hop, and pitfalls seen (unlabelled controls, "
@@ -1619,7 +1633,8 @@ async def judge_outcome(
     question = outcome_question(contract)
     criteria = contract_criteria(contract)
     decision = await decider.decide(
-        role="outcome judge (" + stance + ")", instructions=JUDGE_INSTRUCTIONS[stance] + CLAIM_NOTE,
+        role="outcome judge (" + stance + ")",
+        instructions=JUDGE_INSTRUCTIONS[stance] + CLAIM_NOTE + QUOTA_NOTE,
         question=question, context=context, schema=outcome_schema(contract), name="record_verdict",
         images=images,
         max_tokens=contract_max_tokens(decider.max_tokens, contract),
