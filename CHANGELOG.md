@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- A scroll on a list that fills the screen now moves it. An edge-to-edge app draws its list under
+  the whole screen and floats a top bar and a message field over it, and a swipe over 70% of the
+  list started on one of them, which took the touch: on a chat screen both directions answered
+  `already-at-end`. Vertical swipes on such a list now stay within its middle 40%.
+
 ## [0.53.0] - 2026-12-13
 
 ### Added
@@ -65,10 +72,6 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
-- A scroll on a list that fills the screen now moves it. An edge-to-edge app draws its list under
-  the whole screen and floats a top bar and a message field over it, and a swipe over 70% of the
-  list started on one of them, which took the touch: on a chat screen both directions answered
-  `already-at-end`. Vertical swipes on such a list now stay within its middle 40%.
 - A judge that goes straight to OpenAI now reasons at its profile's effort. The judge swapped the
   effort for a token budget, which OpenAI does not take, so the request fell back to low: a
   medium profile ran at low.
