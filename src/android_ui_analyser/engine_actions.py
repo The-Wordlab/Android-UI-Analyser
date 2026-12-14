@@ -1809,18 +1809,32 @@ def _scroll_box(
     return boxes[0], True
 
 
+#: A scroll container this tall a share of the screen is treated as drawn under floating bars,
+#: and its vertical swipes stay within this percentage of its height (see `_swipe_path`).
+FULL_SCREEN_SHARE = 0.9
+FULL_SCREEN_SWIPE_PERCENT = 40
+
+
 def _swipe_path(self: Engine, box: Box, direction: str, percent: int) -> tuple[int, int, int, int]:
     """Swipe endpoints spanning *percent* of *box*, inset from its edges.
 
         The inset matters: a gesture that starts on the very edge of a list is grabbed by
         the system's back/notification gestures instead of the list.
+
+        A list that fills the screen's height is swiped over its middle 40% at most. An
+        edge-to-edge app draws its list under the whole screen and floats a top bar and a
+        message field over it, so a 70% swipe started on one of them, which took the touch:
+        on a chat screen `scroll up` and `scroll down` both answered `already-at-end`, where
+        a 40% swipe moved the chat 526 and 403 px (2026-12-14).
         """
     w, h = self.device.window_size()
     x1b, y1b, x2b, y2b = box
+    d = direction.lower()
+    if d in ("up", "down") and y2b - y1b >= h * FULL_SCREEN_SHARE:
+        percent = min(percent, FULL_SCREEN_SWIPE_PERCENT)
     cx, cy = (x1b + x2b) // 2, (y1b + y2b) // 2
     span_x = max(1, int((x2b - x1b) * min(percent, 90) / 200))
     span_y = max(1, int((y2b - y1b) * min(percent, 90) / 200))
-    d = direction.lower()
     if d == "up":
         path = (cx, cy + span_y, cx, cy - span_y)
     elif d == "down":
