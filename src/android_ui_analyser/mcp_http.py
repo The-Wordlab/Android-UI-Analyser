@@ -1,0 +1,477 @@
+"""Serve AUA's MCP tools over streamable HTTP, so agents on other machines can use this one.
+
+Each MCP session runs its own ``aua mcp`` stdio process: an agent connected over HTTP gets
+exactly what a local agent gets, including the cleanup ``aua mcp`` does when its client
+leaves. Callers sign in with Google (accounts of the allowed domains only, see
+``mcp_http_auth``) or send a machine token from ``aua mcp-token add``; only token hashes are
+stored. The ``upload_url`` tool hands out one-time links that put a file (an APK to install)
+on this machine.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import time
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from .atomic import atomic_write_text
+from .config import Config, user_config_path
+
+PUBLIC_URL_ENV = "AUA_MCP_PUBLIC_URL"
+GOOGLE_CLIENT_ID_ENV = "AUA_GOOGLE_CLIENT_ID"
+GOOGLE_CLIENT_SECRET_ENV = "AUA_GOOGLE_CLIENT_SECRET"
+TOKEN_FILE_NAME = "mcp-tokens.json"
+UPLOAD_MAX_BYTES = 2 * 1024**3
+UPLOAD_KEEP_SECONDS = 24 * 3600
+UPLOAD_LINK_SECONDS = 15 * 60
+#: How long a session's `aua mcp` gets to finish its own cleanup (stopping the emulators it
+#: started) after its client leaves, before it is terminated.
+CHILD_EXIT_GRACE_SECONDS = 60.0
+_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_TOKEN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
+_GRANT_FILE = "grant.json"
+
+
+def _digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def _write_private_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+    path.chmod(0o600)
+
+
+# ------------------------------------------------------------------------ machine tokens
+
+
+def token_file() -> Path:
+    return user_config_path().parent / TOKEN_FILE_NAME
+
+
+def load_tokens(path: Path | None = None) -> dict[str, str]:
+    """Token name -> sha256 of the token."""
+    path = path or token_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    return {str(name): str(digest) for name, digest in data.items()}
+
+
+def add_token(name: str, path: Path | None = None) -> str:
+    """Create a token for ``name`` and return it; it is never stored or shown again."""
+    if not _TOKEN_NAME.match(name):
+        raise ValueError(f"invalid token name {name!r}: use letters, digits, . _ @ -")
+    path = path or token_file()
+    tokens = load_tokens(path)
+    if name in tokens:
+        raise ValueError(f"a token named {name!r} already exists; revoke it first")
+    token = secrets.token_urlsafe(32)
+    tokens[name] = _digest(token)
+    _write_private_json(path, tokens)
+    return token
+
+
+def revoke_token(name: str, path: Path | None = None) -> bool:
+    path = path or token_file()
+    tokens = load_tokens(path)
+    if tokens.pop(name, None) is None:
+        return False
+    _write_private_json(path, tokens)
+    return True
+
+
+def token_owner(token: str, tokens: dict[str, str]) -> str | None:
+    digest = _digest(token)
+    for name, known in tokens.items():
+        if hmac.compare_digest(digest, known):
+            return name
+    return None
+
+
+# ------------------------------------------------------------------------------ uploads
+
+
+def uploads_dir(config: Config) -> Path:
+    return Path(config.cache.dir).expanduser() / "uploads"
+
+
+def upload_tool_definition() -> Any:
+    from mcp import types
+
+    return types.Tool(
+        name="upload_url",
+        description=(
+            "Get a one-time link that uploads a file from YOUR machine to the AUA server, "
+            "e.g. an APK to install. Run the returned `curl` command on your machine, then pass "
+            "the returned `path` to install_app. The link expires after 15 minutes and works "
+            "once; the file is deleted after 24 hours."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "File name, e.g. app-debug.apk."},
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def create_upload_link(
+    upload_root: Path, name: str, public_url: str, *, now: float | None = None
+) -> dict[str, Any]:
+    """Reserve ``upload_root/<id>/<name>`` and return the one-time link that fills it."""
+    if not _FILE_NAME.match(name):
+        raise ValueError(f"invalid file name {name!r}: use letters, digits, . _ -")
+    now = time.time() if now is None else now
+    _prune_uploads(upload_root, now)
+    grant_id = uuid.uuid4().hex
+    secret = secrets.token_urlsafe(24)
+    grant_dir = upload_root / grant_id
+    _write_private_json(
+        grant_dir / _GRANT_FILE,
+        {"digest": _digest(secret), "name": name, "expires_at": now + UPLOAD_LINK_SECONDS},
+    )
+    url = f"{public_url.rstrip('/')}/files/{grant_id}/{secret}/{name}"
+    return {
+        "url": url,
+        "curl": f"curl -fsS -T <local file> '{url}'",
+        "path": str(grant_dir / name),
+        "expires_in_s": UPLOAD_LINK_SECONDS,
+    }
+
+
+def claim_upload(
+    upload_root: Path, grant_id: str, secret: str, name: str, *, now: float | None = None
+) -> Path | None:
+    """Use up a link: the target path if ``secret`` matches an unexpired, unused grant."""
+    if not re.fullmatch(r"[0-9a-f]{32}", grant_id) or not _FILE_NAME.match(name):
+        return None
+    grant_path = upload_root / grant_id / _GRANT_FILE
+    try:
+        grant = json.loads(grant_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    now = time.time() if now is None else now
+    valid = (
+        grant.get("name") == name
+        and float(grant.get("expires_at", 0)) > now
+        and hmac.compare_digest(_digest(secret), str(grant.get("digest", "")))
+    )
+    if not valid:
+        return None
+    grant_path.unlink()
+    return grant_path.parent / name
+
+
+def _prune_uploads(directory: Path, now: float) -> None:
+    for entry in directory.iterdir() if directory.is_dir() else ():
+        try:
+            if now - entry.stat().st_mtime > UPLOAD_KEEP_SECONDS:
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+        except OSError:
+            continue
+
+
+# ------------------------------------------------------------------------ child server
+
+
+class _StdioChildApp:
+    """Stands in for the MCP ``Server`` the session manager runs once per session.
+
+    Instead of serving tools in this process it starts ``command`` (``aua mcp``) and relays
+    JSON-RPC messages between the HTTP session and the child's stdin/stdout.
+    """
+
+    def __init__(
+        self,
+        command: Sequence[str],
+        *,
+        env: dict[str, str] | None = None,
+        exit_grace: float = CHILD_EXIT_GRACE_SECONDS,
+    ):
+        self.command = list(command)
+        self.env = env
+        self.exit_grace = exit_grace
+
+    def create_initialization_options(self) -> None:
+        return None
+
+    async def run(
+        self, read_stream: Any, write_stream: Any, _options: Any, stateless: bool = False
+    ) -> None:
+        import anyio
+        from anyio.streams.text import TextReceiveStream
+        from mcp import types
+        from mcp.shared.message import SessionMessage
+
+        env = {**os.environ, **(self.env or {})}
+        process = await anyio.open_process(self.command, env=env, stderr=sys.stderr)
+        assert process.stdin is not None and process.stdout is not None
+        stdin, stdout = process.stdin, process.stdout
+        try:
+            async with anyio.create_task_group() as group:
+
+                async def to_child() -> None:
+                    async for message in read_stream:
+                        if isinstance(message, Exception):
+                            continue
+                        line = message.message.model_dump_json(by_alias=True, exclude_none=True)
+                        await stdin.send((line + "\n").encode("utf-8"))
+                    group.cancel_scope.cancel()
+
+                async def from_child() -> None:
+                    buffer = ""
+                    async for chunk in TextReceiveStream(stdout):
+                        buffer += chunk
+                        *lines, buffer = buffer.split("\n")
+                        for line in lines:
+                            if not line.strip():
+                                continue
+                            try:
+                                message = types.JSONRPCMessage.model_validate_json(line)
+                            except ValueError:
+                                print(
+                                    f"aua mcp --http: dropped a non-JSON line: {line[:200]}",
+                                    file=sys.stderr,
+                                )
+                                continue
+                            await write_stream.send(SessionMessage(message))
+                    group.cancel_scope.cancel()
+
+                group.start_soon(to_child)
+                group.start_soon(from_child)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await _stop_child(process, self.exit_grace)
+
+
+async def _stop_child(process: Any, grace: float) -> None:
+    """Close the child's stdin so `aua mcp` cleans up and exits; force it only if it hangs."""
+    import contextlib
+
+    import anyio
+
+    with contextlib.suppress(Exception):
+        await process.stdin.aclose()
+    with anyio.move_on_after(grace):
+        await process.wait()
+        return
+    with contextlib.suppress(ProcessLookupError):
+        process.terminate()
+    with anyio.move_on_after(5):
+        await process.wait()
+        return
+    with contextlib.suppress(ProcessLookupError):
+        process.kill()
+
+
+def default_child_command(global_args: Sequence[str], tool_profile: str) -> list[str]:
+    """``aua [global args] mcp --tool-profile X`` from this interpreter's environment."""
+    script = Path(sys.executable).with_name("aua")
+    aua = str(script) if script.exists() else (shutil.which("aua") or "aua")
+    return [aua, *global_args, "mcp", "--tool-profile", tool_profile]
+
+
+# ---------------------------------------------------------------------------------- app
+
+
+class _StaticTokenVerifier:
+    """Machine tokens only (no Google sign-in configured)."""
+
+    def __init__(self, token_path: Path | None):
+        self.token_path = token_path
+
+    async def verify_token(self, token: str) -> Any:
+        return machine_access_token(token, self.token_path)
+
+
+def machine_access_token(token: str, token_path: Path | None) -> Any:
+    from mcp.server.auth.provider import AccessToken
+
+    name = token_owner(token, load_tokens(token_path))
+    if name is None:
+        return None
+    return AccessToken(
+        token=token, client_id="aua-machine-token", scopes=[], subject=f"token:{name}"
+    )
+
+
+class _McpEndpoint:
+    """Raw ASGI endpoint, so Starlette routes ``/mcp`` without a trailing-slash redirect."""
+
+    def __init__(self, manager: Any):
+        self.manager = manager
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        await self.manager.handle_request(scope, receive, send)
+
+
+def build_app(
+    *,
+    child_command: Sequence[str],
+    upload_root: Path,
+    public_url: str,
+    token_path: Path | None = None,
+    google: Any | None = None,
+    idle_timeout: float | None = 3600.0,
+    child_exit_grace: float = CHILD_EXIT_GRACE_SECONDS,
+) -> Any:
+    """The ASGI app: ``/mcp``, OAuth routes when ``google`` is set, uploads and ``/healthz``.
+
+    ``google`` is a :class:`mcp_http_auth.GoogleSettings`; without it only machine tokens work.
+    """
+    from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
+    from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+    from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from pydantic import AnyHttpUrl
+    from starlette.applications import Starlette
+    from starlette.middleware import Middleware
+    from starlette.middleware.authentication import AuthenticationMiddleware
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse, Response
+    from starlette.routing import Route
+
+    public_url = public_url.rstrip("/")
+    manager = StreamableHTTPSessionManager(
+        app=_StdioChildApp(  # type: ignore[arg-type]
+            child_command, env={PUBLIC_URL_ENV: public_url}, exit_grace=child_exit_grace
+        ),
+        session_idle_timeout=idle_timeout,
+    )
+    routes: list[Any] = []
+    resource_metadata_url = None
+    if google is not None:
+        from .mcp_http_auth import GoogleAuthProvider, auth_routes
+
+        provider = GoogleAuthProvider(google, public_url=public_url, token_path=token_path)
+        verifier: Any = provider.token_verifier()
+        resource_url = AnyHttpUrl(f"{public_url}/mcp")
+        resource_metadata_url = build_resource_metadata_url(resource_url)
+        routes += auth_routes(provider)
+        routes += create_protected_resource_routes(
+            resource_url=resource_url,
+            authorization_servers=[AnyHttpUrl(public_url)],
+            resource_name="AUA",
+        )
+    else:
+        verifier = _StaticTokenVerifier(token_path)
+
+    async def upload(request: Request) -> Response:
+        params = request.path_params
+        target = claim_upload(upload_root, params["grant"], params["secret"], params["name"])
+        if target is None:
+            return JSONResponse(
+                {
+                    "error": "invalid or expired upload link",
+                    "hint": "Ask the upload_url tool for a new one.",
+                },
+                status_code=404,
+            )
+        size = 0
+        with target.open("wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > UPLOAD_MAX_BYTES:
+                    break
+                out.write(chunk)
+        if size > UPLOAD_MAX_BYTES:
+            shutil.rmtree(target.parent, ignore_errors=True)
+            return JSONResponse({"error": "file too large"}, status_code=413)
+        return JSONResponse({"path": str(target), "bytes": size})
+
+    async def healthz(_request: Request) -> JSONResponse:
+        from . import __version__
+
+        return JSONResponse({"status": "ok", "version": __version__})
+
+    @asynccontextmanager
+    async def lifespan(_app: Any) -> AsyncIterator[None]:
+        async with manager.run():
+            yield
+
+    routes += [
+        Route("/healthz", healthz, methods=["GET"]),
+        Route("/files/{grant}/{secret}/{name}", upload, methods=["PUT"]),
+        Route(
+            "/mcp",
+            RequireAuthMiddleware(_McpEndpoint(manager), [], resource_metadata_url),
+            methods=["GET", "POST", "DELETE"],
+        ),
+    ]
+    return Starlette(
+        routes=routes,
+        middleware=[
+            Middleware(AuthenticationMiddleware, backend=BearerAuthBackend(verifier)),
+            Middleware(AuthContextMiddleware),
+        ],
+        lifespan=lifespan,
+    )
+
+
+def serve(
+    config: Config,
+    *,
+    host: str,
+    port: int,
+    tool_profile: str,
+    public_url: str | None = None,
+    allowed_domains: Sequence[str] = (),
+    global_args: Sequence[str] = (),
+    idle_timeout: float | None = 3600.0,
+) -> None:
+    """Run the HTTP server until interrupted (``aua mcp --http``)."""
+    import uvicorn
+
+    from .errors import ConfigError
+    from .mcp_http_auth import GoogleSettings
+
+    google_id = os.environ.get(GOOGLE_CLIENT_ID_ENV, "").strip()
+    google_secret = os.environ.get(GOOGLE_CLIENT_SECRET_ENV, "").strip()
+    google = None
+    if google_id or google_secret:
+        if not (google_id and google_secret):
+            raise ConfigError(
+                "Google sign-in needs both a client id and a secret",
+                hint=f"Set {GOOGLE_CLIENT_ID_ENV} and {GOOGLE_CLIENT_SECRET_ENV}.",
+            )
+        if not allowed_domains:
+            raise ConfigError(
+                "Google sign-in needs at least one allowed domain",
+                hint="Pass --allow-domain example.com; other Google accounts are refused.",
+            )
+        google = GoogleSettings(
+            client_id=google_id,
+            client_secret=google_secret,
+            allowed_domains=tuple(d.lower() for d in allowed_domains),
+        )
+    elif not load_tokens():
+        raise ConfigError(
+            "nobody could connect: no Google sign-in and no machine tokens",
+            hint=(
+                f"Set {GOOGLE_CLIENT_ID_ENV}/{GOOGLE_CLIENT_SECRET_ENV} with --allow-domain, "
+                "or create a token with `aua mcp-token add <name>`."
+            ),
+        )
+    app = build_app(
+        child_command=default_child_command(global_args, tool_profile),
+        upload_root=uploads_dir(config),
+        public_url=public_url or f"http://{host}:{port}",
+        google=google,
+        idle_timeout=idle_timeout,
+    )
+    uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True)

@@ -743,6 +743,13 @@ so they do not drift from the CLI/MCP capability contract. After upgrading, re-r
 client at `uvx aua mcp`, at a global `aua` install, or copy the repository's
 [`.mcp.json`](.mcp.json) configuration to let `uvx` run the pinned release.
 
+### Share one AUA machine with a team
+
+`aua mcp --http` serves the same tools over HTTP, so agents on other machines use this machine's
+emulators and browsers. People sign in with Google (allowed Workspace domains only) or use a
+machine token, each session runs its own `aua mcp`, and an `upload_url` tool brings APKs over.
+Setup, Cloudflare Tunnel and a launchd service: [docs/remote-mcp.md](docs/remote-mcp.md).
+
 ---
 
 ## Escalation ladder (cost-aware routing)
