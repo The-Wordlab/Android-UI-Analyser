@@ -205,7 +205,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "huggingface-hub", marker = "extra == 'omniparser'", specifier = ">=0.23" },
     { name = "lxml", marker = "extra == 'lxml'", specifier = ">=5.0" },
-    { name = "mcp", specifier = ">=1.2,<2" },
+    { name = "mcp", specifier = ">=1.29,<2" },
     { name = "mitmproxy", marker = "extra == 'proxy'", specifier = ">=10.0" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'functiongemma'", specifier = "==0.31.3" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'hybrid-policy'", specifier = "==0.31.3" },

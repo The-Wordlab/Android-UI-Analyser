@@ -11,6 +11,16 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `aua mcp --http` serves AUA's MCP tools over HTTP, so a team can share one machine's
+  emulators and browsers. Each MCP session runs its own `aua mcp`, so a remote agent gets what a
+  local one gets, cleanup included. People sign in with Google, limited to the Workspace domains
+  given with `--allow-domain`; scripts use tokens from `aua mcp-token add`. Over HTTP the
+  `upload_url` tool returns a one-time `curl` link that brings a file, such as an APK, onto the
+  server. Setup, Cloudflare Tunnel and a launchd service: `docs/remote-mcp.md`. Needs `mcp`
+  1.29 or later.
+
 ### Fixed
 
 - A scroll on a list that fills the screen now moves it. An edge-to-edge app draws its list under

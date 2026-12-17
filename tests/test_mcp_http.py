@@ -1,0 +1,377 @@
+"""`aua mcp --http`: tokens, one-time uploads, the per-session relay and Google sign-in."""
+
+from __future__ import annotations
+
+import json
+import socket
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import anyio
+import httpx
+import pytest
+import uvicorn
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+from mcp.shared.memory import create_connected_server_and_client_session
+from typer.testing import CliRunner
+
+from android_ui_analyser import mcp_http, mcp_server
+from android_ui_analyser.cli import app
+from android_ui_analyser.engine import Engine
+from android_ui_analyser.mcp_http_auth import GoogleAuthProvider, GoogleSettings, SignInRefused
+from conftest import FakeDevice, make_config
+
+# A stand-in for `aua mcp`: one tool that echoes the environment the relay gave it.
+_FAKE_SERVER = textwrap.dedent(
+    """
+    import os
+    import anyio
+    from mcp import types
+    from mcp.server.lowlevel import Server
+    from mcp.server.stdio import stdio_server
+
+    server = Server("fake-aua")
+
+    @server.list_tools()
+    async def list_tools():
+        return [types.Tool(name="whoami", description="", inputSchema={"type": "object"})]
+
+    @server.call_tool()
+    async def call_tool(name, arguments):
+        text = os.environ.get("AUA_MCP_PUBLIC_URL", "") + "|" + str(os.getpid())
+        return [types.TextContent(type="text", text=text)]
+
+    async def main():
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
+
+    anyio.run(main)
+    """
+)
+
+
+# ------------------------------------------------------------------------------- tokens
+
+
+def test_tokens_are_stored_as_hashes_in_a_private_file(tmp_path):
+    path = tmp_path / "tokens.json"
+    token = mcp_http.add_token("ci", path)
+
+    assert token not in path.read_text()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert mcp_http.token_owner(token, mcp_http.load_tokens(path)) == "ci"
+    assert mcp_http.token_owner(token + "x", mcp_http.load_tokens(path)) is None
+    with pytest.raises(ValueError, match="already exists"):
+        mcp_http.add_token("ci", path)
+
+    assert mcp_http.revoke_token("ci", path) is True
+    assert mcp_http.token_owner(token, mcp_http.load_tokens(path)) is None
+    assert mcp_http.revoke_token("ci", path) is False
+
+
+def test_token_cli_prints_the_token_once_and_lists_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    runner = CliRunner()
+
+    added = runner.invoke(app, ["mcp-token", "add", "ci"])
+    assert added.exit_code == 0, added.output
+    token = json.loads(added.output)["token"]
+    assert token not in mcp_http.token_file().read_text()
+
+    assert json.loads(runner.invoke(app, ["mcp-token", "list"]).output) == {"names": ["ci"]}
+    assert runner.invoke(app, ["mcp-token", "revoke", "ci"]).exit_code == 0
+    assert runner.invoke(app, ["mcp-token", "revoke", "ci"]).exit_code == 2
+
+
+def test_http_mode_refuses_to_start_when_nobody_could_connect(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: pytest.fail("started the server"))
+
+    result = CliRunner().invoke(app, ["mcp", "--http"])
+    assert result.exit_code != 0
+    assert "no Google sign-in and no machine tokens" in result.output
+
+
+def test_google_sign_in_requires_an_allowed_domain(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv(mcp_http.GOOGLE_CLIENT_ID_ENV, "id")
+    monkeypatch.setenv(mcp_http.GOOGLE_CLIENT_SECRET_ENV, "secret")
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: pytest.fail("started the server"))
+
+    result = CliRunner().invoke(app, ["mcp", "--http"])
+    assert result.exit_code != 0
+    assert "allowed domain" in result.output
+
+
+# ------------------------------------------------------------------------------ uploads
+
+
+def test_an_upload_link_works_once_and_only_for_its_name(tmp_path):
+    link = mcp_http.create_upload_link(tmp_path, "app.apk", "https://aua.example.com/")
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    assert link["url"].startswith("https://aua.example.com/files/")
+    assert mcp_http.claim_upload(tmp_path, grant, secret + "x", name) is None
+    assert mcp_http.claim_upload(tmp_path, grant, secret, "other.apk") is None
+    target = mcp_http.claim_upload(tmp_path, grant, secret, name)
+    assert target is not None and str(target) == link["path"]
+    assert mcp_http.claim_upload(tmp_path, grant, secret, name) is None
+
+
+def test_an_upload_link_expires(tmp_path):
+    link = mcp_http.create_upload_link(tmp_path, "app.apk", "http://h", now=1000.0)
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    later = 1000.0 + mcp_http.UPLOAD_LINK_SECONDS + 1
+    assert mcp_http.claim_upload(tmp_path, grant, secret, name, now=later) is None
+
+
+@pytest.mark.parametrize("name", ["../x.apk", ".hidden", "a/b.apk", ""])
+def test_upload_names_cannot_escape_the_upload_folder(tmp_path, name):
+    with pytest.raises(ValueError):
+        mcp_http.create_upload_link(tmp_path, name, "http://h")
+
+
+def test_over_http_the_catalogue_swaps_the_desktop_dialog_for_uploads(tmp_path, monkeypatch):
+    monkeypatch.setenv(mcp_http.PUBLIC_URL_ENV, "https://aua.example.com")
+    config = make_config()
+    config.cache.dir = str(tmp_path)
+    server = mcp_server.build_server(Engine(config, device=FakeDevice()))
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "upload_url" in names and "credential_request" not in names
+            result = await client.call_tool("upload_url", {"name": "app.apk"})
+            link = json.loads(result.content[0].text)
+            assert link["url"].startswith("https://aua.example.com/files/")
+            assert link["path"].startswith(str(tmp_path / "uploads"))
+
+    anyio.run(run)
+
+
+# ------------------------------------------------------------------------- the relay
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@pytest.fixture
+def http_server(tmp_path):
+    script = tmp_path / "fake_aua.py"
+    script.write_text(_FAKE_SERVER)
+    token_path = tmp_path / "tokens.json"
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    asgi = mcp_http.build_app(
+        child_command=[sys.executable, str(script)],
+        upload_root=tmp_path / "uploads",
+        public_url=base,
+        token_path=token_path,
+        child_exit_grace=5,
+    )
+    server = uvicorn.Server(uvicorn.Config(asgi, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 10
+    while not server.started:
+        assert time.time() < deadline, "server did not start"
+        time.sleep(0.05)
+    yield base, token_path, tmp_path / "uploads"
+    server.should_exit = True
+    thread.join(timeout=15)
+
+
+def _session_text(base: str, token: str) -> tuple[list[str], str]:
+    async def run():
+        headers = {"Authorization": f"Bearer {token}"}
+        async with (
+            streamablehttp_client(f"{base}/mcp", headers=headers) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = [tool.name for tool in (await session.list_tools()).tools]
+            result = await session.call_tool("whoami", {})
+            return tools, result.content[0].text
+
+    return anyio.run(run)
+
+
+def test_each_session_gets_its_own_aua_mcp_process(http_server):
+    base, token_path, _ = http_server
+    token = mcp_http.add_token("alice", token_path)
+
+    tools, first = _session_text(base, token)
+    _, second = _session_text(base, token)
+
+    assert tools == ["whoami"]
+    url, pid = first.split("|")
+    assert url == base
+    assert pid != second.split("|")[1]
+
+
+def test_mcp_needs_a_known_token(http_server):
+    base, token_path, _ = http_server
+    mcp_http.add_token("alice", token_path)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+    missing = httpx.post(f"{base}/mcp", json=body)
+    wrong = httpx.post(f"{base}/mcp", json=body, headers={"Authorization": "Bearer nope"})
+
+    assert missing.status_code == 401 and wrong.status_code == 401
+    assert missing.headers["www-authenticate"].startswith("Bearer")
+
+
+def test_a_file_arrives_through_its_upload_link_once(http_server):
+    base, _, upload_root = http_server
+    link = mcp_http.create_upload_link(upload_root, "app.apk", base)
+
+    first = httpx.put(link["url"], content=b"apk-bytes")
+    again = httpx.put(link["url"], content=b"other")
+
+    assert first.status_code == 200, first.text
+    assert Path(link["path"]).read_bytes() == b"apk-bytes"
+    assert again.status_code == 404
+    assert httpx.get(f"{base}/healthz").json()["status"] == "ok"
+
+
+# ------------------------------------------------------------------------ Google sign-in
+
+
+class _FakeGoogle:
+    """Answers the token and userinfo calls the provider makes."""
+
+    def __init__(self, account: dict):
+        self.account = account
+
+    def __call__(self):
+        account = self.account
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/token":
+                assert parse_qs(request.content.decode())["code"] == ["google-code"]
+                return httpx.Response(200, json={"access_token": "google-access"})
+            assert request.headers["authorization"] == "Bearer google-access"
+            return httpx.Response(200, json=account)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def _provider(tmp_path, account: dict) -> GoogleAuthProvider:
+    return GoogleAuthProvider(
+        GoogleSettings(client_id="gid", client_secret="gsecret", allowed_domains=("example.com",)),
+        public_url="https://aua.example.com",
+        token_path=tmp_path / "tokens.json",
+        state_path=tmp_path / "oauth.json",
+        http_client=_FakeGoogle(account),
+    )
+
+
+async def _sign_in(provider: GoogleAuthProvider) -> tuple[object, str]:
+    from mcp.server.auth.provider import AuthorizationParams
+    from mcp.shared.auth import OAuthClientInformationFull
+    from pydantic import AnyUrl
+
+    client = OAuthClientInformationFull(
+        client_id="claude", redirect_uris=[AnyUrl("http://localhost:9999/cb")]
+    )
+    await provider.register_client(client)
+    params = AuthorizationParams(
+        state="client-state",
+        scopes=[],
+        code_challenge="challenge",
+        redirect_uri=AnyUrl("http://localhost:9999/cb"),
+        redirect_uri_provided_explicitly=True,
+    )
+    google_url = await provider.authorize(client, params)
+    query = parse_qs(urlparse(google_url).query)
+    assert query["hd"] == ["example.com"]
+    assert query["redirect_uri"] == ["https://aua.example.com/oauth/google/callback"]
+    back = await provider.complete_google_login(query["state"][0], "google-code")
+    return client, back
+
+
+def test_an_allowed_workspace_account_signs_in_and_keeps_its_tokens(tmp_path):
+    account = {"email": "Alice@Example.com", "email_verified": True, "hd": "example.com"}
+    provider = _provider(tmp_path, account)
+
+    async def run():
+        client, back = await _sign_in(provider)
+        query = parse_qs(urlparse(back).query)
+        assert back.startswith("http://localhost:9999/cb") and query["state"] == ["client-state"]
+        code = await provider.load_authorization_code(client, query["code"][0])
+        tokens = await provider.exchange_authorization_code(client, code)
+        assert await provider.load_authorization_code(client, query["code"][0]) is None
+
+        restarted = _provider(tmp_path, account)
+        access = await restarted.load_access_token(tokens.access_token)
+        assert access.subject == "alice@example.com"
+        refresh = await restarted.load_refresh_token(client, tokens.refresh_token)
+        renewed = await restarted.exchange_refresh_token(client, refresh, [])
+        assert await restarted.load_refresh_token(client, tokens.refresh_token) is None
+        assert (
+            await restarted.load_access_token(renewed.access_token)
+        ).subject == "alice@example.com"
+        assert tokens.access_token not in (tmp_path / "oauth.json").read_text()
+
+    anyio.run(run)
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"email": "bob@gmail.com", "email_verified": True},
+        {"email": "eve@other.com", "email_verified": True, "hd": "other.com"},
+        {"email": "carol@example.com", "email_verified": False, "hd": "example.com"},
+        {"email": "dave@elsewhere.com", "email_verified": True, "hd": "example.com"},
+    ],
+)
+def test_other_google_accounts_are_refused(tmp_path, account):
+    provider = _provider(tmp_path, account)
+
+    with pytest.raises(SignInRefused):
+        anyio.run(_sign_in, provider)
+
+
+def test_machine_tokens_still_work_beside_google_sign_in(tmp_path):
+    provider = _provider(tmp_path, {})
+    token = mcp_http.add_token("ci", tmp_path / "tokens.json")
+
+    access = anyio.run(provider.load_access_token, token)
+    assert access.subject == "token:ci"
+    assert anyio.run(provider.load_access_token, "unknown") is None
+
+
+def test_clients_find_the_sign_in_from_the_mcp_endpoint(tmp_path):
+    from starlette.testclient import TestClient
+
+    google = GoogleSettings(
+        client_id="gid", client_secret="gsecret", allowed_domains=("example.com",)
+    )
+    asgi = mcp_http.build_app(
+        child_command=["true"],
+        upload_root=tmp_path / "uploads",
+        public_url="https://aua.example.com",
+        token_path=tmp_path / "tokens.json",
+        google=google,
+    )
+    with TestClient(asgi, base_url="https://aua.example.com") as client:
+        denied = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        assert denied.status_code == 401
+        assert "/.well-known/oauth-protected-resource/mcp" in denied.headers["www-authenticate"]
+        resource = client.get("/.well-known/oauth-protected-resource/mcp").json()
+        assert resource["authorization_servers"] == ["https://aua.example.com/"]
+        server = client.get("/.well-known/oauth-authorization-server").json()
+        assert server["registration_endpoint"] == "https://aua.example.com/register"
+        callback = client.get("/oauth/google/callback?state=unknown&code=x")
+        assert callback.status_code == 403

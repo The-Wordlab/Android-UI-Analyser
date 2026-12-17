@@ -11844,11 +11844,101 @@ def mcp(
         envvar="AUA_MCP_TOOL_PROFILE",
         help="Tool catalogue: full (compatible default), or focused web UI/session/browser tools.",
     ),
+    http: bool = typer.Option(
+        False,
+        "--http",
+        help="Serve over HTTP for agents on other machines (docs/remote-mcp.md) instead of stdio.",
+    ),
+    host: str = typer.Option("127.0.0.1", "--host", help="With --http: address to listen on."),
+    port: int = typer.Option(8765, "--port", help="With --http: port to listen on."),
+    public_url: str | None = typer.Option(
+        None,
+        "--public-url",
+        envvar="AUA_MCP_PUBLIC_URL",
+        help="With --http: the address clients use, e.g. https://aua.example.com (default http://HOST:PORT).",
+    ),
+    allow_domain: list[str] = typer.Option(
+        [],
+        "--allow-domain",
+        help="With --http and Google sign-in: a Google Workspace domain that may sign in (repeatable).",
+    ),
+    idle_timeout: int = typer.Option(
+        3600, "--idle-timeout", help="With --http: end a session after this many idle seconds."
+    ),
 ) -> None:
-    """Run the MCP server over stdio (exposes the engine as MCP tools, §11)."""
-    from . import mcp_server
+    """Run the MCP server over stdio (exposes the engine as MCP tools, §11), or over HTTP."""
+    opts = _opts(ctx)
+    if not http:
+        from . import mcp_server
 
-    mcp_server.run_stdio(_opts(ctx).load(), tool_profile=tool_profile)
+        mcp_server.run_stdio(opts.load(), tool_profile=tool_profile)
+        return
+    from . import mcp_http
+
+    global_args: list[str] = []
+    if opts.config:
+        global_args += ["--config", opts.config]
+    if opts.profile:
+        global_args += ["--profile", opts.profile]
+    try:
+        mcp_http.serve(
+            opts.load(),
+            host=host,
+            port=port,
+            tool_profile=tool_profile.value,
+            public_url=public_url,
+            allowed_domains=allow_domain,
+            global_args=global_args,
+            idle_timeout=idle_timeout,
+        )
+    except AuaError as err:
+        emit_error(err)
+        raise typer.Exit(int(err.exit_code)) from err
+
+
+mcp_token_app = typer.Typer(
+    help="Machine tokens for `aua mcp --http`: for scripts and for setups without Google sign-in.",
+    no_args_is_help=True,
+)
+app.add_typer(mcp_token_app, name="mcp-token")
+
+
+@mcp_token_app.command("add")
+def mcp_token_add(name: str = typer.Argument(..., help="Who the token is for, e.g. ci or alice.")) -> None:
+    """Create a token and print it once; only its hash is kept."""
+    import json
+
+    from . import mcp_http
+
+    try:
+        token = mcp_http.add_token(name)
+    except ValueError as err:
+        emit_error(UsageError(str(err)))
+        raise typer.Exit(int(ExitCode.USAGE)) from err
+    typer.echo(json.dumps({"name": name, "token": token, "file": str(mcp_http.token_file())}))
+
+
+@mcp_token_app.command("list")
+def mcp_token_list() -> None:
+    """List token names."""
+    import json
+
+    from . import mcp_http
+
+    typer.echo(json.dumps({"names": sorted(mcp_http.load_tokens())}))
+
+
+@mcp_token_app.command("revoke")
+def mcp_token_revoke(name: str = typer.Argument(..., help="Token name to revoke.")) -> None:
+    """Revoke a token; new requests with it are refused at once."""
+    import json
+
+    from . import mcp_http
+
+    if not mcp_http.revoke_token(name):
+        emit_error(UsageError(f"no token named {name!r}"))
+        raise typer.Exit(int(ExitCode.USAGE))
+    typer.echo(json.dumps({"revoked": name}))
 
 
 # ------------------------------------------------------------------- entry point
