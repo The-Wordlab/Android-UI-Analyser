@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-17
+
 ### Added
 
 - `aua mcp --http` serves AUA's MCP tools over HTTP, so a team can share one machine's
@@ -2415,5 +2417,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.52.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.52.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.53.0...HEAD
 [0.53.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.53.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.54.0
