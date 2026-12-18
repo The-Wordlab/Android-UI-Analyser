@@ -39,6 +39,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- Over `aua mcp --http`, `prepare_answer` and a caller-driven `prepare_run` hand back MCP
+  calls (`session_start` with the contract YAML, `screen_record_start`/`stop`,
+  `session_finish`, `prepare_run`) instead of `aua` commands the remote agent cannot run.
 - Over `aua mcp --http`, `upload_url` puts the file in the connection's workspace, in the
   folder `path` names, and with `unzip: true` extracts a `.zip` next to it, so an iOS `.app`,
   a report or a project folder can come over. `download_url` takes a folder and serves it as a

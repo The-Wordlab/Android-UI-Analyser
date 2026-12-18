@@ -208,6 +208,27 @@ def test_the_manual_plan_matches_the_seeding_that_was_agreed(tmp_path, seeding: 
     assert plan["setup"] == SCENARIO["setup"]
 
 
+def test_over_http_the_manual_plan_is_mcp_calls(tmp_path) -> None:
+    contract = tmp_path / "badge.yaml"
+    contract.write_text("checkpoints: []\n")
+    scenario = {**SCENARIO, "contract": str(contract)}
+    environ = {"AUA_MCP_PUBLIC_URL": "https://aua.example.com"}
+
+    plan = run_scenario(make_config(), scenario, output=".aua-runs/badge", environ=environ)
+
+    assert [call["tool"] for call in plan["commands"]] == [
+        "session_start",
+        "screen_record_start",
+        "screen_record_stop",
+        "session_finish",
+    ]
+    start = plan["commands"][0]["arguments"]
+    assert start["contract_yaml"] == "checkpoints: []\n"
+    assert start["artifacts_dir"] == ".aua-runs/badge" and start["evidence"] == "all"
+    assert start["apk"] == "/tmp/app-debug.apk" and "fresh" not in start
+    assert plan["drive"]
+
+
 def test_a_flag_gated_surface_and_its_setup_flow_reach_the_invocation(tmp_path) -> None:
     # A flag-gated surface is simply absent without its flag, and an absent surface looks exactly
     # like a broken one. Found on the first real app: the tab under test did not exist at all.
