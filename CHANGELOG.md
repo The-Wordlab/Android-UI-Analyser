@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-18
+
 ### Fixed
 
 - After a `session_start` that failed and stopped the emulator it had booted, the next
@@ -2564,5 +2566,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.56.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.57.0...HEAD
 [0.57.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.57.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.57.1
