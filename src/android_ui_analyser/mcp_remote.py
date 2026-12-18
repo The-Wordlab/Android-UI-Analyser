@@ -11,6 +11,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from .config import Config
 from .errors import UsageError
@@ -96,4 +97,24 @@ def _inside(arg: str, value: Any, workspace: Path, roots: list[Path]) -> str:
         f"{arg} {value!r} is outside the files this connection may use",
         hint="Give a path relative to the session workspace, and bring files from your "
         "machine with upload_url.",
+    )
+
+
+def check_link(uri: str) -> None:
+    """In server mode, refuse a file: link outside the connection's folder: the browser or
+    simulator opening it runs on the server and would show the server's own files."""
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not workspace:
+        return
+    target = uri.strip()
+    if target.casefold().startswith("view-source:"):
+        target = target[len("view-source:"):]
+    parsed = urlsplit(target)
+    if parsed.scheme.casefold() != "file":
+        return
+    if Path(unquote(parsed.path)).resolve().is_relative_to(Path(workspace).resolve()):
+        return
+    raise UsageError(
+        f"{uri!r} opens a file on the server outside this connection's folder",
+        hint="Serve the page over http(s), or upload it with upload_url and open it from there.",
     )

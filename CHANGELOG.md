@@ -11,6 +11,21 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `device.reserved` lists targets AUA never picks by itself, by id or name: an iOS simulator's
+  name or UDID, an Android emulator's AVD name or serial. On a host shared with CI, the runners'
+  own simulators and emulator stay theirs. A target named explicitly with `serial` is still used.
+- `session_start` over MCP takes `url` for platform `web`: the page the browser opens. A web
+  session without one, and none in the server's config, is refused with that hint instead of
+  `platform 'web' does not support capability 'virtual_targets'`.
+
+### Security
+
+- On `aua mcp --http`, a `file:` link (also behind `view-source:`) opens only inside the
+  connection's own folder. The browser or simulator runs on the server, so a link to any other
+  file showed the server's files to the agent.
+
 ## [0.57.1] - 2026-12-18
 
 ### Fixed

@@ -14,7 +14,13 @@ from android_ui_analyser import mcp_http, mcp_server
 from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import DeviceError, UsageError
-from android_ui_analyser.mcp_remote import DESKTOP_WINDOWS, INPUT_PATHS, OUTPUT_PATHS, confine
+from android_ui_analyser.mcp_remote import (
+    DESKTOP_WINDOWS,
+    INPUT_PATHS,
+    OUTPUT_PATHS,
+    check_link,
+    confine,
+)
 from android_ui_analyser.platforms.macos import MacPlatform
 from android_ui_analyser.platforms.web import WebPlatform
 from conftest import FakeDevice, make_config
@@ -204,3 +210,28 @@ def test_the_mac_desktop_is_not_served(tmp_path: Path, monkeypatch: pytest.Monke
 
     with pytest.raises(UsageError, match="macOS"):
         MacPlatform(_platform_config(tmp_path, "macos")).connect()
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["file:///etc/hosts", "FILE:///Users/someone/.ssh/id_ed25519", "view-source:file:///etc/hosts"],
+)
+def test_a_server_file_link_outside_the_workspace_is_refused(tmp_path, monkeypatch, uri):
+    monkeypatch.setenv(mcp_http.WORKSPACE_ENV, str(tmp_path))
+
+    with pytest.raises(UsageError, match="outside this connection's folder"):
+        check_link(uri)
+
+
+def test_links_to_the_web_and_to_the_workspace_open(tmp_path, monkeypatch):
+    monkeypatch.setenv(mcp_http.WORKSPACE_ENV, str(tmp_path))
+
+    check_link("https://example.com/page")
+    check_link("myapp://settings")
+    check_link((tmp_path / "page.html").as_uri())
+
+
+def test_without_a_remote_workspace_any_link_opens(monkeypatch):
+    monkeypatch.delenv(mcp_http.WORKSPACE_ENV, raising=False)
+
+    check_link("file:///etc/hosts")

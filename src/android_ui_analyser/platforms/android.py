@@ -336,6 +336,14 @@ class AndroidPlatform(PlatformAdapter):
         )
         return list(devices)
 
+    def target_names(self, target: DiscoveredTarget) -> list[str]:
+        if not target.serial.startswith("emulator-"):
+            return super().target_names(target)
+        from ..emulator import avd_name_of_serial
+
+        avd = avd_name_of_serial(target.serial)
+        return [avd] if avd else []
+
     def target_preference(self, target: DiscoveredTarget) -> int:
         # Prefer a disposable emulator over a physical USB phone when the user did not pin one.
         return 0 if target.serial.startswith("emulator-") else 1

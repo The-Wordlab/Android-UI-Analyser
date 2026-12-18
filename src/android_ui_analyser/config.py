@@ -53,6 +53,9 @@ class DeviceCfg(BaseModel):
     # Strategy name registered in ``aua.platforms``. Android, iOS and web are built in.
     platform: str = "android"
     serial: str | None = None  # null = auto-detect
+    # Targets AUA never picks by itself, by id or name: on a shared host, the CI runners' own
+    # simulators or emulator. Naming one explicitly with `serial` still reaches it.
+    reserved: list[str] = Field(default_factory=list)
     backend: str = "uiautomator2"  # uiautomator2 | accessibility (future)
     # Drop non-visible nodes in dump_hierarchy — smaller XML on deep trees.
     compressed_hierarchy: bool = True
@@ -1169,6 +1172,7 @@ def default_config_yaml() -> str:
 device:
   platform: android        # strategy registered through the aua.platforms entry-point group
   serial: null            # null = auto-detect the only/first device
+  reserved: []            # ids or names AUA never picks by itself, e.g. CI's simulators
   backend: uiautomator2   # uiautomator2 | accessibility (future)
   compressed_hierarchy: true  # drop non-visible nodes (smaller dumps)
 
