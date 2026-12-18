@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-18
+
 ### Changed
 
 - MCP results no longer attach the frame of an analyze or action result as an inline image.
@@ -2613,5 +2615,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.58.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.58.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.59.0...HEAD
 [0.59.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.59.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.60.0
