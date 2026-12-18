@@ -785,6 +785,7 @@ def test_a_frame_leaves_through_its_link_once(http_server, tmp_path):
 
     assert first.status_code == 200, first.text
     assert first.content == b"frame-bytes"
+    assert first.headers["cache-control"] == "no-store"
     assert again.status_code == 404
 
 

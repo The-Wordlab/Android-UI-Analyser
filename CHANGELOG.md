@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Files fetched through `download_url` and frame links are sent with `Cache-Control: no-store`.
+  Behind a caching proxy such as Cloudflare, a `.png`, `.mp4` or `.zip` link used to keep
+  working from the cache for hours after its one use.
+
 ## [0.60.0] - 2026-12-18
 
 ### Changed

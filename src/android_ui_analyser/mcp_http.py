@@ -753,7 +753,9 @@ def build_app(
                 },
                 status_code=404,
             )
-        return FileResponse(source, filename=source.name)
+        # A proxy in front (Cloudflare caches .png, .mp4, .zip …) must not keep the file and
+        # serve the one-time link again.
+        return FileResponse(source, filename=source.name, headers={"Cache-Control": "no-store"})
 
     async def healthz(_request: Request) -> JSONResponse:
         from . import __version__
