@@ -11910,49 +11910,6 @@ host_app = typer.Typer(
 app.add_typer(host_app, name="host")
 
 
-build_app = typer.Typer(
-    help="Build this machine's configured projects (`builds:` in the config) at a git ref.",
-    no_args_is_help=True,
-)
-app.add_typer(build_app, name="build")
-
-
-@build_app.command("start")
-def build_start_cmd(
-    ctx: typer.Context,
-    project: str = typer.Argument(..., help="A project under `builds:`."),
-    ref: str = typer.Argument(..., help="Branch, tag or commit; push it first."),
-) -> None:
-    """Start a build in the background and print its id."""
-    import json
-
-    from . import builds
-
-    try:
-        typer.echo(json.dumps(builds.start(_opts(ctx).load(), project, ref), indent=2))
-    except AuaError as err:
-        emit_error(err)
-        raise typer.Exit(int(err.exit_code)) from err
-
-
-@build_app.command("status")
-def build_status_cmd(
-    ctx: typer.Context,
-    build_id: str | None = typer.Argument(None, help="Omit to list projects and recent builds."),
-    wait: float = typer.Option(0, "--wait", help="Seconds to wait for the build to finish."),
-) -> None:
-    """A build's state, log tail and artifact path."""
-    import json
-
-    from . import builds
-
-    try:
-        typer.echo(json.dumps(builds.status(_opts(ctx).load(), build_id, wait_s=wait), indent=2))
-    except AuaError as err:
-        emit_error(err)
-        raise typer.Exit(int(err.exit_code)) from err
-
-
 @host_app.command("status")
 def host_status_cmd(ctx: typer.Context) -> None:
     """Free memory and disk against the limits, plus who is waiting to boot or build."""

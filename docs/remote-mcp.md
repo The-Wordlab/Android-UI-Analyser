@@ -114,40 +114,10 @@ It runs as a login item of that user, so emulators and simulators have a desktop
 - **Other MCP clients:** any client with streamable HTTP and MCP OAuth support, or a machine
   token in the `Authorization: Bearer` header.
 
-Building on the server, so the agent's machine does not compile at all:
+Installing an app that is already on the server, for example one a CI job built there: call
+`install_app` with its path on the server.
 
-1. Push the branch.
-2. Call `build_start` with a project from `build_status` and the branch.
-3. Call `build_status` with the `build_id` and `wait_s` (up to 600) until `state` is
-   `succeeded`, then `install_app` with its `artifact` path.
-
-The machine owner lists what can be built in the server's config; callers choose a project and
-a ref, never a command:
-
-```yaml
-builds:
-  my-app:
-    repo: https://github.com/example/my-app.git   # the server needs read access
-    command: ./gradlew assembleDebug
-    artifact: app/build/outputs/apk/debug/*.apk   # the newest match after the build
-    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, for git and the build
-    timeout_s: 3600
-```
-
-The env file's variables reach both `git` and the build command. For a private repository, give
-git a token without writing it into any git config:
-
-```bash
-GIT_CONFIG_COUNT=1
-GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-GIT_CONFIG_VALUE_0=AUTHORIZATION: basic <base64 of x-access-token:TOKEN>
-```
-
-Each project keeps one checkout under AUA's cache, so later builds are incremental. Builds run
-one at a time in arrival order, behind the memory and disk limits below; each build's artifact
-is copied out and kept for 24 hours.
-
-Installing a build from the agent's machine instead:
+Installing a build from the agent's machine:
 
 1. Call `upload_url` with the file name, e.g. `app-debug.apk`.
 2. Run the returned `curl` command on the agent's machine, with the local path in place of

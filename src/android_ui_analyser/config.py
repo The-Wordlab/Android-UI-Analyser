@@ -257,18 +257,6 @@ class HostCfg(BaseModel):
         return bool(self.min_free_memory_gb or self.min_free_disk_gb)
 
 
-class BuildProjectCfg(BaseModel):
-    """One project `build_start` can build: callers pick a project and a git ref, never a command."""
-
-    model_config = ConfigDict(extra="forbid")
-    repo: str
-    command: str
-    # Glob relative to the checkout; the newest file it matches after the build is the result.
-    artifact: str
-    env_file: str | None = None
-    timeout_s: float = Field(default=3600.0, gt=0)
-
-
 class TeardownCfg(BaseModel):
     """Undo persistent device changes once nobody holds the device any more.
 
@@ -882,7 +870,6 @@ class Config(BaseModel):
     helper: HelperCfg = Field(default_factory=HelperCfg)
     lease: LeaseCfg = Field(default_factory=LeaseCfg)
     host: HostCfg = Field(default_factory=HostCfg)
-    builds: dict[str, BuildProjectCfg] = Field(default_factory=dict)
     teardown: TeardownCfg = Field(default_factory=TeardownCfg)
     flags: FlagsCfg = Field(default_factory=FlagsCfg)
     controller: ControllerCfg = Field(default_factory=ControllerCfg)
