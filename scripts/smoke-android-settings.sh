@@ -27,10 +27,15 @@ finish_failed_run() {
 }
 trap finish_failed_run EXIT
 
-# A cold first start of Settings on CI's emulator can outlast AUA's 20 s foreground window;
-# `am start -W` returns once Settings is drawn, so the session starts it warm.
-echo "Starting Settings once"
-adb shell am start -W -n com.android.settings/.Settings >/dev/null
+# The emulator runner hands over as soon as sys.boot_completed is set, while the launcher and
+# system services are still starting; a launch then can miss AUA's 20 s foreground window.
+echo "Waiting for the home screen"
+for _ in $(seq 1 90); do
+  if adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | grep -qi launcher; then
+    break
+  fi
+  sleep 2
+done
 
 echo "Launching Settings"
 start=$(aua session start --no-provision-target --app com.android.settings \
