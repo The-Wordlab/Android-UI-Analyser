@@ -71,6 +71,8 @@ claude mcp add --transport http --scope user aua http://aua-box.internal:8765/mc
 ```
 
 `aua mcp-token list` shows token names and `aua mcp-token revoke alice` cuts one off at once.
+`aua mcp-token add alice-tmp --ttl 24h` makes a token that stops working by itself after a day,
+for handing out short-lived access, for example from a CI job that only teammates can start.
 Use plain HTTP only inside a private network (a VPN or a mesh such as Tailscale or NetBird):
 the token travels with every request.
 

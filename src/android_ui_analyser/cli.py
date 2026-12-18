@@ -11968,28 +11968,51 @@ def host_limits_cmd(
 
 
 @mcp_token_app.command("add")
-def mcp_token_add(name: str = typer.Argument(..., help="Who the token is for, e.g. ci or alice.")) -> None:
+def mcp_token_add(
+    name: str = typer.Argument(..., help="Who the token is for, e.g. ci or alice."),
+    ttl: str | None = typer.Option(
+        None, "--ttl", help="Stop working after this long, e.g. 24h or 7d. Default: until revoked."
+    ),
+) -> None:
     """Create a token and print it once; only its hash is kept."""
     import json
+    from datetime import UTC, datetime
 
     from . import mcp_http
+    from .report import ttl_seconds
 
     try:
-        token = mcp_http.add_token(name)
+        ttl_s = ttl_seconds(ttl) if ttl is not None else None
+        token = mcp_http.add_token(name, ttl_s=ttl_s)
+    except UsageError as err:
+        emit_error(err)
+        raise typer.Exit(int(ExitCode.USAGE)) from err
     except ValueError as err:
         emit_error(UsageError(str(err)))
         raise typer.Exit(int(ExitCode.USAGE)) from err
-    typer.echo(json.dumps({"name": name, "token": token, "file": str(mcp_http.token_file())}))
+    payload: dict[str, Any] = {"name": name, "token": token, "file": str(mcp_http.token_file())}
+    expires = mcp_http.token_expiries().get(name)
+    if expires is not None:
+        payload["expires_at"] = datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds")
+    typer.echo(json.dumps(payload))
 
 
 @mcp_token_app.command("list")
 def mcp_token_list() -> None:
-    """List token names."""
+    """List token names, and when the ones that expire do."""
     import json
+    from datetime import UTC, datetime
 
     from . import mcp_http
 
-    typer.echo(json.dumps({"names": sorted(mcp_http.load_tokens())}))
+    expires = {
+        name: datetime.fromtimestamp(at, UTC).isoformat(timespec="seconds")
+        for name, at in sorted(mcp_http.token_expiries().items())
+    }
+    payload: dict[str, Any] = {"names": sorted(mcp_http.load_tokens())}
+    if expires:
+        payload["expires"] = expires
+    typer.echo(json.dumps(payload))
 
 
 @mcp_token_app.command("revoke")

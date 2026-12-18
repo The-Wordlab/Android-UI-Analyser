@@ -74,36 +74,75 @@ def token_file() -> Path:
     return user_config_path().parent / TOKEN_FILE_NAME
 
 
-def load_tokens(path: Path | None = None) -> dict[str, str]:
-    """Token name -> sha256 of the token."""
-    path = path or token_file()
+def _token_entries(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return dict(json.loads(path.read_text(encoding="utf-8")))
     except FileNotFoundError:
         return {}
-    return {str(name): str(digest) for name, digest in data.items()}
 
 
-def add_token(name: str, path: Path | None = None) -> str:
-    """Create a token for ``name`` and return it; it is never stored or shown again."""
+def _live_digest(entry: Any, now: float) -> str | None:
+    """A plain digest never expires; ``{"sha256", "expires"}`` lasts until ``expires``."""
+    if isinstance(entry, str):
+        return entry
+    if float(entry["expires"]) <= now:
+        return None
+    return str(entry["sha256"])
+
+
+def load_tokens(path: Path | None = None) -> dict[str, str]:
+    """Token name -> sha256 of the token, for tokens that have not expired."""
+    now = time.time()
+    tokens = {}
+    for name, entry in _token_entries(path or token_file()).items():
+        digest = _live_digest(entry, now)
+        if digest is not None:
+            tokens[str(name)] = digest
+    return tokens
+
+
+def token_expiries(path: Path | None = None) -> dict[str, float]:
+    """Expiry time of each token that has one and has not expired."""
+    now = time.time()
+    return {
+        str(name): float(entry["expires"])
+        for name, entry in _token_entries(path or token_file()).items()
+        if not isinstance(entry, str) and _live_digest(entry, now) is not None
+    }
+
+
+def add_token(name: str, path: Path | None = None, *, ttl_s: int | None = None) -> str:
+    """Create a token for ``name`` and return it; it is never stored or shown again.
+
+    With ``ttl_s`` the token stops working after that many seconds. Expired tokens are dropped
+    from the file here, so a name can be reused once its token has expired.
+    """
     if not _TOKEN_NAME.match(name):
         raise ValueError(f"invalid token name {name!r}: use letters, digits, . _ @ -")
     path = path or token_file()
-    tokens = load_tokens(path)
-    if name in tokens:
+    now = time.time()
+    entries = {
+        key: entry
+        for key, entry in _token_entries(path).items()
+        if _live_digest(entry, now) is not None
+    }
+    if name in entries:
         raise ValueError(f"a token named {name!r} already exists; revoke it first")
     token = secrets.token_urlsafe(32)
-    tokens[name] = _digest(token)
-    _write_private_json(path, tokens)
+    if ttl_s is None:
+        entries[name] = _digest(token)
+    else:
+        entries[name] = {"sha256": _digest(token), "expires": int(now + ttl_s)}
+    _write_private_json(path, entries)
     return token
 
 
 def revoke_token(name: str, path: Path | None = None) -> bool:
     path = path or token_file()
-    tokens = load_tokens(path)
-    if tokens.pop(name, None) is None:
+    entries = _token_entries(path)
+    if entries.pop(name, None) is None:
         return False
-    _write_private_json(path, tokens)
+    _write_private_json(path, entries)
     return True
 
 
