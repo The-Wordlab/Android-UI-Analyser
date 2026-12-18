@@ -17,6 +17,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,11 +27,26 @@ from mcp.server.lowlevel import Server
 
 from . import __version__
 from .action_wait import adopted_action_fields, checking_dispatched_action
-from .capabilities import capabilities_for_goal, capability_manifest, render_mcp_instructions
+from .capabilities import (
+    REMOTE_FILES_INSTRUCTION,
+    capabilities_for_goal,
+    capability_manifest,
+    render_mcp_instructions,
+)
 from .config import Config, load_config
 from .engine import Engine, _parse_await_terms
 from .errors import AuaError, UsageError
-from .mcp_http import PUBLIC_URL_ENV, create_upload_link, upload_tool_definition, uploads_dir
+from .mcp_http import (
+    PUBLIC_URL_ENV,
+    WORKSPACE_ENV,
+    clear_workspace,
+    create_download_link,
+    create_upload_link,
+    download_tool_definition,
+    downloads_dir,
+    upload_tool_definition,
+    uploads_dir,
+)
 from .mcp_profiles import WEB_INSTRUCTIONS, WEB_TOOL_NAMES, ToolProfile
 from .platforms import PlatformAdapter, TargetRef
 from .projection import Projection, trim_observation_payload
@@ -457,6 +473,8 @@ def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
 
 def _tool_definitions() -> list[types.Tool]:
     """The MCP tool catalogue (input schemas only; output is JSON text content)."""
+    from .platforms.registry import available_platforms
+
     match_enum = ["exact", "contains", "regex"]
     source_enum = ["auto", "hierarchy", "vision"]
     from .mcp_development_tools import tool_definitions as development_tool_definitions
@@ -532,6 +550,15 @@ def _tool_definitions() -> list[types.Tool]:
                 "type": "object",
                 "properties": {
                     "goal": {"type": "string", "description": "The end-to-end test goal."},
+                    "platform": {
+                        "type": "string",
+                        "enum": list(available_platforms()),
+                        "description": (
+                            "Run this session on another platform than the server's default; "
+                            "it stays selected for later sessions of this connection. Needs "
+                            "the previous session finished."
+                        ),
+                    },
                     "contract_yaml": {
                         "type": "string",
                         "description": (
@@ -542,7 +569,8 @@ def _tool_definitions() -> list[types.Tool]:
                     "artifacts_dir": {
                         "type": "string",
                         "description": (
-                            "Absolute directory for the cross-command evidence bundle. "
+                            "Directory for the cross-command evidence bundle; over aua mcp "
+                            "--http a relative path lands in the session workspace. "
                             "Required and non-empty when evidence='all' or junit=true."
                         ),
                     },
@@ -987,12 +1015,18 @@ def _tool_definitions() -> list[types.Tool]:
                 "Preview recent recorded actions as an editable reusable flow without writing. "
                 "Review scope, value-free selector_resilience, and arrival proof. An unmapped "
                 "arrival is captured only from a positive action-bound until satisfied on the "
-                "same frame; otherwise it remains unverified. Set save=true only after review."
+                "same frame; otherwise it remains unverified. Set save=true only after review. "
+                "With yaml, save that flow text instead (an edited flow_show result); force "
+                "overwrites."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "name": {"type": "string"},
+                    "yaml": {
+                        "type": "string",
+                        "description": "Flow YAML to save as is, instead of recorded actions.",
+                    },
                     "last": {"type": "integer", "default": 12, "minimum": 1},
                     "save": {
                         "type": "boolean",
@@ -1006,6 +1040,16 @@ def _tool_definitions() -> list[types.Tool]:
                         "description": "Deprecated non-writing alias; preview is already default.",
                     },
                 },
+                "required": ["name"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="flow_show",
+            description="Return a saved flow's YAML, to read or edit and save with flow_save.",
+            inputSchema={
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
                 "required": ["name"],
                 "additionalProperties": False,
             },
@@ -1801,7 +1845,14 @@ def _tool_definitions() -> list[types.Tool]:
                         "default": False,
                         "description": "Required when replace=true because saved data may be lost.",
                     },
-                    "options": {"type": "object"},
+                    "options": {
+                        "type": "object",
+                        "description": (
+                            "Adapter-owned. Android: profile 'proxy' (small, rootable; the "
+                            "default) or 'medium-phone' (rootable 1080-wide phone, for "
+                            "evidence), api, accept_licenses."
+                        ),
+                    },
                 },
                 "required": ["definition_id"],
                 "additionalProperties": False,
@@ -2468,20 +2519,24 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="flags_apply",
             description=(
-                "Apply feature flags from a YAML file via the package's configured deeplink "
-                "template, verify them against the app's shared_prefs, and restart the app "
-                "(flags read at cold start need the restart)."
+                "Apply feature flags from a YAML file, or the flags given inline with package, "
+                "via the package's configured deeplink template, verify them against the app's "
+                "shared_prefs, and restart the app (flags read at cold start need the restart)."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
+                    "flags": {
+                        "type": "object",
+                        "additionalProperties": {"type": ["string", "number", "boolean"]},
+                        "description": "Flags to set, key to value, instead of a YAML file.",
+                    },
                     "package": {"type": "string"},
                     "restart": {"type": "boolean", "default": True},
                     "verify": {"type": "boolean", "default": True},
                     "observe": _OBSERVE_PROP,
                 },
-                "required": ["path"],
                 "additionalProperties": False,
             },
         ),
@@ -2789,6 +2844,20 @@ def _tool_definitions() -> list[types.Tool]:
                     },
                 },
                 "required": ["action"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="mock_list",
+            description="List the armed HTTP mock rules, with their ids and how often each fired.",
+            inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
+        types.Tool(
+            name="mock_clear",
+            description="Remove one HTTP mock rule by id, or every rule when no id is given.",
+            inputSchema={
+                "type": "object",
+                "properties": {"rule_id": {"type": "string", "description": "From mock_list."}},
                 "additionalProperties": False,
             },
         ),
@@ -3598,10 +3667,116 @@ def _upload_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
     public_url = os.environ.get(PUBLIC_URL_ENV)
     if not public_url:
         raise UsageError("upload_url works only through `aua mcp --http`", hint="Use a local path instead.")
+    workspace = os.environ.get(WORKSPACE_ENV)
     try:
-        return create_upload_link(uploads_dir(engine.config), str(args.get("name", "")), public_url)
+        return create_upload_link(
+            uploads_dir(engine.config),
+            str(args.get("name", "")),
+            public_url,
+            workspace=Path(workspace) if workspace else None,
+            folder=str(args.get("path") or ""),
+            unzip=bool(args.get("unzip", False)),
+        )
     except ValueError as err:
         raise UsageError(str(err)) from err
+
+
+def _download_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
+    public_url = os.environ.get(PUBLIC_URL_ENV)
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not public_url or not workspace:
+        raise UsageError(
+            "download_url works only through `aua mcp --http`", hint="Read the file directly."
+        )
+    try:
+        return create_download_link(
+            downloads_dir(engine.config), Path(workspace), str(args.get("path", "")), public_url
+        )
+    except ValueError as err:
+        raise UsageError(
+            str(err), hint="Give tools a relative output path so their files land in the workspace."
+        ) from err
+
+
+_LAST_SESSION_FINISHED_AT: float | None = None
+
+
+def _clear_remote_workspace() -> None:
+    """A new session starts without what the last one left; files sent since then stay."""
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if workspace and _LAST_SESSION_FINISHED_AT is not None:
+        clear_workspace(Path(workspace), _LAST_SESSION_FINISHED_AT)
+
+
+def _flag_text(value: Any) -> str:
+    """JSON true stays `true`, as a flag file would write it, not Python's `True`."""
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
+def _cassette_into_workspace(recorded: Any) -> Any:
+    """Over HTTP, a recorded cassette is also copied where download_url can fetch it."""
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not workspace or not isinstance(recorded, dict) or recorded.get("action") != (
+        "mock-record-stop"
+    ):
+        return recorded
+    import shutil
+
+    copy = Path(workspace) / "cassettes" / Path(str(recorded["path"])).name
+    copy.parent.mkdir(exist_ok=True)
+    shutil.copyfile(recorded["path"], copy)
+    recorded["workspace_path"] = str(copy)
+    return recorded
+
+
+def _remote_files_note() -> dict[str, str] | None:
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not workspace:
+        return None
+    return {
+        "workspace": workspace,
+        "note": (
+            "Files under this folder (relative paths land here) stay until this connection's "
+            "next session_start, which deletes what the previous session left but keeps files "
+            "uploaded since, or until the connection closes; folders left behind go after 24 "
+            "hours. Fetch what you need with download_url after session_finish and before the "
+            "next session_start."
+        ),
+    }
+
+
+def _engine_for_platform(engine: Engine, platform: str) -> Engine:
+    """``engine``, or a fresh Engine on ``platform`` once nothing is left running on this one."""
+    from .jobs import manager_for, reject_if_active
+    from .session import load_session_state
+
+    current = engine.config.device.platform
+    if platform == current:
+        return engine
+    session_id = getattr(engine, "_session_id", None)
+    state = (
+        load_session_state(engine.config.cache.dir, session_id=session_id, platform=current)
+        if session_id
+        else None
+    )
+    if state is not None and state.finished_ms is None:
+        raise UsageError(
+            f"the {current} session {session_id} is still open",
+            hint=f"Call session_finish, then session_start with platform {platform!r}.",
+        )
+    reject_if_active(engine, "session_start")
+    config = engine.config.model_copy(deep=True)
+    config.device.platform = platform
+    config.device.serial = None
+    fresh = Engine(config)
+    _ = fresh.platform  # An unusable platform fails here, while the current Engine still serves.
+    for setting in ("_mcp_agent_response", "_default_with_image", "_session_log_fields"):
+        if hasattr(engine, setting):
+            setattr(fresh, setting, getattr(engine, setting))
+    manager_for(engine).shutdown()
+    engine.close()
+    fresh.capture_service_start()
+    return fresh
 
 
 def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
@@ -3615,10 +3790,12 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _request_credential(args)
     if name == "upload_url":
         return _upload_url(engine, args)
+    if name == "download_url":
+        return _download_url(engine, args)
     from . import mcp_report_tools
 
     if name in mcp_report_tools.TOOL_NAMES:
-        return mcp_report_tools.dispatch(name, args)
+        return mcp_report_tools.dispatch(name, args, downloads=downloads_dir(engine.config))
     from .mcp_development_tools import TOOL_NAMES as development_tool_names
 
     args = dict(args)
@@ -3691,6 +3868,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         goal = args.get("goal")
         return {"capabilities": capabilities_for_goal(str(goal)) if goal else capability_manifest()}
     if name == "session_start":
+        _clear_remote_workspace()
         start_kwargs: dict[str, Any] = {
             "start_emulator": bool(args.get("start_emulator", True)),
             "headed": bool(args.get("headed", False)),
@@ -3730,6 +3908,9 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             started.get("virtual_target_started") or started.get("emulator_started")
         ):
             _track_mcp_target(engine, started)
+        remote_files = _remote_files_note()
+        if remote_files and isinstance(started, dict):
+            started["remote_files"] = remote_files
         return started
     if name == "session_review":
         return _dump(_engine_method(engine, "session_review")(session_id=args.get("session_id")))
@@ -3764,6 +3945,9 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 and isinstance(item.get("virtual_target"), dict)
             ]
             _forget_mcp_targets(engine, [target_id for target_id in stopped_ids if target_id])
+            if finished.get("terminated"):
+                global _LAST_SESSION_FINISHED_AT
+                _LAST_SESSION_FINISHED_AT = time.time()
         return _dump(finished)
     if name == "session_candidate_flow":
         return _dump(
@@ -3803,6 +3987,17 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         )
     if name == "flow_list":
         return engine.flow_list(app=args.get("app"))
+    if name in {"flow_show", "flow_save"}:
+        from .flows import FlowStore, parse_flow_yaml
+
+        flows = FlowStore(engine.config.memory, platform=engine.platform.name)
+        if name == "flow_show":
+            flow_file = flows.resolve(str(args["name"]))
+            return {"ok": True, "path": str(flow_file), "yaml": flow_file.read_text("utf-8")}
+        if args.get("yaml"):
+            written = parse_flow_yaml(str(args["yaml"]), name=str(args["name"]))
+            flow_file = flows.save(written, force=bool(args.get("force", False)))
+            return {"ok": True, "saved": True, "name": written.name, "path": str(flow_file)}
     if name == "flow_save":
         return _dump(
             engine.flow_save(
@@ -4418,7 +4613,21 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 observe=args.get("observe", True),
             )
         )
+    if name == "flags_apply" and args.get("flags"):
+        if not args.get("package"):
+            raise UsageError("inline flags need a package", hint="Pass package with flags.")
+        return _dump(
+            engine.flags_set(
+                str(args["package"]),
+                {str(key): _flag_text(value) for key, value in args["flags"].items()},
+                observe=args.get("observe", True),
+                restart=args.get("restart", True),
+                verify=args.get("verify", True),
+            )
+        )
     if name == "flags_apply":
+        if not args.get("path"):
+            raise UsageError("flags_apply needs a YAML path or inline flags")
         return _dump(
             engine.flags_apply(
                 args["path"],
@@ -4600,7 +4809,14 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     if name == "mock_replay":
         return _dump(engine.mock_replay(args["name"]))
     if name == "mock_record":
-        return _dump(engine.mock_record(str(args["action"]), args.get("name")))
+        recorded = _dump(engine.mock_record(str(args["action"]), args.get("name")))
+        return _cassette_into_workspace(recorded)
+    if name == "mock_list":
+        return _dump(engine.mock_list())
+    if name == "mock_clear":
+        if args.get("rule_id"):
+            return _dump(engine.mock_rm(str(args["rule_id"])))
+        return _dump(engine.mock_clear())
     if name == "mock_map":
         return _dump(
             engine.mock_map(
@@ -4967,6 +5183,8 @@ def _image_block(name: str, payload: Any) -> types.ImageContent | None:
     path: str | None = None
     if name == "screenshot" and payload.get("ok"):
         path = payload.get("detail")
+    elif name == "capture_sheet" and payload.get("ok"):
+        path = payload.get("path")
     elif name == "preview_render" and payload.get("ok"):
         # The first rendered preview is visible to vision-capable clients immediately;
         # every additional PNG/tree remains addressable in the artifact list.
@@ -5075,6 +5293,7 @@ _LEASE_FREE_TOOLS = frozenset(
         "host_status",
         "flow_list",
         "flow_save",
+        "flow_show",
         "job_cancel",
         "job_list",
         "job_status",
@@ -5204,24 +5423,33 @@ def cleanup_mcp_emulators(
     }
 
 
-def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfile.full) -> Server:
-    """Build a low-level MCP :class:`Server` bound to ``engine`` (for stdio + tests)."""
+def build_server(
+    engine: Engine,
+    *,
+    tool_profile: ToolProfile | str = ToolProfile.full,
+    on_engine_change: Callable[[Engine], None] | None = None,
+) -> Server:
+    """Build a low-level MCP :class:`Server` bound to ``engine`` (for stdio + tests).
+
+    ``session_start`` with another ``platform`` replaces the Engine; ``on_engine_change`` hears
+    of the new one so its owner can close it.
+    """
     profile = ToolProfile(tool_profile)
+    remote = bool(os.environ.get(PUBLIC_URL_ENV))
     definitions = _tool_definitions()
     if profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
-    elif os.environ.get(PUBLIC_URL_ENV):
-        # Served by `aua mcp --http`: the caller is on another machine, so it uploads its
-        # files here, and a dialog on this machine's desktop would reach nobody.
+        instructions = WEB_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
+    else:
+        instructions = render_mcp_instructions(remote=remote)
+    if remote:
+        # Served by `aua mcp --http`: the caller is on another machine, so files travel through
+        # one-time links, and a dialog on this machine's desktop would reach nobody.
         definitions = [tool for tool in definitions if tool.name != "credential_request"]
-        definitions.append(upload_tool_definition())
+        definitions += [upload_tool_definition(), download_tool_definition()]
     listed_names = frozenset(tool.name for tool in definitions)
     engine.capture_service_start()
-    server: Server = Server(
-        SERVER_NAME,
-        version=__version__,
-        instructions=WEB_INSTRUCTIONS if profile is ToolProfile.web else render_mcp_instructions(),
-    )
+    server: Server = Server(SERVER_NAME, version=__version__, instructions=instructions)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
@@ -5231,7 +5459,8 @@ def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfil
     async def call_tool(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
-        if profile is not ToolProfile.full and name not in listed_names:
+        nonlocal engine
+        if (profile is not ToolProfile.full or remote) and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
             return types.CallToolResult(
@@ -5251,6 +5480,28 @@ def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfil
                 ],
                 isError=True,
             )
+        if remote:
+            from .mcp_remote import confine
+
+            try:
+                arguments = confine(name, arguments or {}, engine.config)
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
+        if name == "session_start" and (arguments or {}).get("platform"):
+            try:
+                switched = _engine_for_platform(engine, str(arguments["platform"]))
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
+            if switched is not engine:
+                engine = switched
+                if on_engine_change is not None:
+                    on_engine_change(engine)
         if name == "credential_request":
             import anyio
 
@@ -5496,13 +5747,13 @@ def run_stdio(
 
         # Every HTTP session is a child of one server; each must lease as its own agent.
         os.environ[leases.OWNER_PID_ENV] = str(os.getpid())
-    engine = build_default_engine(config)
-    server = build_server(engine, tool_profile=profile)
+    engines = [build_default_engine(config)]
+    server = build_server(engines[0], tool_profile=profile, on_engine_change=engines.append)
     # If the MCP client disconnects without emulator_stop, tear down what we started.
     atexit.register(
         cleanup_mcp_emulators,
-        engine.config.cache.dir,
-        lease_registry_dir=engine.config.lease.registry_dir,
+        engines[0].config.cache.dir,
+        lease_registry_dir=engines[0].config.lease.registry_dir,
     )
 
     async def _serve() -> None:
@@ -5512,18 +5763,20 @@ def run_stdio(
     try:
         anyio.run(_serve)
     finally:
+        engine = engines[-1]
         with contextlib.suppress(Exception):
             from .jobs import manager_for
 
             manager_for(engine).shutdown()
         with contextlib.suppress(Exception):
             engine.close()
-        with contextlib.suppress(Exception):
-            cleanup_mcp_emulators(
-                engine.config.cache.dir,
-                platform=engine.platform,
-                lease_registry_dir=engine.config.lease.registry_dir,
-            )
+        for used in engines:
+            with contextlib.suppress(Exception):
+                cleanup_mcp_emulators(
+                    used.config.cache.dir,
+                    platform=used.platform,
+                    lease_registry_dir=used.config.lease.registry_dir,
+                )
 
 
 __all__ = [

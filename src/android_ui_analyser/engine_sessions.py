@@ -590,6 +590,7 @@ def _session_start_impl(
         raise
     plan = self._goal_session_plan(goal, observed)
     from .session import complete_current_ui_phase_from_observation, create_session_state
+    from .session_resources import sample
 
     serial = observed.meta.device_serial or self.device.serial
     session_owner = getattr(self, "_lease_owner_resolved", None)
@@ -644,6 +645,7 @@ def _session_start_impl(
         capture_segment=capture_segment,
         capture_start_order=capture_start_order,
         platform=self.platform.name,
+        resources_start=sample(self.platform, serial),
     )
     self._session_id = state.session_id
     if self.platform.supports("session.state"):
@@ -2005,6 +2007,7 @@ def _session_finish_summary(result: dict[str, Any]) -> dict[str, Any]:
         "errors",
         "hint",
         "artifacts_dir",
+        "resources",
     )
     summary = {key: result[key] for key in keep if key in result}
     summary["summary"] = True
@@ -2221,6 +2224,10 @@ def session_finish(
                 "verified": False,
                 "error": exc.to_dict().get("error"),
             }
+    from . import session_resources
+
+    # Before cleanup, which may stop the target.
+    resources_end = session_resources.sample(self.platform, state.serial)
     cleanup: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
 
@@ -2444,7 +2451,17 @@ def session_finish(
         result["candidate_flow"] = candidate_payload
     if state.artifact_dir:
         result["artifacts_dir"] = state.artifact_dir
-    if (detached_runtime or not self.platform.retain_runtime_on_lease_change()) and not errors:
+    close_runtime = (
+        detached_runtime or not self.platform.retain_runtime_on_lease_change()
+    ) and not errors
+    result["resources"] = session_resources.summary(
+        state,
+        resources_end,
+        tool_calls=review.get("accounting", {}).get("top_level_calls_including_reporting_call"),
+        cleanup=cleanup,
+        runtime_closed=close_runtime,
+    )
+    if close_runtime:
         # A warm daemon must reconnect next time instead of retaining a detached transport. A
         # runtime the next lease would discard anyway (web's own headless browser) is closed now
         # too; left open it idled for the daemon's whole idle limit after the session ended.

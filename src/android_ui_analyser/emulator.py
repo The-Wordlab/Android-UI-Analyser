@@ -66,6 +66,8 @@ PROXY_DEVICE = "pixel_3a"  # compact; we still shrink lcd/ram in config.ini
 _PROXY_LCD = (720, 1280, 320)  # w, h, density — matches "Small Phone" class
 # Android Studio's "Medium Phone" class (Pixel 7: 1080x2400): what people expect in a report.
 _MEDIUM_PHONE_WIDTH = 1080
+# avdmanager's id for Android Studio's Medium Phone, then the Pixel 7 older cmdline-tools know.
+MEDIUM_PHONE_DEVICES = ("medium_phone", "pixel_7")
 _MEDIUM_PHONE_HEIGHTS = range(1920, 2401)
 
 
@@ -446,17 +448,26 @@ def ensure_proxy_avd(
     api: int = PROXY_API_DEFAULT,
     force: bool = False,
     accept_licenses: bool = True,
+    devices: tuple[str, ...] = (PROXY_DEVICE,),
+    shrink: bool = True,
 ) -> dict[str, Any]:
     """Install a small google_apis system image (if needed) and create a rootable AVD.
 
     Idempotent: if *name* already exists and is rootable, returns it unless ``force``.
     If another rootable AVD already exists and *name* is missing, still creates *name*
     only when the agent asked for this helper — so proxy work has a known small target.
+    ``devices`` are tried in order; without ``shrink`` the AVD keeps its device's screen, so
+    ``MEDIUM_PHONE_DEVICES`` make a rootable medium phone.
     """
     rec = recommend_proxy_avd(api=api, name=name)
     package = str(rec["package"])
     detail = inspect_avd(name)
     if detail.get("config") and detail.get("rootable") and not force:
+        if not shrink and not _avd_is_medium_phone(detail):
+            raise UsageError(
+                f"AVD {name!r} exists but is not a medium phone",
+                hint="Replace it to recreate it as a medium phone, or choose another name.",
+            )
         return {
             "ok": True,
             "action": "emulator-ensure-proxy",
@@ -464,7 +475,8 @@ def ensure_proxy_avd(
             "avd": name,
             "detail": detail,
             "package": package,
-            "hint": f"Already ready. `aua emulator start --avd {name} --headless` then `aua proxy start`.",
+            "hint": f"Already ready. `aua emulator start --avd {name} --headless`"
+            + (" then `aua proxy start`." if shrink else "."),
         }
     if detail.get("config") and detail.get("play_store") and not force:
         raise UsageError(
@@ -493,22 +505,14 @@ def ensure_proxy_avd(
             )
 
     # Create (or recreate) the AVD.
-    create_cmd = [
-        am,
-        "create",
-        "avd",
-        "--force",
-        "--name",
-        name,
-        "--package",
-        package,
-        "--device",
-        PROXY_DEVICE,
-    ]
-    created = _run_sdk(create_cmd, timeout=120, stdin="no\n")
-    steps.append(f"avdmanager create exit={created.returncode}")
-    if created.returncode != 0 and not (avd_dir(name) / "config.ini").is_file():
-        # Some avdmanager builds dislike --device; retry without.
+    create_cmd = [am, "create", "avd", "--force", "--name", name, "--package", package]
+    for device in devices:
+        created = _run_sdk([*create_cmd, "--device", device], timeout=120, stdin="no\n")
+        steps.append(f"avdmanager create --device {device} exit={created.returncode}")
+        if created.returncode == 0 or (avd_dir(name) / "config.ini").is_file():
+            break
+    if shrink and created.returncode != 0 and not (avd_dir(name) / "config.ini").is_file():
+        # Some avdmanager builds dislike --device; retry without, as the shrink sets the screen.
         created = _run_sdk(
             [am, "create", "avd", "--force", "--name", name, "--package", package],
             timeout=120,
@@ -522,8 +526,17 @@ def ensure_proxy_avd(
             hint=err or f"Try manually: avdmanager create avd -n {name} -k {package!r}",
         )
 
-    cfg = _patch_proxy_avd_config(name)
+    cfg = _patch_proxy_avd_config(name) if shrink else avd_dir(name) / "config.ini"
     detail = inspect_avd(name)
+    needs = "root,proxy" if shrink else "medium-phone"
+    hint = (
+        f"Start goal work with `aua session start --needs {needs} --goal <goal>`; it selects "
+        "or boots this compatible image and leases it automatically."
+    )
+    if shrink:
+        hint += (
+            " Then run `aua proxy start` without a serial (system CA needs this rootable image)."
+        )
     return {
         "ok": True,
         "action": "emulator-ensure-proxy",
@@ -533,12 +546,7 @@ def ensure_proxy_avd(
         "package": package,
         "config": str(cfg),
         "steps": steps,
-        "hint": (
-            "Start goal work with `aua session start --needs root,proxy --goal <goal>`; it "
-            "selects or boots this compatible image and leases it automatically. Then run "
-            "`aua proxy start` without a serial "
-            "(system CA needs this rootable image)."
-        ),
+        "hint": hint,
     }
 
 
@@ -1004,7 +1012,11 @@ def select_avd_for_session(
         )
         hint = f"Configured images: {available}."
         if "medium-phone" in requested:
-            hint += " Create a Medium Phone or Pixel 7 AVD in Android Studio's Device Manager."
+            hint += (
+                " Create a Medium Phone or Pixel 7 AVD in Android Studio's Device Manager, or "
+                'call virtual_target_create with options {profile: "medium-phone"} '
+                "(`aua virtual-target create <name> --option profile=medium-phone`)."
+            )
         raise UsageError(
             f"no configured AVD satisfies: {', '.join(requested) or 'default'}",
             hint=hint,
@@ -2969,16 +2981,20 @@ def create_virtual_target(request: VirtualTargetCreateRequest) -> VirtualTargetC
             hint=f"Supported options: {', '.join(sorted(allowed))}.",
         )
     profile = str(options.get("profile") or "proxy").strip().lower()
-    if profile not in {"proxy", "rootable"}:
+    if profile not in {"proxy", "rootable", "medium-phone"}:
         raise UsageError(
             f"unsupported Android virtual-target profile {profile!r}",
-            hint="Android currently creates the rootable/proxy profile; existing AVDs remain usable.",
+            hint="Android creates the small rootable/proxy profile or a rootable medium-phone; "
+            "existing AVDs remain usable.",
         )
+    medium = profile == "medium-phone"
     payload = ensure_proxy_avd(
         name=request.definition_id,
         api=int(options.get("api", PROXY_API_DEFAULT)),
         force=request.replace,
         accept_licenses=bool(options.get("accept_licenses", True)),
+        devices=MEDIUM_PHONE_DEVICES if medium else (PROXY_DEVICE,),
+        shrink=not medium,
     )
     detail = payload.get("detail")
     if not isinstance(detail, dict):

@@ -127,6 +127,31 @@ def test_the_handback_carries_the_run_command_and_the_way_to_repeat_it() -> None
     assert payload["provenance"] and payload["confirm"]
 
 
+def test_over_http_the_handback_is_mcp_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUA_MCP_PUBLIC_URL", "https://aua.example.com")
+    payload = prepared(
+        _answered(seeding="reinstall"), contract_path="/tmp/badge.yaml", artifacts_dir="runs/badge"
+    )
+
+    assert payload["run"] == {
+        "tool": "session_start",
+        "arguments": {
+            "goal": payload["goal"],
+            "contract_yaml": payload["contract_yaml"],
+            "package": payload["package"],
+            "apk": "/tmp/app-debug.apk",
+            "fresh": True,
+            "confirmed": True,
+            "artifacts_dir": "runs/badge",
+            "evidence": "all",
+        },
+    }
+    assert payload["run_again"] == {
+        "tool": "prepare_run",
+        "arguments": {"package": payload["package"], "scenario": payload["scenario"]},
+    }
+
+
 def test_choosing_the_wipe_puts_the_wipe_in_the_command() -> None:
     payload = prepared(_answered(seeding="reinstall"), contract_path="/tmp/c.yaml")
     assert "--fresh --yes" in payload["run"]

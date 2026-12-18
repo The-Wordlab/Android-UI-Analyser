@@ -174,6 +174,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
     "session_start": frozenset(
         {
             "goal",
+            "platform",
             "contract_yaml",
             "artifacts_dir",
             "evidence",

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from ..config import Config
 from ..errors import ConfigError, DeviceError, UsageError
+from ..mcp_http import PUBLIC_URL_ENV
 from ..providers.base import ScreenImage
 from ..schema import TargetInfo, TargetStatus
 from . import web_tree
@@ -433,6 +434,14 @@ class WebPlatform(PlatformAdapter):
         return 300 if self.options.get("headless", True) else 1800
 
     def connect(self, target_id: str | None = None) -> TargetRuntime:
+        if os.environ.get(PUBLIC_URL_ENV) and (
+            self._connection_mode() != "isolated" or not self.options.get("headless", True)
+        ):
+            raise UsageError(
+                "over aua mcp --http the browser runs headless and isolated on the server",
+                hint="Keep connection isolated and headless on: existing-chrome and existing-cdp "
+                "attach to a browser on the server's own desktop.",
+            )
         if self._connection_mode() == "existing-cdp":
             endpoint = str(self.options["cdp_endpoint"])
             identity = cdp_target_id(endpoint)

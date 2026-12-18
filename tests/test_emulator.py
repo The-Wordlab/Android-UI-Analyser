@@ -897,6 +897,86 @@ def test_ensure_proxy_avd_creates(
     assert "hw.ramSize=1536" in cfg
 
 
+def _fake_avdmanager(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, devices: dict[str, tuple[int, int]]
+) -> list[list[str]]:
+    """avdmanager that knows only ``devices``, writing each one's screen as it would."""
+    from android_ui_analyser import emulator as emu
+
+    monkeypatch.setattr(emu, "avd_dir", lambda name: tmp_path / f"{name}.avd")
+    monkeypatch.setattr(emu, "preferred_abi", lambda: "arm64-v8a")
+    monkeypatch.setattr(emu, "_list_avd_names", lambda: [])
+    monkeypatch.setattr(emu, "sdk_root", lambda: tmp_path)
+    monkeypatch.setattr(emu, "sdkmanager_bin", lambda: "/fake/sdkmanager")
+    monkeypatch.setattr(emu, "avdmanager_bin", lambda: "/fake/avdmanager")
+    monkeypatch.setattr(emu, "_image_installed", lambda _p: True)
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        calls.append(cmd)
+
+        class R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        if "create" in cmd:
+            device = cmd[cmd.index("--device") + 1] if "--device" in cmd else None
+            if device not in devices:
+                R.returncode = 1
+                return R()
+            width, height = devices[device]
+            avd = tmp_path / f"{cmd[cmd.index('--name') + 1]}.avd"
+            avd.mkdir(exist_ok=True)
+            (avd / "config.ini").write_text(
+                "tag.id=google_apis\n"
+                "image.sysdir.1=system-images/android-30/google_apis/arm64-v8a/\n"
+                f"hw.lcd.width={width}\nhw.lcd.height={height}\nhw.lcd.density=420\n",
+                encoding="utf-8",
+            )
+        return R()
+
+    monkeypatch.setattr(emu, "_run_sdk", fake_run)
+    return calls
+
+
+@pytest.mark.parametrize("known", ["medium_phone", "pixel_7"])
+def test_a_created_medium_phone_keeps_its_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: str
+) -> None:
+    from android_ui_analyser import emulator as emu
+    from android_ui_analyser.platforms.virtual_targets import VirtualTargetCreateRequest
+
+    calls = _fake_avdmanager(tmp_path, monkeypatch, {known: (1080, 2400)})
+    request = VirtualTargetCreateRequest(
+        "evidence_phone", options={"profile": "medium-phone", "accept_licenses": False}
+    )
+
+    result = emu.create_virtual_target(request)
+
+    assert result.created is True
+    tried = [cmd[cmd.index("--device") + 1] for cmd in calls if "create" in cmd]
+    assert tried == list(emu.MEDIUM_PHONE_DEVICES[: emu.MEDIUM_PHONE_DEVICES.index(known) + 1])
+    detail = emu.inspect_avd("evidence_phone")
+    assert detail["rootable"] is True and emu._avd_is_medium_phone(detail)
+    assert "--needs medium-phone" in result.legacy_result["hint"]
+
+
+def test_a_rootable_avd_that_is_not_a_medium_phone_is_not_reused_as_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from android_ui_analyser import emulator as emu
+    from android_ui_analyser.platforms.virtual_targets import VirtualTargetCreateRequest
+
+    _fake_avdmanager(tmp_path, monkeypatch, {"pixel_3a": (1080, 2220)})
+    emu.ensure_proxy_avd(name="aua_proxy", accept_licenses=False)
+
+    with pytest.raises(UsageError, match="not a medium phone"):
+        emu.create_virtual_target(
+            VirtualTargetCreateRequest("aua_proxy", options={"profile": "medium-phone"})
+        )
+
+
 def test_cli_recommend_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     from android_ui_analyser import emulator as emu
 

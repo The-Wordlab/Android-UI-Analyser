@@ -1,13 +1,15 @@
-"""`aua mcp --http`: tokens, one-time uploads, the per-session relay and Google sign-in."""
+"""`aua mcp --http`: tokens, one-time file links, the per-session relay and Google sign-in."""
 
 from __future__ import annotations
 
 import json
+import os
 import socket
 import sys
 import textwrap
 import threading
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -20,15 +22,17 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.shared.memory import create_connected_server_and_client_session
 from typer.testing import CliRunner
 
-from android_ui_analyser import mcp_http, mcp_server
+from android_ui_analyser import mcp_http, mcp_server, report
 from android_ui_analyser.cli import app
 from android_ui_analyser.engine import Engine
+from android_ui_analyser.errors import UsageError
 from android_ui_analyser.mcp_http_auth import GoogleAuthProvider, GoogleSettings, SignInRefused
 from conftest import FakeDevice, make_config
 
 # A stand-in for `aua mcp`: one tool that echoes the environment the relay gave it.
 _FAKE_SERVER = textwrap.dedent(
     """
+    import json
     import os
     import anyio
     from mcp import types
@@ -43,7 +47,15 @@ _FAKE_SERVER = textwrap.dedent(
 
     @server.call_tool()
     async def call_tool(name, arguments):
-        text = os.environ.get("AUA_MCP_PUBLIC_URL", "") + "|" + str(os.getpid())
+        text = json.dumps(
+            {
+                "url": os.environ.get("AUA_MCP_PUBLIC_URL"),
+                "pid": os.getpid(),
+                "cwd": os.getcwd(),
+                "workspace": os.environ.get("AUA_REMOTE_WORKSPACE"),
+                "mode": os.stat(".").st_mode & 0o777,
+            }
+        )
         return [types.TextContent(type="text", text=text)]
 
     async def main():
@@ -99,6 +111,17 @@ def test_http_mode_refuses_to_start_when_nobody_could_connect(tmp_path, monkeypa
     assert "no Google sign-in and no machine tokens" in result.output
 
 
+def test_http_mode_starts_each_session_on_the_servers_platform(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    seen: dict = {}
+    monkeypatch.setattr(mcp_http, "serve", lambda config, **kwargs: seen.update(kwargs))
+
+    result = CliRunner().invoke(app, ["--platform", "web", "mcp", "--http"])
+
+    assert result.exit_code == 0, result.output
+    assert seen["global_args"] == ["--platform", "web"]
+
+
 def test_google_sign_in_requires_an_allowed_domain(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv(mcp_http.GOOGLE_CLIENT_ID_ENV, "id")
@@ -118,11 +141,12 @@ def test_an_upload_link_works_once_and_only_for_its_name(tmp_path):
     grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
 
     assert link["url"].startswith("https://aua.example.com/files/")
-    assert mcp_http.claim_upload(tmp_path, grant, secret + "x", name) is None
-    assert mcp_http.claim_upload(tmp_path, grant, secret, "other.apk") is None
-    target = mcp_http.claim_upload(tmp_path, grant, secret, name)
-    assert target is not None and str(target) == link["path"]
-    assert mcp_http.claim_upload(tmp_path, grant, secret, name) is None
+    remote = tmp_path / "remote"
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret + "x", name) is None
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret, "other.apk") is None
+    claimed = mcp_http.claim_upload(tmp_path, remote, grant, secret, name)
+    assert claimed is not None and str(claimed[0]) == link["path"] and claimed[1] is False
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret, name) is None
 
 
 def test_an_upload_link_expires(tmp_path):
@@ -130,7 +154,33 @@ def test_an_upload_link_expires(tmp_path):
     grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
 
     later = 1000.0 + mcp_http.UPLOAD_LINK_SECONDS + 1
-    assert mcp_http.claim_upload(tmp_path, grant, secret, name, now=later) is None
+    assert mcp_http.claim_upload(tmp_path, tmp_path, grant, secret, name, now=later) is None
+
+
+def test_an_upload_lands_in_a_folder_of_the_workspace(tmp_path):
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    link = mcp_http.create_upload_link(
+        tmp_path / "uploads", "app.apk", "http://h", workspace=workspace, folder="builds"
+    )
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    claimed = mcp_http.claim_upload(tmp_path / "uploads", tmp_path / "remote", grant, secret, name)
+
+    assert link["path"] == str(workspace.resolve() / "builds" / "app.apk")
+    assert claimed is not None and str(claimed[0]) == link["path"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "name", "unzip"), [("../elsewhere", "app.apk", False), ("", "app.apk", True)]
+)
+def test_an_upload_stays_in_the_workspace_and_unzips_only_zips(tmp_path, folder, name, unzip):
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    with pytest.raises(ValueError):
+        mcp_http.create_upload_link(
+            tmp_path / "uploads", name, "http://h", workspace=workspace, folder=folder, unzip=unzip
+        )
 
 
 @pytest.mark.parametrize("name", ["../x.apk", ".hidden", "a/b.apk", ""])
@@ -153,8 +203,232 @@ def test_over_http_the_catalogue_swaps_the_desktop_dialog_for_uploads(tmp_path, 
             link = json.loads(result.content[0].text)
             assert link["url"].startswith("https://aua.example.com/files/")
             assert link["path"].startswith(str(tmp_path / "uploads"))
+            refused = await client.call_tool("credential_request", {"name": "API_KEY"})
+            assert refused.isError
 
     anyio.run(run)
+    assert "credential_request" not in server.instructions
+    assert "aua config exec" not in server.instructions
+    assert "download_url" in server.instructions
+
+
+def test_over_http_the_web_profile_also_moves_files(monkeypatch):
+    monkeypatch.setenv(mcp_http.PUBLIC_URL_ENV, "https://aua.example.com")
+    server = mcp_server.build_server(Engine(make_config(), device=FakeDevice()), tool_profile="web")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
+    names = anyio.run(run)
+    assert {"upload_url", "download_url"} <= names and "credential_request" not in names
+    assert "download_url" in server.instructions
+
+
+def test_a_capture_sheet_comes_back_as_an_image(tmp_path):
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(b"png-bytes")
+
+    block = mcp_server._image_block("capture_sheet", {"ok": True, "path": str(sheet)})
+
+    assert block is not None and block.mimeType == "image/png"
+
+
+# ---------------------------------------------------------------------------- downloads
+
+
+def _workspace_with_a_recording(tmp_path: Path) -> Path:
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    (workspace / "flow.mp4").write_bytes(b"video-bytes")
+    return workspace
+
+
+def test_a_download_link_works_once_and_only_for_its_name(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads, remote = tmp_path / "downloads", tmp_path / "remote"
+    link = mcp_http.create_download_link(
+        downloads, workspace, "flow.mp4", "https://aua.example.com/"
+    )
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    assert link["url"].startswith("https://aua.example.com/files/")
+    assert link["curl"] == f"curl -fsS -o <local file> '{link['url']}'"
+    assert mcp_http.claim_download(downloads, remote, grant, secret + "x", name) is None
+    assert mcp_http.claim_download(downloads, remote, grant, secret, "other.mp4") is None
+    source = mcp_http.claim_download(downloads, remote, grant, secret, name)
+    assert source == (workspace / "flow.mp4").resolve()
+    assert mcp_http.claim_download(downloads, remote, grant, secret, name) is None
+
+
+def test_a_download_link_expires(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads = tmp_path / "downloads"
+    link = mcp_http.create_download_link(downloads, workspace, "flow.mp4", "http://h", now=1000.0)
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    later = 1000.0 + mcp_http.UPLOAD_LINK_SECONDS + 1
+    claimed = mcp_http.claim_download(
+        downloads, tmp_path / "remote", grant, secret, name, now=later
+    )
+    assert claimed is None
+
+
+def test_a_download_link_refuses_a_file_swapped_for_a_link_out_of_the_workspace(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads = tmp_path / "downloads"
+    link = mcp_http.create_download_link(downloads, workspace, "flow.mp4", "http://h")
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+    secret_file = tmp_path / "secret.txt"
+    secret_file.write_text("private key")
+    (workspace / "flow.mp4").unlink()
+    (workspace / "flow.mp4").symlink_to(secret_file)
+
+    assert mcp_http.claim_download(downloads, tmp_path / "remote", grant, secret, name) is None
+
+
+@pytest.mark.parametrize("path", ["../../secret.txt", "{secret}", "escape.txt", "missing.mp4"])
+def test_download_links_cannot_reach_files_outside_the_workspace(tmp_path, path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private key")
+    (workspace / "escape.txt").symlink_to(secret)
+    (workspace / "runs").mkdir()
+
+    with pytest.raises(ValueError, match="not a file or folder in this connection's workspace"):
+        mcp_http.create_download_link(
+            tmp_path / "downloads", workspace, path.format(secret=secret), "http://h"
+        )
+    assert not (tmp_path / "downloads").exists()
+
+
+def test_a_zip_that_unpacks_past_the_cap_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp_http, "UNZIP_MAX_BYTES", 10)
+    archive = tmp_path / "big.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+        zipped.writestr("big.bin", b"0" * 11)
+
+    with pytest.raises(ValueError, match="unpacks to more than"):
+        mcp_http.unzip_next_to(archive)
+    assert not (tmp_path / "big.bin").exists()
+
+
+def test_a_folder_downloads_as_a_zip_without_the_links_in_it(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    run = workspace / ".aua-runs" / "smoke"
+    (run / "screens").mkdir(parents=True)
+    (run / "verdict.json").write_text("{}")
+    (run / "screens" / "01.png").write_bytes(b"png")
+    (tmp_path / "secret.txt").write_text("private key")
+    (run / "key.txt").symlink_to(tmp_path / "secret.txt")
+    (run / "home").symlink_to(tmp_path)
+    downloads = tmp_path / "downloads"
+
+    link = mcp_http.create_download_link(downloads, workspace, ".aua-runs/smoke", "http://h")
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+    archive = mcp_http.claim_download(downloads, tmp_path / "remote", grant, secret, name)
+
+    assert name == "smoke.zip" and archive is not None
+    with zipfile.ZipFile(archive) as zipped:
+        assert sorted(zipped.namelist()) == ["screens/01.png", "verdict.json"]
+
+
+def _child_engine(tmp_path: Path, monkeypatch, workspace: Path) -> Engine:
+    monkeypatch.setenv(mcp_http.PUBLIC_URL_ENV, "https://aua.example.com")
+    monkeypatch.setenv(mcp_http.WORKSPACE_ENV, str(workspace))
+    config = make_config()
+    config.cache.dir = str(tmp_path / "cache")
+    return Engine(config, device=FakeDevice())
+
+
+def test_over_http_a_session_hands_out_download_links_for_its_workspace(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    (tmp_path / "secret.txt").write_text("private key")
+    server = mcp_server.build_server(_child_engine(tmp_path, monkeypatch, workspace))
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "download_url" in names
+            for path in ("flow.mp4", str(workspace / "flow.mp4")):
+                result = await client.call_tool("download_url", {"path": path})
+                assert json.loads(result.content[0].text)["url"].startswith(
+                    "https://aua.example.com/files/"
+                )
+            refused = await client.call_tool("download_url", {"path": "../../secret.txt"})
+            assert "workspace" in json.loads(refused.content[0].text)["error"]["message"]
+
+    anyio.run(run)
+    assert len(list((tmp_path / "cache" / "downloads").glob("*.json"))) == 2
+
+
+def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    (workspace / ".aua-runs" / "smoke").mkdir(parents=True)
+    kept = tmp_path / "elsewhere"
+    kept.mkdir()
+    (kept / "notes.txt").write_text("not the session's")
+    (workspace / "linked").symlink_to(kept)
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+    monkeypatch.setattr(mcp_server, "_LAST_SESSION_FINISHED_AT", None)
+    monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
+    monkeypatch.setattr(engine, "session_finish", lambda **_: {"ok": True, "terminated": True})
+    server = mcp_server.build_server(engine)
+    uploaded = workspace / "builds" / "app.apk"
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            await client.call_tool("session_start", {"goal": "record a flow"})
+            assert (workspace / "flow.mp4").exists()
+            await client.call_tool("session_finish", {})
+            assert (workspace / "flow.mp4").exists()
+            uploaded.write_bytes(b"apk")
+            later = time.time() + 5
+            os.utime(uploaded, (later, later))
+            result = await client.call_tool("session_start", {"goal": "record a flow"})
+            started = json.loads(result.content[0].text)
+            assert started["remote_files"]["workspace"] == str(workspace)
+            assert "next session_start" in started["remote_files"]["note"]
+
+    (workspace / "builds").mkdir()
+    anyio.run(run)
+    assert [path.name for path in workspace.rglob("*")] == ["builds", "app.apk"]
+    assert (kept / "notes.txt").exists()
+
+
+def test_the_server_removes_workspaces_a_crashed_server_left_behind(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: None)
+    mcp_http.add_token("ci")
+    config = make_config()
+    config.cache.dir = str(tmp_path / "cache")
+    stale = tmp_path / "cache" / "remote" / "stale"
+    live = tmp_path / "cache" / "remote" / "live"
+    stale.mkdir(parents=True)
+    live.mkdir()
+    day_ago = time.time() - mcp_http.WORKSPACE_KEEP_SECONDS - 60
+    os.utime(stale, (day_ago, day_ago))
+
+    mcp_http.serve(config, host="127.0.0.1", port=8765, tool_profile="full")
+
+    assert not stale.exists() and live.is_dir()
+
+
+def test_a_local_session_start_has_no_remote_files(monkeypatch):
+    monkeypatch.delenv(mcp_http.PUBLIC_URL_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.WORKSPACE_ENV, raising=False)
+    engine = Engine(make_config(), device=FakeDevice())
+    monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
+    server = mcp_server.build_server(engine)
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            result = await client.call_tool("session_start", {"goal": "record a flow"})
+            return json.loads(result.content[0].text)
+
+    assert "remote_files" not in anyio.run(run)
 
 
 # ------------------------------------------------------------------------- the relay
@@ -176,6 +450,8 @@ def http_server(tmp_path):
     asgi = mcp_http.build_app(
         child_command=[sys.executable, str(script)],
         upload_root=tmp_path / "uploads",
+        download_root=tmp_path / "downloads",
+        workspace_root=tmp_path / "remote",
         public_url=base,
         token_path=token_path,
         child_exit_grace=5,
@@ -192,7 +468,7 @@ def http_server(tmp_path):
     thread.join(timeout=15)
 
 
-def _session_text(base: str, token: str) -> tuple[list[str], str]:
+def _session_text(base: str, token: str) -> tuple[list[str], dict]:
     async def run():
         headers = {"Authorization": f"Bearer {token}"}
         async with (
@@ -202,7 +478,7 @@ def _session_text(base: str, token: str) -> tuple[list[str], str]:
             await session.initialize()
             tools = [tool.name for tool in (await session.list_tools()).tools]
             result = await session.call_tool("whoami", {})
-            return tools, result.content[0].text
+            return tools, json.loads(result.content[0].text)
 
     return anyio.run(run)
 
@@ -215,9 +491,26 @@ def test_each_session_gets_its_own_aua_mcp_process(http_server):
     _, second = _session_text(base, token)
 
     assert tools == ["whoami"]
-    url, pid = first.split("|")
-    assert url == base
-    assert pid != second.split("|")[1]
+    assert first["url"] == base
+    assert first["pid"] != second["pid"]
+
+
+def test_each_session_runs_in_its_own_workspace_removed_when_it_ends(http_server, tmp_path):
+    base, token_path, _ = http_server
+    token = mcp_http.add_token("alice", token_path)
+
+    _, first = _session_text(base, token)
+    _, second = _session_text(base, token)
+
+    workspace = Path(first["workspace"])
+    assert workspace.parent == tmp_path / "remote"
+    assert Path(first["cwd"]).resolve() == workspace.resolve()
+    assert first["mode"] == 0o700
+    assert second["workspace"] != first["workspace"]
+    deadline = time.time() + 10
+    while workspace.exists() or Path(second["workspace"]).exists():
+        assert time.time() < deadline, "a workspace outlived its session"
+        time.sleep(0.05)
 
 
 def test_mcp_needs_a_known_token(http_server):
@@ -243,6 +536,64 @@ def test_a_file_arrives_through_its_upload_link_once(http_server):
     assert Path(link["path"]).read_bytes() == b"apk-bytes"
     assert again.status_code == 404
     assert httpx.get(f"{base}/healthz").json()["status"] == "ok"
+
+
+def _zip(path: Path, members: dict[str, tuple[bytes, int]]) -> Path:
+    with zipfile.ZipFile(path, "w") as zipped:
+        for name, (data, mode) in members.items():
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            zipped.writestr(info, data)
+    return path
+
+
+def test_an_uploaded_app_bundle_is_unzipped_in_the_workspace(http_server, tmp_path):
+    base, _, upload_root = http_server
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    bundle = _zip(
+        tmp_path / "MyApp.app.zip",
+        {"MyApp.app/MyApp": (b"binary", 0o755), "MyApp.app/Info.plist": (b"plist", 0o644)},
+    )
+    link = mcp_http.create_upload_link(
+        upload_root, "MyApp.app.zip", base, workspace=workspace, unzip=True
+    )
+
+    response = httpx.put(link["url"], content=bundle.read_bytes())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["extracted"] == [str(workspace.resolve() / "MyApp.app")]
+    assert (workspace / "MyApp.app" / "MyApp").stat().st_mode & 0o111
+
+
+def test_an_upload_whose_members_escape_is_not_unzipped(http_server, tmp_path):
+    base, _, upload_root = http_server
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    bad = _zip(tmp_path / "bad.zip", {"../escaped.txt": (b"x", 0o644)})
+    link = mcp_http.create_upload_link(
+        upload_root, "bad.zip", base, workspace=workspace, unzip=True
+    )
+
+    response = httpx.put(link["url"], content=bad.read_bytes())
+
+    assert response.status_code == 400
+    assert not (workspace.parent / "escaped.txt").exists()
+
+
+def test_a_file_leaves_through_its_download_link_once(http_server, tmp_path):
+    base, _, _ = http_server
+    workspace = _workspace_with_a_recording(tmp_path)
+    (workspace / "flow 2.mp4").write_bytes(b"second take")
+    link = mcp_http.create_download_link(tmp_path / "downloads", workspace, "flow 2.mp4", base)
+
+    first = httpx.get(link["url"])
+    again = httpx.get(link["url"])
+
+    assert first.status_code == 200, first.text
+    assert first.content == b"second take"
+    assert again.status_code == 404
+    assert "download_url" in again.json()["hint"]
 
 
 # ------------------------------------------------------------------------ Google sign-in
@@ -361,6 +712,8 @@ def test_clients_find_the_sign_in_from_the_mcp_endpoint(tmp_path):
     asgi = mcp_http.build_app(
         child_command=["true"],
         upload_root=tmp_path / "uploads",
+        download_root=tmp_path / "downloads",
+        workspace_root=tmp_path / "remote",
         public_url="https://aua.example.com",
         token_path=tmp_path / "tokens.json",
         google=google,
@@ -388,3 +741,41 @@ def test_a_pinned_owner_process_separates_sessions_of_one_server(monkeypatch) ->
 
     assert owner.startswith(f"pid-{os.getpid()}-")
     assert owner.pid == os.getpid()
+
+
+def test_over_http_report_player_links_the_player_for_pages_on_the_agents_machine(
+    tmp_path, monkeypatch
+):
+    workspace = _workspace_with_a_recording(tmp_path)
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+
+    result = mcp_server._dispatch(engine, "report_player", {"pages": ["/agent/report/index.html"]})
+
+    assert result["player"]["url"].startswith("https://aua.example.com/files/")
+    assert "</body>" in result["inline"]
+    grant, secret, name = result["player"]["url"].split("/")[-3:]
+    fetched = mcp_http.claim_download(
+        tmp_path / "cache" / "downloads", workspace, grant, secret, name
+    )
+    assert fetched is not None and fetched.read_bytes() == report.PLAYER.read_bytes()
+
+
+def test_over_http_report_player_still_edits_a_page_in_the_workspace(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    page = workspace / "index.html"
+    page.write_text("<html><body><video src='flow.mp4' controls></video></body></html>")
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+
+    result = mcp_server._dispatch(engine, "report_player", {"pages": [str(page)]})
+
+    assert result["pages"] == [{"page": str(page), "player": "inlined"}]
+    assert "<script data-video-player>" in page.read_text()
+
+
+def test_over_http_report_publish_is_refused(tmp_path, monkeypatch):
+    engine = _child_engine(tmp_path, monkeypatch, _workspace_with_a_recording(tmp_path))
+
+    with pytest.raises(UsageError) as refused:
+        mcp_server._dispatch(engine, "report_publish", {"folder": "report"})
+
+    assert "aua report publish" in str(refused.value.hint)

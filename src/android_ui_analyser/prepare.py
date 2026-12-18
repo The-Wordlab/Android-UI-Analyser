@@ -23,6 +23,7 @@ Three deliberate constraints:
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -31,6 +32,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from .errors import UsageError
+from .mcp_http import PUBLIC_URL_ENV
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .memory import AppMap
@@ -908,6 +910,28 @@ def knowledge_writes(session: PrepareSession) -> list[dict[str, Any]]:
     return out
 
 
+def session_start_call(
+    *,
+    goal: str,
+    contract_yaml: str,
+    package: str | None,
+    apk: str | None,
+    fresh: bool,
+    artifacts_dir: str | None,
+) -> dict[str, Any]:
+    """The MCP ``session_start`` call that runs a prepared claim, for agents without a shell."""
+    arguments: dict[str, Any] = {"goal": goal, "contract_yaml": contract_yaml}
+    if package:
+        arguments["package"] = package
+    if apk:
+        arguments["apk"] = apk
+        if fresh:
+            arguments.update(fresh=True, confirmed=True)
+    if artifacts_dir:
+        arguments.update(artifacts_dir=artifacts_dir, evidence="all")
+    return {"tool": "session_start", "arguments": arguments}
+
+
 def prepared(
     session: PrepareSession,
     *,
@@ -927,6 +951,22 @@ def prepared(
     command.append("--fresh --yes" if session.answers.get("seeding") == "reinstall" else "")
     if artifacts_dir:
         command.append(f"--artifacts-dir {artifacts_dir} --evidence all")
+    run: str | dict[str, Any] = " ".join(part for part in command if part)
+    run_again: str | dict[str, Any] = f"aua prepare run {name} --app {session.package}"
+    if os.environ.get(PUBLIC_URL_ENV):
+        # Over `aua mcp --http` the agent has no shell on this machine: hand it MCP calls.
+        run = session_start_call(
+            goal=session.goal,
+            contract_yaml=render_contract_yaml(session),
+            package=session.package,
+            apk=apk,
+            fresh=session.answers.get("seeding") == "reinstall",
+            artifacts_dir=artifacts_dir,
+        )
+        run_again = {
+            "tool": "prepare_run",
+            "arguments": {"package": session.package, "scenario": name},
+        }
     return {
         "ok": True,
         "prepare_id": session.id,
@@ -939,8 +979,8 @@ def prepared(
         "provenance": built["provenance"],
         "setup": setup_plan(session),
         "remembering": knowledge_writes(session),
-        "run": " ".join(part for part in command if part),
-        "run_again": f"aua prepare run {name} --app {session.package}",
+        "run": run,
+        "run_again": run_again,
         "confirm": (
             "Read `provenance`: every checkpoint is a literal translation of one answer. "
             "If a checkpoint does not say what you meant, re-answer that question - AUA will not "

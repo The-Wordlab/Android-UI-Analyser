@@ -11,6 +11,68 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `virtual_target_create` (and `aua virtual-target create`) on Android takes
+  `options: {profile: "medium-phone"}`: a rootable Google APIs AVD on Android Studio's Medium
+  Phone (or the Pixel 7) with its full 1080-pixel screen, so a remote agent can get a device
+  that satisfies `needs: ["medium-phone"]` for evidence recordings.
+- MCP tools for features only the CLI had: `flow_show` returns a saved flow's YAML and
+  `flow_save` takes `yaml` (with `force`) to save an edited flow; `mock_list` lists the armed
+  HTTP mock rules and `mock_clear` removes one by `rule_id` or all of them;
+  `flags_apply_and_analyze` takes `flags` inline with `package`, like
+  `aua flags set-and-analyze`. Over `aua mcp --http`, `mock_record` stop also copies the
+  cassette into the workspace (`workspace_path`) so `download_url` can fetch it.
+- `session_finish` returns `resources`: how long the session ran, its tool calls, the CPU time
+  and memory of the target's process (AUA-started emulators), the host's free memory and disk
+  at start and finish, the files left in a remote connection's workspace, and whether the
+  target was stopped or kept warm (and until about when). Values AUA cannot read are null.
+- MCP `session_start` takes `platform` (`android`, `ios`, `web`, `macos`, ...), so one `aua mcp`
+  or `aua mcp --http` address serves every platform. The connection stays on the platform it
+  chose for its later sessions; switching needs the previous session finished.
+- Over `aua mcp --http`, the new `download_url` tool returns a one-time `curl` link that brings
+  a file from the server back to the agent's machine, such as a screen recording or a scenario
+  run's evidence. Each connection now works in its own folder on the server: relative paths
+  land there, `session_start` names it under `remote_files`, and only files in it can be
+  downloaded. Files stay until the connection's next `session_start` or until it closes, so
+  fetch them after `session_finish`; folders a crashed server left behind go after 24 hours.
+  Recordings and runs no longer pile up on a shared machine.
+- Over `aua mcp --http`, `report_player` returns a download link to the player script for
+  pages on the agent's machine, with where to inline it, and `report_publish` refuses with a
+  hint to publish from the agent's machine, so no Drophere key is needed on the shared server.
+
+### Changed
+
+- Over `aua mcp --http`, `prepare_answer` and a caller-driven `prepare_run` hand back MCP
+  calls (`session_start` with the contract YAML, `screen_record_start`/`stop`,
+  `session_finish`, `prepare_run`) instead of `aua` commands the remote agent cannot run.
+- Over `aua mcp --http`, `upload_url` puts the file in the connection's workspace, in the
+  folder `path` names, and with `unzip: true` extracts a `.zip` next to it, so an iOS `.app`,
+  a report or a project folder can come over. `download_url` takes a folder and serves it as a
+  `.zip`, leaving out links inside it. `session_start` deletes only what the previous session
+  left, so files uploaded after it finished stay.
+- Over `aua mcp --http`, the web tool profile also gets `upload_url` and `download_url`, tools
+  left out of the catalogue (`credential_request`) are refused, and the server instructions
+  describe the workspace and `download_url` instead of the desktop credential dialog and
+  `aua config exec`. `capture_sheet` returns its PNG inline like `screenshot`.
+
+### Fixed
+
+- A scenario run through `aua mcp --http` on a server started by launchd no longer tries to
+  write its evidence to `/.aua-runs`, which nobody can write to. It goes to the connection's
+  own folder.
+
+### Security
+
+- `aua mcp --http` keeps a remote agent's paths on its connection's files: tools write only
+  inside the workspace and read only from the workspace, the uploads folder or a folder listed
+  in the new `remote.input_roots` config. It also refuses what would open on the server's
+  desktop: `session_start` with `headed`, emulators and virtual targets that are not headless,
+  a headed web browser, the `existing-chrome`/`existing-cdp` web connections and the `macos`
+  platform.
+- A cassette file given to `mock_replay` over `aua mcp --http` must be inside those folders too, and
+  an uploaded zip that would unpack to more than 8 GiB is refused, so one upload cannot fill the disk.
+
 ## [0.56.1] - 2026-12-18
 
 ### Fixed

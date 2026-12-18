@@ -7,16 +7,54 @@ everyone's agents get devices without installing an SDK or running an emulator t
 - **Each MCP session runs its own `aua mcp` process.** A remote agent gets exactly what a local
   agent gets: its own session state, its own lease, and the same cleanup when it leaves. A
   session nobody has used for an hour (`--idle-timeout`) ends, and its emulators are stopped.
+- **One address serves every platform.** Sessions run on the server's platform (`aua --platform
+  web mcp --http`, Android unless set) until `session_start` names another with `platform`,
+  such as `web` or `ios`. The connection stays on that platform for its later sessions;
+  switching needs the previous session finished.
 - **Nobody gets in without signing in.** People sign in with Google, and only accounts of the
   Google Workspace domains you allow get through. Scripts use machine tokens. Only hashes of
   issued tokens are stored, so sign-ins survive a restart.
-- **Files travel through one-time links.** Over HTTP the catalogue gains `upload_url`, which
-  returns a `curl` command that puts a file from the agent's machine on the server and the path
-  to pass to `install_app`. Links work once, expire after 15 minutes, and files are deleted
-  after 24 hours. `credential_request` is left out: its dialog would open on the server's desktop.
+- **Files travel through one-time links.** Over HTTP every tool profile gains `upload_url`,
+  which returns a `curl` command that puts a file from the agent's machine into the
+  connection's workspace (optionally a folder in it, and unzipped next to itself with
+  `unzip: true`) and the path to pass to `install_app` or `session_start`, and `download_url`,
+  which returns a `curl` command that fetches a file, or a whole folder as a `.zip`, from the
+  workspace. Links work once and expire after 15 minutes. `credential_request` is left out and
+  refused: its dialog would open on the server's desktop.
+- **Each connection gets its own workspace folder, cleaned up for the next session.** Its
+  `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
+  `flow.mp4`) and scenario runs (`.aua-runs/`) land there. `session_start` names the folder in
+  `remote_files`. `download_url` serves files from this folder only, never anything else on the
+  server. Files stay until the connection's next `session_start` or until it closes, so the
+  agent fetches them after `session_finish`, evidence that finish writes included, and before
+  it starts another session. That `session_start` deletes only what the previous session left:
+  files uploaded after it finished stay for the new session. Folders a crashed server left
+  behind are removed 24 hours later, when the server starts.
 
-Headed windows and recordings happen on the server: watch them there, or have the agent publish
-a report.
+## What works remotely
+
+- **Files** go through `upload_url`, into the workspace (a folder of it with `path`, unzipped
+  with `unzip: true`), and come back through `download_url`, folders as a `.zip`.
+- **Paths stay on the connection's own files.** Paths a tool writes (screenshots, recordings,
+  `artifacts_dir`, `output`) must be in the workspace. Paths it reads (`apk`, `bundle`, flow and
+  journey files, WAVs, media, project folders) must be in the workspace, the uploads folder or
+  a folder the owner lists in the server's config:
+
+  ```yaml
+  remote:
+    input_roots:
+      - /srv/ci/builds
+  ```
+
+  Relative paths resolve against the workspace; any other path is refused with a `usage` error,
+  so an agent cannot read `~/.ssh` or write over the server's files.
+- **Prepared scenarios** (`prepare_answer`, `prepare_run`) hand back MCP calls instead of `aua`
+  commands.
+- **Nothing opens on the server's desktop.** Refused: `session_start` with `headed: true`,
+  `headless: false` on `emulator_start` and `virtual_target_start`/`provision`, a headed web
+  browser or the `existing-chrome`/`existing-cdp` connections, the `macos` platform,
+  `credential_request`, and `report_publish` (publish from the agent's machine). Watch a run
+  with `screen_record_start`/`stop` or `capture_sheet` and fetch the file instead.
 
 ## 1. Try it on a private network with a machine token
 
@@ -115,14 +153,33 @@ It runs as a login item of that user, so emulators and simulators have a desktop
   token in the `Authorization: Bearer` header.
 
 Installing an app that is already on the server, for example one a CI job built there: call
-`install_app` with its path on the server.
+`install_app` with its path on the server. Its folder must be listed in `remote.input_roots`.
 
 Installing a build from the agent's machine:
 
 1. Call `upload_url` with the file name, e.g. `app-debug.apk`.
 2. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
-3. Call `install_app` with the returned `path`.
+3. Call `install_app`, or `session_start` with `apk`, with the returned `path`.
+
+An iOS simulator app is a folder: zip it (`ditto -c -k --keepParent MyApp.app MyApp.app.zip`),
+upload it with `unzip: true`, and install the `MyApp.app` folder from the `extracted` list in
+the upload's reply. Report and project folders come over the same way.
+
+Bringing a recording or a scenario run's evidence back to the agent's machine:
+
+1. Save it under a relative path, e.g. `screen_record_stop` with `flow.mp4`, so it lands in the
+   connection's workspace. `prepare_run` puts its run there by default.
+2. After `session_finish` and before the next `session_start`, call `download_url` with that
+   path. A folder, such as `.aua-runs/<scenario>` or a recording's `flow.mp4.segments/`, comes
+   as a `.zip`.
+3. Run the returned `curl` command on the agent's machine, with the local path in place of
+   `<local file>`.
+
+Evidence pages are built and published on the agent's machine, so no Drophere key sits on the
+shared server. For a page there, `report_player` returns a `download_url` link to the player
+script and says where to inline it; `report_publish` refuses and points to `aua report publish`
+on the agent's machine.
 
 ## Capacity: limits for a shared machine
 

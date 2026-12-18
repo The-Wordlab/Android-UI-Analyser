@@ -24,7 +24,8 @@ from typing import Any
 from .config import Config
 from .errors import UsageError
 from .evidence import handback
-from .prepare import flow_repair
+from .mcp_http import PUBLIC_URL_ENV
+from .prepare import flow_repair, session_start_call
 
 CONTROLLER_RELATIVE = Path("experiments") / "aua_controller" / "run_realapp.py"
 
@@ -167,9 +168,50 @@ def child_environment(
     return env
 
 
-def manual_plan(scenario: Mapping[str, Any], *, output: Path, reason: str) -> dict[str, Any]:
-    """What to run when AUA is not driving: the same contract, executed by the caller."""
+def manual_plan(
+    scenario: Mapping[str, Any], *, output: Path, reason: str, remote: bool = False
+) -> dict[str, Any]:
+    """What to run when AUA is not driving: the same contract, executed by the caller.
 
+    ``remote`` callers reach this machine only through MCP, so they get tool calls, not commands.
+    """
+
+    plan: dict[str, Any] = {
+        "ok": True,
+        "driven_by": "caller",
+        "why": reason,
+        "scenario": scenario.get("name"),
+        "goal": str(scenario["goal"]),
+        "package": scenario.get("package"),
+        "contract": scenario.get("contract"),
+        "setup": scenario.get("setup", []),
+        "artifacts_dir": str(output),
+        "commands": _cli_plan(scenario, output=output),
+    }
+    if remote:
+        answers = scenario.get("answers") or {}
+        start = session_start_call(
+            goal=str(scenario["goal"]),
+            contract_yaml=Path(str(scenario["contract"])).read_text(encoding="utf-8"),
+            package=scenario.get("package"),
+            apk=str(answers.get("build") or "").strip() or None,
+            fresh=answers.get("seeding") == "reinstall",
+            artifacts_dir=str(output),
+        )
+        plan["commands"] = [
+            start,
+            {"tool": "screen_record_start", "arguments": {}},
+            {"tool": "screen_record_stop", "arguments": {}},
+            {"tool": "session_finish", "arguments": {}},
+        ]
+        plan["drive"] = (
+            "Between screen_record_start and screen_record_stop, drive to the goal; each "
+            "checkpoint completes from fresh assertions."
+        )
+    return plan
+
+
+def _cli_plan(scenario: Mapping[str, Any], *, output: Path) -> list[str]:
     goal = str(scenario["goal"])
     commands = [
         "aua session start"
@@ -188,18 +230,7 @@ def manual_plan(scenario: Mapping[str, Any], *, output: Path, reason: str) -> di
     commands.append("# ...drive to the goal; each checkpoint completes from fresh assertions...")
     commands.append("aua record stop")
     commands.append("aua session finish --full")
-    return {
-        "ok": True,
-        "driven_by": "caller",
-        "why": reason,
-        "scenario": scenario.get("name"),
-        "goal": goal,
-        "package": scenario.get("package"),
-        "contract": scenario.get("contract"),
-        "setup": scenario.get("setup", []),
-        "artifacts_dir": str(output),
-        "commands": commands,
-    }
+    return commands
 
 
 # The controller reports its verdict as a small object - `{"oracle": ..., "verified": ...,
@@ -239,7 +270,8 @@ def run_scenario(
     target = Path(output).expanduser()
     state = controller_state(cfg, environ=env)
     if not state["available"]:
-        return manual_plan(scenario, output=target, reason=state["reason"])
+        remote = bool(env.get(PUBLIC_URL_ENV))
+        return manual_plan(scenario, output=target, reason=state["reason"], remote=remote)
 
     target.mkdir(parents=True, exist_ok=True)
     argv = harness_command(cfg, scenario, output=target, command=state["command"])
