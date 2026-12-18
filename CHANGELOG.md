@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Two CI checks that failed now and then: the nested-frame web test now waits for the click to
+  land in Chromium's separate frame process, and the Android Settings smoke starts Settings once
+  before the session, so a cold start no longer outlasts the 20 s foreground window.
+
 ## [0.55.1] - 2026-12-18
 
 ### Removed
