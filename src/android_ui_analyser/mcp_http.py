@@ -6,7 +6,8 @@ leaves. Callers sign in with Google (accounts of the allowed domains only, see
 ``mcp_http_auth``) or send a machine token from ``aua mcp-token add``; only token hashes are
 stored. The ``upload_url`` tool hands out one-time links that put a file (an APK to install)
 on this machine; ``download_url`` hands out links that fetch a file from the session's
-workspace, the folder its ``aua mcp`` runs in and that is deleted when the session ends.
+workspace, the folder its ``aua mcp`` runs in, emptied at each ``session_start`` and deleted
+when the session ends.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ GOOGLE_CLIENT_SECRET_ENV = "AUA_GOOGLE_CLIENT_SECRET"
 TOKEN_FILE_NAME = "mcp-tokens.json"
 UPLOAD_MAX_BYTES = 2 * 1024**3
 UPLOAD_KEEP_SECONDS = 24 * 3600
+#: A workspace left this long belongs to a server that died without cleaning up.
+WORKSPACE_KEEP_SECONDS = 24 * 3600
 UPLOAD_LINK_SECONDS = 15 * 60
 #: How long a session's `aua mcp` gets to finish its own cleanup (stopping the emulators it
 #: started) after its client leaves, before it is terminated.
@@ -218,9 +221,10 @@ def download_tool_definition() -> Any:
             "Get a one-time link that downloads a file from the AUA server to YOUR machine, "
             "e.g. a screen recording or a scenario run's evidence. Run the returned `curl` "
             "command on your machine. Only files in this connection's workspace can be fetched: "
-            "relative paths you give other tools land there. The workspace is deleted at "
-            "session_finish and when the connection closes, so fetch files first. The link "
-            "expires after 15 minutes and works once."
+            "relative paths you give other tools land there. Its files stay until this "
+            "connection's next session_start or until it closes, so fetch them after "
+            "session_finish and before the next session_start. The link expires after 15 "
+            "minutes and works once."
         ),
         inputSchema={
             "type": "object",
@@ -611,6 +615,7 @@ def serve(
                 "or create a token with `aua mcp-token add <name>`."
             ),
         )
+    _prune(workspaces_dir(config), time.time(), WORKSPACE_KEEP_SECONDS)
     app = build_app(
         child_command=default_child_command(global_args, tool_profile),
         upload_root=uploads_dir(config),

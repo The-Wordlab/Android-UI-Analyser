@@ -15,12 +15,14 @@ everyone's agents get devices without installing an SDK or running an emulator t
   to pass to `install_app`, and `download_url`, which returns a `curl` command that fetches a
   file from the server. Links work once and expire after 15 minutes; uploaded files are deleted
   after 24 hours. `credential_request` is left out: its dialog would open on the server's desktop.
-- **Each connection gets its own workspace folder, deleted when the work is done.** Its
+- **Each connection gets its own workspace folder, cleaned up for the next session.** Its
   `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
   `flow.mp4`) and scenario runs (`.aua-runs/`) land there. `session_start` names the folder in
   `remote_files`. `download_url` serves files from this folder only, never anything else on the
-  server. The folder is emptied at `session_finish` and deleted when the connection closes, so
-  the agent fetches what it needs first.
+  server. Files stay until the connection's next `session_start` or until it closes, so the
+  agent fetches them after `session_finish`, evidence that finish writes included, and before
+  it starts another session. Folders a crashed server left behind are removed 24 hours later,
+  when the server starts.
 
 Headed windows open on the server's desktop: watch them there.
 
@@ -134,7 +136,8 @@ Bringing a recording or a scenario run's evidence back to the agent's machine:
 
 1. Save it under a relative path, e.g. `screen_record_stop` with `flow.mp4`, so it lands in the
    connection's workspace. `prepare_run` puts its run there by default.
-2. Before `session_finish`, call `download_url` with that path.
+2. After `session_finish` and before the next `session_start`, call `download_url` with that
+   path.
 3. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
 

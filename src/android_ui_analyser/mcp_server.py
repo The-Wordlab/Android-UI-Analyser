@@ -3631,10 +3631,10 @@ def _download_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
         ) from err
 
 
-def _empty_remote_workspace(finished: Any) -> None:
-    """On a shared server a finished session's files go now, not when its connection closes."""
+def _empty_remote_workspace() -> None:
+    """A shared server keeps one session's files at a time, so the next session starts empty."""
     workspace = os.environ.get(WORKSPACE_ENV)
-    if workspace and isinstance(finished, dict) and finished.get("terminated"):
+    if workspace:
         empty_workspace(Path(workspace))
 
 
@@ -3645,8 +3645,10 @@ def _remote_files_note() -> dict[str, str] | None:
     return {
         "workspace": workspace,
         "note": (
-            "Files under this folder (relative paths land here) are deleted at session_finish "
-            "and when this connection closes. Fetch what you need first with download_url."
+            "Files under this folder (relative paths land here) stay until this connection's "
+            "next session_start or until it closes; folders left behind go after 24 hours. "
+            "Fetch what you need with download_url after session_finish and before the next "
+            "session_start."
         ),
     }
 
@@ -3740,6 +3742,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         goal = args.get("goal")
         return {"capabilities": capabilities_for_goal(str(goal)) if goal else capability_manifest()}
     if name == "session_start":
+        _empty_remote_workspace()
         start_kwargs: dict[str, Any] = {
             "start_emulator": bool(args.get("start_emulator", True)),
             "headed": bool(args.get("headed", False)),
@@ -3816,8 +3819,6 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 and isinstance(item.get("virtual_target"), dict)
             ]
             _forget_mcp_targets(engine, [target_id for target_id in stopped_ids if target_id])
-        if name == "session_finish":
-            _empty_remote_workspace(finished)
         return _dump(finished)
     if name == "session_candidate_flow":
         return _dump(

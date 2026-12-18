@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import sys
 import textwrap
@@ -265,9 +266,7 @@ def test_over_http_a_session_hands_out_download_links_for_its_workspace(tmp_path
     assert len(list((tmp_path / "cache" / "downloads").glob("*.json"))) == 2
 
 
-def test_over_http_session_start_warns_and_session_finish_empties_the_workspace(
-    tmp_path, monkeypatch
-):
+def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_path, monkeypatch):
     workspace = _workspace_with_a_recording(tmp_path)
     (workspace / ".aua-runs" / "smoke").mkdir(parents=True)
     kept = tmp_path / "elsewhere"
@@ -275,24 +274,42 @@ def test_over_http_session_start_warns_and_session_finish_empties_the_workspace(
     (kept / "notes.txt").write_text("not the session's")
     (workspace / "linked").symlink_to(kept)
     engine = _child_engine(tmp_path, monkeypatch, workspace)
-    finishes = iter([{"ok": False, "terminated": False}, {"ok": True, "terminated": True}])
     monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
-    monkeypatch.setattr(engine, "session_finish", lambda **_: next(finishes))
+    monkeypatch.setattr(engine, "session_finish", lambda **_: {"ok": True, "terminated": True})
     server = mcp_server.build_server(engine)
 
     async def run():
         async with create_connected_server_and_client_session(server) as client:
+            await client.call_tool("session_finish", {})
+            assert (workspace / "flow.mp4").exists()
             result = await client.call_tool("session_start", {"goal": "record a flow"})
             started = json.loads(result.content[0].text)
             assert started["remote_files"]["workspace"] == str(workspace)
-            assert "download_url" in started["remote_files"]["note"]
-            await client.call_tool("session_finish", {})
-            assert (workspace / "flow.mp4").exists()
-            await client.call_tool("session_finish", {})
+            assert "next session_start" in started["remote_files"]["note"]
 
     anyio.run(run)
     assert workspace.is_dir() and not any(workspace.iterdir())
     assert (kept / "notes.txt").exists()
+
+
+def test_the_server_removes_workspaces_a_crashed_server_left_behind(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: None)
+    mcp_http.add_token("ci")
+    config = make_config()
+    config.cache.dir = str(tmp_path / "cache")
+    stale = tmp_path / "cache" / "remote" / "stale"
+    live = tmp_path / "cache" / "remote" / "live"
+    stale.mkdir(parents=True)
+    live.mkdir()
+    day_ago = time.time() - mcp_http.WORKSPACE_KEEP_SECONDS - 60
+    os.utime(stale, (day_ago, day_ago))
+
+    mcp_http.serve(config, host="127.0.0.1", port=8765, tool_profile="full")
+
+    assert not stale.exists() and live.is_dir()
 
 
 def test_a_local_session_start_has_no_remote_files(monkeypatch):
