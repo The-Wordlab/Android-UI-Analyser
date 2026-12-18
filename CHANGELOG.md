@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Over `aua mcp --http`, the new `download_url` tool returns a one-time `curl` link that brings
+  a file from the server back to the agent's machine, such as a screen recording or a scenario
+  run's evidence. Only files in the connection's own folder on the server, where relative
+  paths land, can be downloaded.
+
 ### Fixed
 
 - A scenario run through `aua mcp --http` on a server started by launchd no longer tries to

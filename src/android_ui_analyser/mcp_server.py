@@ -30,7 +30,16 @@ from .capabilities import capabilities_for_goal, capability_manifest, render_mcp
 from .config import Config, load_config
 from .engine import Engine, _parse_await_terms
 from .errors import AuaError, UsageError
-from .mcp_http import PUBLIC_URL_ENV, create_upload_link, upload_tool_definition, uploads_dir
+from .mcp_http import (
+    PUBLIC_URL_ENV,
+    WORKSPACE_ENV,
+    create_download_link,
+    create_upload_link,
+    download_tool_definition,
+    downloads_dir,
+    upload_tool_definition,
+    uploads_dir,
+)
 from .mcp_profiles import WEB_INSTRUCTIONS, WEB_TOOL_NAMES, ToolProfile
 from .platforms import PlatformAdapter, TargetRef
 from .projection import Projection, trim_observation_payload
@@ -3604,6 +3613,23 @@ def _upload_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
         raise UsageError(str(err)) from err
 
 
+def _download_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
+    public_url = os.environ.get(PUBLIC_URL_ENV)
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not public_url or not workspace:
+        raise UsageError(
+            "download_url works only through `aua mcp --http`", hint="Read the file directly."
+        )
+    try:
+        return create_download_link(
+            downloads_dir(engine.config), Path(workspace), str(args.get("path", "")), public_url
+        )
+    except ValueError as err:
+        raise UsageError(
+            str(err), hint="Give tools a relative output path so their files land in the workspace."
+        ) from err
+
+
 def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     """Call the engine method for ``name``; the server brackets the complete response turn."""
     return _dispatch_tool(engine, name, args)
@@ -3615,6 +3641,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _request_credential(args)
     if name == "upload_url":
         return _upload_url(engine, args)
+    if name == "download_url":
+        return _download_url(engine, args)
     from . import mcp_report_tools
 
     if name in mcp_report_tools.TOOL_NAMES:
@@ -5211,10 +5239,10 @@ def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfil
     if profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
     elif os.environ.get(PUBLIC_URL_ENV):
-        # Served by `aua mcp --http`: the caller is on another machine, so it uploads its
-        # files here, and a dialog on this machine's desktop would reach nobody.
+        # Served by `aua mcp --http`: the caller is on another machine, so files travel through
+        # one-time links, and a dialog on this machine's desktop would reach nobody.
         definitions = [tool for tool in definitions if tool.name != "credential_request"]
-        definitions.append(upload_tool_definition())
+        definitions += [upload_tool_definition(), download_tool_definition()]
     listed_names = frozenset(tool.name for tool in definitions)
     engine.capture_service_start()
     server: Server = Server(

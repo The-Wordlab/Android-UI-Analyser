@@ -12,11 +12,15 @@ everyone's agents get devices without installing an SDK or running an emulator t
   issued tokens are stored, so sign-ins survive a restart.
 - **Files travel through one-time links.** Over HTTP the catalogue gains `upload_url`, which
   returns a `curl` command that puts a file from the agent's machine on the server and the path
-  to pass to `install_app`. Links work once, expire after 15 minutes, and files are deleted
+  to pass to `install_app`, and `download_url`, which returns a `curl` command that fetches a
+  file from the server. Links work once and expire after 15 minutes; uploaded files are deleted
   after 24 hours. `credential_request` is left out: its dialog would open on the server's desktop.
+- **Each connection gets its own workspace folder, deleted when the connection closes.** Its
+  `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
+  `flow.mp4`) and scenario runs (`.aua-runs/`) land there. `download_url` serves files from this
+  folder only, never anything else on the server, so the agent fetches what it needs first.
 
-Headed windows and recordings happen on the server: watch them there, or have the agent publish
-a report.
+Headed windows open on the server's desktop: watch them there.
 
 ## 1. Try it on a private network with a machine token
 
@@ -123,6 +127,14 @@ Installing a build from the agent's machine:
 2. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
 3. Call `install_app` with the returned `path`.
+
+Bringing a recording or a scenario run's evidence back to the agent's machine:
+
+1. Save it under a relative path, e.g. `screen_record_stop` with `flow.mp4`, so it lands in the
+   connection's workspace. `prepare_run` puts its run there by default.
+2. Call `download_url` with that path.
+3. Run the returned `curl` command on the agent's machine, with the local path in place of
+   `<local file>`.
 
 ## Capacity: limits for a shared machine
 

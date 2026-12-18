@@ -1,4 +1,4 @@
-"""`aua mcp --http`: tokens, one-time uploads, the per-session relay and Google sign-in."""
+"""`aua mcp --http`: tokens, one-time file links, the per-session relay and Google sign-in."""
 
 from __future__ import annotations
 
@@ -166,6 +166,105 @@ def test_over_http_the_catalogue_swaps_the_desktop_dialog_for_uploads(tmp_path, 
     anyio.run(run)
 
 
+# ---------------------------------------------------------------------------- downloads
+
+
+def _workspace_with_a_recording(tmp_path: Path) -> Path:
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    (workspace / "flow.mp4").write_bytes(b"video-bytes")
+    return workspace
+
+
+def test_a_download_link_works_once_and_only_for_its_name(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads, remote = tmp_path / "downloads", tmp_path / "remote"
+    link = mcp_http.create_download_link(
+        downloads, workspace, "flow.mp4", "https://aua.example.com/"
+    )
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    assert link["url"].startswith("https://aua.example.com/files/")
+    assert link["curl"] == f"curl -fsS -o <local file> '{link['url']}'"
+    assert mcp_http.claim_download(downloads, remote, grant, secret + "x", name) is None
+    assert mcp_http.claim_download(downloads, remote, grant, secret, "other.mp4") is None
+    source = mcp_http.claim_download(downloads, remote, grant, secret, name)
+    assert source == (workspace / "flow.mp4").resolve()
+    assert mcp_http.claim_download(downloads, remote, grant, secret, name) is None
+
+
+def test_a_download_link_expires(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads = tmp_path / "downloads"
+    link = mcp_http.create_download_link(downloads, workspace, "flow.mp4", "http://h", now=1000.0)
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    later = 1000.0 + mcp_http.UPLOAD_LINK_SECONDS + 1
+    claimed = mcp_http.claim_download(
+        downloads, tmp_path / "remote", grant, secret, name, now=later
+    )
+    assert claimed is None
+
+
+def test_a_download_link_refuses_a_file_swapped_for_a_link_out_of_the_workspace(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads = tmp_path / "downloads"
+    link = mcp_http.create_download_link(downloads, workspace, "flow.mp4", "http://h")
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+    secret_file = tmp_path / "secret.txt"
+    secret_file.write_text("private key")
+    (workspace / "flow.mp4").unlink()
+    (workspace / "flow.mp4").symlink_to(secret_file)
+
+    assert mcp_http.claim_download(downloads, tmp_path / "remote", grant, secret, name) is None
+
+
+@pytest.mark.parametrize(
+    "path", ["../../secret.txt", "{secret}", "escape.txt", "runs", "missing.mp4", ""]
+)
+def test_download_links_cannot_reach_files_outside_the_workspace(tmp_path, path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private key")
+    (workspace / "escape.txt").symlink_to(secret)
+    (workspace / "runs").mkdir()
+
+    with pytest.raises(ValueError, match="not a file in this connection's workspace"):
+        mcp_http.create_download_link(
+            tmp_path / "downloads", workspace, path.format(secret=secret), "http://h"
+        )
+    assert not (tmp_path / "downloads").exists()
+
+
+def _child_engine(tmp_path: Path, monkeypatch, workspace: Path) -> Engine:
+    monkeypatch.setenv(mcp_http.PUBLIC_URL_ENV, "https://aua.example.com")
+    monkeypatch.setenv(mcp_http.WORKSPACE_ENV, str(workspace))
+    config = make_config()
+    config.cache.dir = str(tmp_path / "cache")
+    return Engine(config, device=FakeDevice())
+
+
+def test_over_http_a_session_hands_out_download_links_for_its_workspace(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    (tmp_path / "secret.txt").write_text("private key")
+    server = mcp_server.build_server(_child_engine(tmp_path, monkeypatch, workspace))
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "download_url" in names
+            for path in ("flow.mp4", str(workspace / "flow.mp4")):
+                result = await client.call_tool("download_url", {"path": path})
+                assert json.loads(result.content[0].text)["url"].startswith(
+                    "https://aua.example.com/files/"
+                )
+            refused = await client.call_tool("download_url", {"path": "../../secret.txt"})
+            assert "workspace" in json.loads(refused.content[0].text)["error"]["message"]
+
+    anyio.run(run)
+    assert len(list((tmp_path / "cache" / "downloads").glob("*.json"))) == 2
+
+
 # ------------------------------------------------------------------------- the relay
 
 
@@ -185,6 +284,7 @@ def http_server(tmp_path):
     asgi = mcp_http.build_app(
         child_command=[sys.executable, str(script)],
         upload_root=tmp_path / "uploads",
+        download_root=tmp_path / "downloads",
         workspace_root=tmp_path / "remote",
         public_url=base,
         token_path=token_path,
@@ -270,6 +370,21 @@ def test_a_file_arrives_through_its_upload_link_once(http_server):
     assert Path(link["path"]).read_bytes() == b"apk-bytes"
     assert again.status_code == 404
     assert httpx.get(f"{base}/healthz").json()["status"] == "ok"
+
+
+def test_a_file_leaves_through_its_download_link_once(http_server, tmp_path):
+    base, _, _ = http_server
+    workspace = _workspace_with_a_recording(tmp_path)
+    (workspace / "flow 2.mp4").write_bytes(b"second take")
+    link = mcp_http.create_download_link(tmp_path / "downloads", workspace, "flow 2.mp4", base)
+
+    first = httpx.get(link["url"])
+    again = httpx.get(link["url"])
+
+    assert first.status_code == 200, first.text
+    assert first.content == b"second take"
+    assert again.status_code == 404
+    assert "download_url" in again.json()["hint"]
 
 
 # ------------------------------------------------------------------------ Google sign-in
@@ -388,6 +503,7 @@ def test_clients_find_the_sign_in_from_the_mcp_endpoint(tmp_path):
     asgi = mcp_http.build_app(
         child_command=["true"],
         upload_root=tmp_path / "uploads",
+        download_root=tmp_path / "downloads",
         workspace_root=tmp_path / "remote",
         public_url="https://aua.example.com",
         token_path=tmp_path / "tokens.json",

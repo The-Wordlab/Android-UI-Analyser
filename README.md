@@ -747,7 +747,8 @@ client at `uvx aua mcp`, at a global `aua` install, or copy the repository's
 
 `aua mcp --http` serves the same tools over HTTP, so agents on other machines use this machine's
 emulators and browsers. People sign in with Google (allowed Workspace domains only) or use a
-machine token, each session runs its own `aua mcp`, and an `upload_url` tool brings APKs over.
+machine token, each session runs its own `aua mcp`, an `upload_url` tool brings APKs over, and
+`download_url` brings recordings and run evidence back.
 Setup, Cloudflare Tunnel and a launchd service: [docs/remote-mcp.md](docs/remote-mcp.md).
 
 ---

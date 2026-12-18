@@ -5,7 +5,8 @@ exactly what a local agent gets, including the cleanup ``aua mcp`` does when its
 leaves. Callers sign in with Google (accounts of the allowed domains only, see
 ``mcp_http_auth``) or send a machine token from ``aua mcp-token add``; only token hashes are
 stored. The ``upload_url`` tool hands out one-time links that put a file (an APK to install)
-on this machine.
+on this machine; ``download_url`` hands out links that fetch a file from the session's
+workspace, the folder its ``aua mcp`` runs in and that is deleted when the session ends.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from .atomic import atomic_write_text
 from .config import Config, user_config_path
@@ -138,7 +140,7 @@ def create_upload_link(
     if not _FILE_NAME.match(name):
         raise ValueError(f"invalid file name {name!r}: use letters, digits, . _ -")
     now = time.time() if now is None else now
-    _prune_uploads(upload_root, now)
+    _prune(upload_root, now, UPLOAD_KEEP_SECONDS)
     grant_id = uuid.uuid4().hex
     secret = secrets.token_urlsafe(24)
     grant_dir = upload_root / grant_id
@@ -162,6 +164,15 @@ def claim_upload(
     if not re.fullmatch(r"[0-9a-f]{32}", grant_id) or not _FILE_NAME.match(name):
         return None
     grant_path = upload_root / grant_id / _GRANT_FILE
+    if _use_grant(grant_path, secret, name, now) is None:
+        return None
+    return grant_path.parent / name
+
+
+def _use_grant(
+    grant_path: Path, secret: str, name: str, now: float | None
+) -> dict[str, Any] | None:
+    """The grant, deleted so its link works once, if it is unexpired and ``secret`` matches."""
     try:
         grant = json.loads(grant_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -175,23 +186,107 @@ def claim_upload(
     if not valid:
         return None
     grant_path.unlink()
-    return grant_path.parent / name
+    return grant
 
 
-def _prune_uploads(directory: Path, now: float) -> None:
+def _prune(directory: Path, now: float, max_age: float) -> None:
     for entry in directory.iterdir() if directory.is_dir() else ():
         try:
-            if now - entry.stat().st_mtime > UPLOAD_KEEP_SECONDS:
+            if now - entry.stat().st_mtime > max_age:
                 shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
         except OSError:
             continue
 
 
-# --------------------------------------------------------------------------- workspaces
+# ------------------------------------------------------------- workspaces and downloads
 
 
 def workspaces_dir(config: Config) -> Path:
     return Path(config.cache.dir).expanduser() / "remote"
+
+
+def downloads_dir(config: Config) -> Path:
+    return Path(config.cache.dir).expanduser() / "downloads"
+
+
+def download_tool_definition() -> Any:
+    from mcp import types
+
+    return types.Tool(
+        name="download_url",
+        description=(
+            "Get a one-time link that downloads a file from the AUA server to YOUR machine, "
+            "e.g. a screen recording or a scenario run's evidence. Run the returned `curl` "
+            "command on your machine. Only files in this connection's workspace can be fetched: "
+            "relative paths you give other tools land there. The workspace is deleted when the "
+            "connection closes, so fetch files first. The link expires after 15 minutes and "
+            "works once."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "The file, relative to the workspace or an absolute path in it.",
+                },
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def _workspace_file(workspace: Path, path: str | Path) -> Path | None:
+    """``path`` resolved, if it is a regular file inside ``workspace`` after following links."""
+    root = workspace.resolve()
+    target = (root / path).resolve()
+    return target if target.is_relative_to(root) and target.is_file() else None
+
+
+def create_download_link(
+    download_root: Path, workspace: Path, path: str, public_url: str, *, now: float | None = None
+) -> dict[str, Any]:
+    """A one-time link to a file in ``workspace``; nothing outside it can be served."""
+    target = _workspace_file(workspace, path)
+    if target is None:
+        raise ValueError(f"{path!r} is not a file in this connection's workspace {workspace}")
+    now = time.time() if now is None else now
+    _prune(download_root, now, UPLOAD_LINK_SECONDS)
+    grant_id = uuid.uuid4().hex
+    secret = secrets.token_urlsafe(24)
+    _write_private_json(
+        download_root / f"{grant_id}.json",
+        {
+            "digest": _digest(secret),
+            "path": str(target),
+            "name": target.name,
+            "expires_at": now + UPLOAD_LINK_SECONDS,
+        },
+    )
+    url = f"{public_url.rstrip('/')}/files/{grant_id}/{secret}/{quote(target.name)}"
+    return {
+        "url": url,
+        "curl": f"curl -fsS -o <local file> '{url}'",
+        "expires_in_s": UPLOAD_LINK_SECONDS,
+    }
+
+
+def claim_download(
+    download_root: Path,
+    workspace_root: Path,
+    grant_id: str,
+    secret: str,
+    name: str,
+    *,
+    now: float | None = None,
+) -> Path | None:
+    """Use up a link: the file to send if ``secret`` matches an unexpired, unused grant."""
+    if not re.fullmatch(r"[0-9a-f]{32}", grant_id):
+        return None
+    grant = _use_grant(download_root / f"{grant_id}.json", secret, name, now)
+    if grant is None:
+        return None
+    return _workspace_file(workspace_root, str(grant.get("path", "")))
 
 
 # ------------------------------------------------------------------------ child server
@@ -343,6 +438,7 @@ def build_app(
     *,
     child_command: Sequence[str],
     upload_root: Path,
+    download_root: Path,
     workspace_root: Path,
     public_url: str,
     token_path: Path | None = None,
@@ -350,7 +446,7 @@ def build_app(
     idle_timeout: float | None = 3600.0,
     child_exit_grace: float = CHILD_EXIT_GRACE_SECONDS,
 ) -> Any:
-    """The ASGI app: ``/mcp``, OAuth routes when ``google`` is set, uploads and ``/healthz``.
+    """The ASGI app: ``/mcp``, OAuth routes when ``google`` is set, file links and ``/healthz``.
 
     ``google`` is a :class:`mcp_http_auth.GoogleSettings`; without it only machine tokens work.
     """
@@ -363,7 +459,7 @@ def build_app(
     from starlette.middleware import Middleware
     from starlette.middleware.authentication import AuthenticationMiddleware
     from starlette.requests import Request
-    from starlette.responses import JSONResponse, Response
+    from starlette.responses import FileResponse, JSONResponse, Response
     from starlette.routing import Route
 
     public_url = public_url.rstrip("/")
@@ -417,6 +513,21 @@ def build_app(
             return JSONResponse({"error": "file too large"}, status_code=413)
         return JSONResponse({"path": str(target), "bytes": size})
 
+    async def download(request: Request) -> Response:
+        params = request.path_params
+        source = claim_download(
+            download_root, workspace_root, params["grant"], params["secret"], params["name"]
+        )
+        if source is None:
+            return JSONResponse(
+                {
+                    "error": "invalid or expired download link",
+                    "hint": "Ask the download_url tool for a new one.",
+                },
+                status_code=404,
+            )
+        return FileResponse(source, filename=source.name)
+
     async def healthz(_request: Request) -> JSONResponse:
         from . import __version__
 
@@ -430,6 +541,7 @@ def build_app(
     routes += [
         Route("/healthz", healthz, methods=["GET"]),
         Route("/files/{grant}/{secret}/{name}", upload, methods=["PUT"]),
+        Route("/files/{grant}/{secret}/{name}", download, methods=["GET"]),
         Route(
             "/mcp",
             RequireAuthMiddleware(_McpEndpoint(manager), [], resource_metadata_url),
@@ -493,6 +605,7 @@ def serve(
     app = build_app(
         child_command=default_child_command(global_args, tool_profile),
         upload_root=uploads_dir(config),
+        download_root=downloads_dir(config),
         workspace_root=workspaces_dir(config),
         public_url=public_url or f"http://{host}:{port}",
         google=google,
