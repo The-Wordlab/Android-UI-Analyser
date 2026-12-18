@@ -73,6 +73,8 @@ _LAUNCHERS = {
 }
 
 _OWNER_GUARD_STATE = threading.local()
+
+OWNER_PID_ENV = "AUA_OWNER_PID"
 _LEASE_GUARD_STATE = threading.local()
 _DEVICE_GUARD_STATE = threading.local()
 _COMMAND_GUARD_STATE = threading.local()
@@ -382,8 +384,14 @@ def _derived_owner() -> LeaseOwner:
     """The first ancestor that outlives one command: the agent process, stable for its whole run.
 
     Falls back to this process when the walk finds nothing better, which is the right answer
-    for a human at a terminal running one command.
+    for a human at a terminal running one command. ``$AUA_OWNER_PID`` names the agent process
+    outright, for hosts whose sessions are all children of one long-lived server.
     """
+    pinned = (os.environ.get(OWNER_PID_ENV) or "").strip()
+    if pinned.isdigit():
+        started = _proc_started(int(pinned))
+        if started:
+            return LeaseOwner(f"pid-{pinned}-{started}", pid=int(pinned), started=started)
     pid: int | None = os.getpid()
     seen = 0
     while pid and pid > 1 and seen < 12:

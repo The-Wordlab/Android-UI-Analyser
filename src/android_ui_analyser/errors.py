@@ -159,6 +159,13 @@ class DaemonOutcomeUnknownError(AuaError):
     code = "daemon_outcome_unknown"
 
 
+class HostBusyError(AuaError):
+    """This machine has no room for another emulator or simulator yet; the caller is queued."""
+
+    exit_code = ExitCode.LEASED
+    code = "host_busy"
+
+
 class DeviceLeasedError(AuaError):
     """The requested device is held by another agent, or nothing free matches ``--needs``.
 
