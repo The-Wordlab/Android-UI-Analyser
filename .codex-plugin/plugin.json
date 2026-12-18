@@ -1,6 +1,6 @@
 {
   "name": "android-ui-analyser",
-  "version": "0.55.1",
+  "version": "0.56.0",
   "description": "Drive and inspect Android apps through AUA's selector-safe CLI and MCP server.",
   "author": {
     "name": "Eiliya",

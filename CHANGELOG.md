@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-18
+
 ### Removed
 
 - `build_start`, `build_status`, `aua build` and the `builds:` config. Build the app in the
@@ -2472,5 +2474,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.55.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.55.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.55.1...HEAD
 [0.55.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.55.1
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.0
