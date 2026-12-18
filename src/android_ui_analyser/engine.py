@@ -585,9 +585,20 @@ class Engine:
         needs = list(self._lease_needs or [])
 
         excluded = excluded or set()
+        reserved = {name.casefold() for name in cfg.device.reserved}
+
+        def is_reserved(info: DiscoveredTarget) -> bool:
+            if not reserved or info.serial == explicit:
+                return False
+            names = [info.serial, *self.platform.target_names(info)]
+            return any(name.casefold() in reserved for name in names)
 
         def candidates() -> list[tuple[str, dict[str, Any]]]:
-            infos = [device for device in self._list_targets() if device.state == "device"]
+            infos = [
+                device
+                for device in self._list_targets()
+                if device.state == "device" and not is_reserved(device)
+            ]
             # Preserve each platform's preference (Android, for example, favours a disposable
             # emulator over a USB phone) without teaching the engine platform-specific identities.
             infos.sort(key=self.platform.target_preference)

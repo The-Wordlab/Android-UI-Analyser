@@ -184,6 +184,11 @@ class PlatformAdapter(ABC):
 
         return 0
 
+    def target_names(self, target: DiscoveredTarget) -> list[str]:
+        """Names ``device.reserved`` can list a target by, besides its id."""
+
+        return [target.model] if target.model else []
+
     def lease_conflict_hint(self) -> str | None:
         """Optional platform-specific recovery advice when no eligible target is free."""
 

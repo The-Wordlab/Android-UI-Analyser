@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `device.reserved` lists targets AUA never picks by itself, by id or name: an iOS simulator's
+  name or UDID, an Android emulator's AVD name or serial. On a host shared with CI, the runners'
+  own simulators and emulator stay theirs. A target named explicitly with `serial` is still used.
+
 ## [0.57.1] - 2026-12-18
 
 ### Fixed
