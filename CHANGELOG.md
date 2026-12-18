@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Connecting to an Android device tries again, up to three times a second apart, when the adb
+  server refuses to copy AUA's on-device server with a bare `FAIL`. On a machine whose adb
+  server CI jobs also use, `session_start` failed with `could not connect to device …: FAIL`
+  although the same copy worked a moment later.
 - `aua mcp --http` keeps idle connections open for 120 s, longer than a reverse proxy such as
   cloudflared keeps its own (90 s). A call sent about 5 s after the previous one could get a 502
   when the proxy reused a connection the server was closing, which ended the agent's session.

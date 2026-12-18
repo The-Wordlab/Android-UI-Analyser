@@ -973,6 +973,10 @@ _ORIENTATION_ALIASES = {
 }
 
 
+_CONNECT_ATTEMPTS = 3
+_CONNECT_RETRY_S = 1.0
+
+
 class Uiautomator2Device(AndroidRuntimeBase):
     """Warm ``uiautomator2`` connection with single auto-reconnect."""
 
@@ -1058,22 +1062,34 @@ class Uiautomator2Device(AndroidRuntimeBase):
 
     def _connect(self) -> None:
         try:
+            import adbutils
             import uiautomator2 as u2
         except ImportError as exc:  # pragma: no cover - exercised only without dep
             raise DeviceError(
                 "uiautomator2 is not installed",
                 hint="pip install 'android-ui-analyser' (uiautomator2 is a base dependency).",
             ) from exc
-        try:
-            self._d = u2.connect(self.serial)
-            # Don't block on idle for our reads; we manage waits explicitly.
-            with contextlib.suppress(Exception):  # pragma: no cover - older u2
-                self._d.settings["wait_timeout"] = 5.0
-        except Exception as exc:
-            raise DeviceError(
-                f"could not connect to device '{self.serial}': {exc}",
-                hint="Run `aua doctor`, then inspect the target state with `aua devices`.",
-            ) from exc
+        for attempt in range(1, _CONNECT_ATTEMPTS + 1):
+            try:
+                self._d = u2.connect(self.serial)
+                break
+            except adbutils.AdbError as exc:
+                # A busy adb server can answer the server push with a bare FAIL and accept the
+                # same push a second later; other failures are not transient, so fail at once.
+                if attempt == _CONNECT_ATTEMPTS:
+                    raise self._connect_error(exc) from exc
+                time.sleep(_CONNECT_RETRY_S)
+            except Exception as exc:
+                raise self._connect_error(exc) from exc
+        # Don't block on idle for our reads; we manage waits explicitly.
+        with contextlib.suppress(Exception):  # pragma: no cover - older u2
+            self._d.settings["wait_timeout"] = 5.0
+
+    def _connect_error(self, exc: Exception) -> DeviceError:
+        return DeviceError(
+            f"could not connect to device '{self.serial}': {exc}",
+            hint="Run `aua doctor`, then inspect the target state with `aua devices`.",
+        )
 
     def close(self) -> None:
         """Stop the on-device uiautomator2 server, releasing the UiAutomation slot.
