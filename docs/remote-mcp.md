@@ -9,7 +9,7 @@ everyone's agents get devices without installing an SDK or running an emulator t
   session nobody has used for an hour (`--idle-timeout`) ends, and its emulators are stopped.
 - **One address serves every platform.** Sessions run on the server's platform (`aua --platform
   web mcp --http`, Android unless set) until `session_start` names another with `platform`,
-  such as `web`, `ios` or `macos`. The connection stays on that platform for its later sessions;
+  such as `web` or `ios`. The connection stays on that platform for its later sessions;
   switching needs the previous session finished.
 - **Nobody gets in without signing in.** People sign in with Google, and only accounts of the
   Google Workspace domains you allow get through. Scripts use machine tokens. Only hashes of
@@ -31,7 +31,30 @@ everyone's agents get devices without installing an SDK or running an emulator t
   files uploaded after it finished stay for the new session. Folders a crashed server left
   behind are removed 24 hours later, when the server starts.
 
-Headed windows open on the server's desktop: watch them there.
+## What works remotely
+
+- **Files** go through `upload_url`, into the workspace (a folder of it with `path`, unzipped
+  with `unzip: true`), and come back through `download_url`, folders as a `.zip`.
+- **Paths stay on the connection's own files.** Paths a tool writes (screenshots, recordings,
+  `artifacts_dir`, `output`) must be in the workspace. Paths it reads (`apk`, `bundle`, flow and
+  journey files, WAVs, media, project folders) must be in the workspace, the uploads folder or
+  a folder the owner lists in the server's config:
+
+  ```yaml
+  remote:
+    input_roots:
+      - /srv/ci/builds
+  ```
+
+  Relative paths resolve against the workspace; any other path is refused with a `usage` error,
+  so an agent cannot read `~/.ssh` or write over the server's files.
+- **Prepared scenarios** (`prepare_answer`, `prepare_run`) hand back MCP calls instead of `aua`
+  commands.
+- **Nothing opens on the server's desktop.** Refused: `session_start` with `headed: true`,
+  `headless: false` on `emulator_start` and `virtual_target_start`/`provision`, a headed web
+  browser or the `existing-chrome`/`existing-cdp` connections, the `macos` platform,
+  `credential_request`, and `report_publish` (publish from the agent's machine). Watch a run
+  with `screen_record_start`/`stop` or `capture_sheet` and fetch the file instead.
 
 ## 1. Try it on a private network with a machine token
 
@@ -130,7 +153,7 @@ It runs as a login item of that user, so emulators and simulators have a desktop
   token in the `Authorization: Bearer` header.
 
 Installing an app that is already on the server, for example one a CI job built there: call
-`install_app` with its path on the server.
+`install_app` with its path on the server. Its folder must be listed in `remote.input_roots`.
 
 Installing a build from the agent's machine:
 

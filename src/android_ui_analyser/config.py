@@ -257,6 +257,15 @@ class HostCfg(BaseModel):
         return bool(self.min_free_memory_gb or self.min_free_disk_gb)
 
 
+class RemoteCfg(BaseModel):
+    """What agents connected through ``aua mcp --http`` may read on this machine."""
+
+    model_config = ConfigDict(extra="forbid")
+    # Folders, besides each connection's workspace and the uploads, that remote agents may read
+    # inputs from, such as a CI job's build output.
+    input_roots: list[str] = Field(default_factory=list)
+
+
 class TeardownCfg(BaseModel):
     """Undo persistent device changes once nobody holds the device any more.
 
@@ -870,6 +879,7 @@ class Config(BaseModel):
     helper: HelperCfg = Field(default_factory=HelperCfg)
     lease: LeaseCfg = Field(default_factory=LeaseCfg)
     host: HostCfg = Field(default_factory=HostCfg)
+    remote: RemoteCfg = Field(default_factory=RemoteCfg)
     teardown: TeardownCfg = Field(default_factory=TeardownCfg)
     flags: FlagsCfg = Field(default_factory=FlagsCfg)
     controller: ControllerCfg = Field(default_factory=ControllerCfg)

@@ -58,6 +58,15 @@ notes, so you can check for a newer version — and read what changed — withou
   write its evidence to `/.aua-runs`, which nobody can write to. It goes to the connection's
   own folder.
 
+### Security
+
+- `aua mcp --http` keeps a remote agent's paths on its connection's files: tools write only
+  inside the workspace and read only from the workspace, the uploads folder or a folder listed
+  in the new `remote.input_roots` config. It also refuses what would open on the server's
+  desktop: `session_start` with `headed`, emulators and virtual targets that are not headless,
+  a headed web browser, the `existing-chrome`/`existing-cdp` web connections and the `macos`
+  platform.
+
 ## [0.56.1] - 2026-12-18
 
 ### Fixed

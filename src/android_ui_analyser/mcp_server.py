@@ -5473,6 +5473,16 @@ def build_server(
                 ],
                 isError=True,
             )
+        if remote:
+            from .mcp_remote import confine
+
+            try:
+                arguments = confine(name, arguments or {}, engine.config)
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
         if name == "session_start" and (arguments or {}).get("platform"):
             try:
                 switched = _engine_for_platform(engine, str(arguments["platform"]))

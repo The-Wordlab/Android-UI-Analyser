@@ -8,12 +8,14 @@ frontmost app. Peekaboo needs Screen Recording and Accessibility for the process
 
 from __future__ import annotations
 
+import os
 import platform
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..config import Config
-from ..errors import ConfigError, DeviceError
+from ..errors import ConfigError, DeviceError, UsageError
+from ..mcp_http import PUBLIC_URL_ENV
 from ..providers.base import ScreenImage
 from ..schema import TargetInfo, TargetStatus
 from . import macos_tree
@@ -102,6 +104,12 @@ class MacPlatform(PlatformAdapter):
         ]
 
     def connect(self, target_id: str | None = None) -> TargetRuntime:
+        if os.environ.get(PUBLIC_URL_ENV):
+            raise UsageError(
+                "the macOS platform drives the server's own desktop, which aua mcp --http "
+                "does not share",
+                hint="Run aua mcp on your own Mac to test Mac apps.",
+            )
         self.prepare_host()
         if target_id not in (None, TARGET_ID):
             raise DeviceError(
