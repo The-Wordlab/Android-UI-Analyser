@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-18
+
 ### Added
 
 - `virtual_target_create` (and `aua virtual-target create`) on Android takes
@@ -2547,5 +2549,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.56.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.56.1...HEAD
 [0.56.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.1
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.57.0
