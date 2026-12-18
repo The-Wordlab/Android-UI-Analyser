@@ -387,6 +387,7 @@ def _session_start_impl(
     virtual_target_instance_token: str | None = None
     self._session_bootstrap_prepared = None
     self._session_bootstrap_animation = None
+    serial_before_start = self.config.device.serial
     if observation is None:
         prepared = self._prepare_session_target(
             wait_for_lease_s=wait_for_lease_s,
@@ -580,6 +581,8 @@ def _session_start_impl(
                     if owner is not None and target.target_id in cleanup.get("stopped_target_ids", []):
                         leases.release(self.config.lease.registry_dir, target, owner=owner)
             self.close()
+            # The boot pinned its serial; left pinned, the next session_start reattaches to it.
+            self.config.device.serial = serial_before_start
         elif getattr(self, "_lease_serial", None):
             # A failed install/grant/launch on a reused target happens before a SessionState exists,
             # so session_finish cannot release the lease. Release only the fresh claim made by this

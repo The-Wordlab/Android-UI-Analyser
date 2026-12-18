@@ -13,6 +13,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- After a `session_start` that failed and stopped the emulator it had booted, the next
+  `session_start` on the same connection boots or selects a target again. It used to try the
+  stopped emulator and fail with `device 'emulator-5554' is not attached`.
 - Connecting to an Android device tries again, up to three times a second apart, when the adb
   server refuses to copy AUA's on-device server with a bare `FAIL`. On a machine whose adb
   server CI jobs also use, `session_start` failed with `could not connect to device …: FAIL`
