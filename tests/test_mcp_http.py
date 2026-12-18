@@ -29,6 +29,7 @@ from conftest import FakeDevice, make_config
 # A stand-in for `aua mcp`: one tool that echoes the environment the relay gave it.
 _FAKE_SERVER = textwrap.dedent(
     """
+    import json
     import os
     import anyio
     from mcp import types
@@ -43,7 +44,15 @@ _FAKE_SERVER = textwrap.dedent(
 
     @server.call_tool()
     async def call_tool(name, arguments):
-        text = os.environ.get("AUA_MCP_PUBLIC_URL", "") + "|" + str(os.getpid())
+        text = json.dumps(
+            {
+                "url": os.environ.get("AUA_MCP_PUBLIC_URL"),
+                "pid": os.getpid(),
+                "cwd": os.getcwd(),
+                "workspace": os.environ.get("AUA_REMOTE_WORKSPACE"),
+                "mode": os.stat(".").st_mode & 0o777,
+            }
+        )
         return [types.TextContent(type="text", text=text)]
 
     async def main():
@@ -176,6 +185,7 @@ def http_server(tmp_path):
     asgi = mcp_http.build_app(
         child_command=[sys.executable, str(script)],
         upload_root=tmp_path / "uploads",
+        workspace_root=tmp_path / "remote",
         public_url=base,
         token_path=token_path,
         child_exit_grace=5,
@@ -192,7 +202,7 @@ def http_server(tmp_path):
     thread.join(timeout=15)
 
 
-def _session_text(base: str, token: str) -> tuple[list[str], str]:
+def _session_text(base: str, token: str) -> tuple[list[str], dict]:
     async def run():
         headers = {"Authorization": f"Bearer {token}"}
         async with (
@@ -202,7 +212,7 @@ def _session_text(base: str, token: str) -> tuple[list[str], str]:
             await session.initialize()
             tools = [tool.name for tool in (await session.list_tools()).tools]
             result = await session.call_tool("whoami", {})
-            return tools, result.content[0].text
+            return tools, json.loads(result.content[0].text)
 
     return anyio.run(run)
 
@@ -215,9 +225,26 @@ def test_each_session_gets_its_own_aua_mcp_process(http_server):
     _, second = _session_text(base, token)
 
     assert tools == ["whoami"]
-    url, pid = first.split("|")
-    assert url == base
-    assert pid != second.split("|")[1]
+    assert first["url"] == base
+    assert first["pid"] != second["pid"]
+
+
+def test_each_session_runs_in_its_own_workspace_removed_when_it_ends(http_server, tmp_path):
+    base, token_path, _ = http_server
+    token = mcp_http.add_token("alice", token_path)
+
+    _, first = _session_text(base, token)
+    _, second = _session_text(base, token)
+
+    workspace = Path(first["workspace"])
+    assert workspace.parent == tmp_path / "remote"
+    assert Path(first["cwd"]).resolve() == workspace.resolve()
+    assert first["mode"] == 0o700
+    assert second["workspace"] != first["workspace"]
+    deadline = time.time() + 10
+    while workspace.exists() or Path(second["workspace"]).exists():
+        assert time.time() < deadline, "a workspace outlived its session"
+        time.sleep(0.05)
 
 
 def test_mcp_needs_a_known_token(http_server):
@@ -361,6 +388,7 @@ def test_clients_find_the_sign_in_from_the_mcp_endpoint(tmp_path):
     asgi = mcp_http.build_app(
         child_command=["true"],
         upload_root=tmp_path / "uploads",
+        workspace_root=tmp_path / "remote",
         public_url="https://aua.example.com",
         token_path=tmp_path / "tokens.json",
         google=google,

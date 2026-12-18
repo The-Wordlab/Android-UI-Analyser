@@ -11877,7 +11877,8 @@ def mcp(
 
     global_args: list[str] = []
     if opts.config:
-        global_args += ["--config", opts.config]
+        # Each session's `aua mcp` runs in its own workspace folder, where a relative path misses.
+        global_args += ["--config", str(Path(opts.config).expanduser().resolve())]
     if opts.profile:
         global_args += ["--profile", opts.profile]
     try:

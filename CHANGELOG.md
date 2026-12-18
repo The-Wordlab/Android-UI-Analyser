@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- A scenario run through `aua mcp --http` on a server started by launchd no longer tries to
+  write its evidence to `/.aua-runs`, which nobody can write to. It goes to the connection's
+  own folder.
+
 ## [0.56.1] - 2026-12-18
 
 ### Fixed

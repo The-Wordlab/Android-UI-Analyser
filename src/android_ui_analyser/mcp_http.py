@@ -29,6 +29,7 @@ from .atomic import atomic_write_text
 from .config import Config, user_config_path
 
 PUBLIC_URL_ENV = "AUA_MCP_PUBLIC_URL"
+WORKSPACE_ENV = "AUA_REMOTE_WORKSPACE"
 GOOGLE_CLIENT_ID_ENV = "AUA_GOOGLE_CLIENT_ID"
 GOOGLE_CLIENT_SECRET_ENV = "AUA_GOOGLE_CLIENT_SECRET"
 TOKEN_FILE_NAME = "mcp-tokens.json"
@@ -186,6 +187,13 @@ def _prune_uploads(directory: Path, now: float) -> None:
             continue
 
 
+# --------------------------------------------------------------------------- workspaces
+
+
+def workspaces_dir(config: Config) -> Path:
+    return Path(config.cache.dir).expanduser() / "remote"
+
+
 # ------------------------------------------------------------------------ child server
 
 
@@ -193,17 +201,20 @@ class _StdioChildApp:
     """Stands in for the MCP ``Server`` the session manager runs once per session.
 
     Instead of serving tools in this process it starts ``command`` (``aua mcp``) and relays
-    JSON-RPC messages between the HTTP session and the child's stdin/stdout.
+    JSON-RPC messages between the HTTP session and the child's stdin/stdout. The child runs in
+    a fresh workspace folder under ``workspace_root``, deleted once the child has stopped.
     """
 
     def __init__(
         self,
         command: Sequence[str],
         *,
+        workspace_root: Path,
         env: dict[str, str] | None = None,
         exit_grace: float = CHILD_EXIT_GRACE_SECONDS,
     ):
         self.command = list(command)
+        self.workspace_root = workspace_root
         self.env = env
         self.exit_grace = exit_grace
 
@@ -213,13 +224,21 @@ class _StdioChildApp:
     async def run(
         self, read_stream: Any, write_stream: Any, _options: Any, stateless: bool = False
     ) -> None:
+        workspace = self.workspace_root / uuid.uuid4().hex
+        workspace.mkdir(mode=0o700, parents=True)
+        try:
+            await self._relay(read_stream, write_stream, workspace)
+        finally:
+            shutil.rmtree(workspace, ignore_errors=True)
+
+    async def _relay(self, read_stream: Any, write_stream: Any, workspace: Path) -> None:
         import anyio
         from anyio.streams.text import TextReceiveStream
         from mcp import types
         from mcp.shared.message import SessionMessage
 
-        env = {**os.environ, **(self.env or {})}
-        process = await anyio.open_process(self.command, env=env, stderr=sys.stderr)
+        env = {**os.environ, **(self.env or {}), WORKSPACE_ENV: str(workspace)}
+        process = await anyio.open_process(self.command, cwd=workspace, env=env, stderr=sys.stderr)
         assert process.stdin is not None and process.stdout is not None
         stdin, stdout = process.stdin, process.stdout
         try:
@@ -324,6 +343,7 @@ def build_app(
     *,
     child_command: Sequence[str],
     upload_root: Path,
+    workspace_root: Path,
     public_url: str,
     token_path: Path | None = None,
     google: Any | None = None,
@@ -349,7 +369,10 @@ def build_app(
     public_url = public_url.rstrip("/")
     manager = StreamableHTTPSessionManager(
         app=_StdioChildApp(  # type: ignore[arg-type]
-            child_command, env={PUBLIC_URL_ENV: public_url}, exit_grace=child_exit_grace
+            child_command,
+            workspace_root=workspace_root,
+            env={PUBLIC_URL_ENV: public_url},
+            exit_grace=child_exit_grace,
         ),
         session_idle_timeout=idle_timeout,
     )
@@ -470,6 +493,7 @@ def serve(
     app = build_app(
         child_command=default_child_command(global_args, tool_profile),
         upload_root=uploads_dir(config),
+        workspace_root=workspaces_dir(config),
         public_url=public_url or f"http://{host}:{port}",
         google=google,
         idle_timeout=idle_timeout,
