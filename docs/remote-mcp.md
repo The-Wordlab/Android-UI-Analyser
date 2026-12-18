@@ -130,8 +130,17 @@ builds:
     repo: https://github.com/example/my-app.git   # the server needs read access
     command: ./gradlew assembleDebug
     artifact: app/build/outputs/apk/debug/*.apk   # the newest match after the build
-    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, e.g. a packages token
+    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, for git and the build
     timeout_s: 3600
+```
+
+The env file's variables reach both `git` and the build command. For a private repository, give
+git a token without writing it into any git config:
+
+```bash
+GIT_CONFIG_COUNT=1
+GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+GIT_CONFIG_VALUE_0=AUTHORIZATION: basic <base64 of x-access-token:TOKEN>
 ```
 
 Each project keeps one checkout under AUA's cache, so later builds are incremental. Builds run

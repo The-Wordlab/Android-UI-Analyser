@@ -183,9 +183,11 @@ def _env_file(path: str | None) -> dict[str, str]:
     return values
 
 
-def _git(args: list[str], cwd: Path | None = None) -> None:
+def _git(args: list[str], env: dict[str, str], cwd: Path | None = None) -> None:
     print("$ git " + " ".join(args), flush=True)
-    subprocess.run(["git", *args], cwd=cwd, check=True, stdin=subprocess.DEVNULL)  # noqa: S603, S607
+    subprocess.run(  # noqa: S603
+        ["git", *args], cwd=cwd, check=True, stdin=subprocess.DEVNULL, env=env  # noqa: S607
+    )
 
 
 def run(config: Config, build_id: str) -> int:
@@ -196,14 +198,16 @@ def run(config: Config, build_id: str) -> int:
     try:
         with host.admitted(config, f"build-{build_id}", kind="build", wait_s=QUEUE_WAIT_S):
             _write_state(folder, state="running", started_at=time.time())
+            # The env file serves git too, e.g. GIT_CONFIG_* credentials for a private repository.
+            env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **_env_file(project.env_file)}
             checkout = _root(config) / "checkouts" / state["project"]
             if not (checkout / ".git").is_dir():
                 checkout.parent.mkdir(parents=True, exist_ok=True)
-                _git(["clone", "--filter=blob:none", "--", project.repo, str(checkout)])
-            _git(["fetch", "--force", "origin", state["ref"]], checkout)
-            _git(["checkout", "--force", "--detach", "FETCH_HEAD"], checkout)
+                _git(["clone", "--filter=blob:none", "--", project.repo, str(checkout)], env)
+            _git(["fetch", "--force", "origin", state["ref"]], env, checkout)
+            _git(["checkout", "--force", "--detach", "FETCH_HEAD"], env, checkout)
             if (checkout / ".gitmodules").is_file():
-                _git(["submodule", "update", "--init", "--recursive"], checkout)
+                _git(["submodule", "update", "--init", "--recursive"], env, checkout)
             commit = subprocess.run(
                 ["git", "rev-parse", "HEAD"],  # noqa: S607
                 cwd=checkout, capture_output=True, text=True, check=True,
@@ -218,7 +222,7 @@ def run(config: Config, build_id: str) -> int:
                 check=True,
                 stdin=subprocess.DEVNULL,
                 timeout=project.timeout_s,
-                env={**os.environ, **_env_file(project.env_file)},
+                env=env,
             )
             matches = [
                 Path(path) for path in glob.glob(str(checkout / project.artifact))

@@ -28,7 +28,10 @@ def _repo(tmp_path: Path) -> Path:
 
 def _config(tmp_path: Path, command: str):
     env_file = tmp_path / "build.env"
-    env_file.write_text("# build secrets\nexport GREETING='hello from env'\n")
+    env_file.write_text(
+        "# build secrets\nexport GREETING='hello from env'\n"
+        "GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=user.name\nGIT_CONFIG_VALUE_0=from env file\n"
+    )
     return make_config(
         cache={"dir": str(tmp_path / "cache")},
         lease={"enabled": False, "registry_dir": str(tmp_path / "leases")},
@@ -45,7 +48,10 @@ def _config(tmp_path: Path, command: str):
 
 
 def test_a_build_checks_out_the_ref_runs_the_command_and_copies_the_artifact(tmp_path) -> None:
-    cfg = _config(tmp_path, 'mkdir -p out && { cat README; echo "$GREETING"; } > out/app.apk')
+    cfg = _config(
+        tmp_path,
+        'mkdir -p out && { cat README; echo "$GREETING"; git config user.name; } > out/app.apk',
+    )
 
     started = builds.start(cfg, "demo", "feature/x")
     done = builds.status(cfg, started["id"], wait_s=60)
@@ -53,7 +59,7 @@ def test_a_build_checks_out_the_ref_runs_the_command_and_copies_the_artifact(tmp
     assert started["state"] in ("queued", "running")
     assert done["state"] == "succeeded", done
     artifact = Path(done["artifact"])
-    assert artifact.read_text() == "feature\nhello from env\n"
+    assert artifact.read_text() == "feature\nhello from env\nfrom env file\n"
     assert artifact.parent.name == started["id"]
     assert len(done["commit"]) == 40
 

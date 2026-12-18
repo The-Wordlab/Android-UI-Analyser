@@ -13,6 +13,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A build project's `env_file` now reaches `git` as well as the build command, so a private
+  repository can be cloned and fetched with a token from that file (`GIT_CONFIG_*` variables).
+
+### Fixed
+
 - A scroll AUA reports as `already-at-end steps=0` counts as a step that did nothing, like a
   selector that matched nothing, so the flow export omits the flow instead of voiding the verdict.
   A run replaying a saved route scrolled up a chat that was already at its top, and a run both
