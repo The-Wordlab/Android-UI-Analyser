@@ -9,6 +9,7 @@ import sys
 import textwrap
 import threading
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -140,11 +141,12 @@ def test_an_upload_link_works_once_and_only_for_its_name(tmp_path):
     grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
 
     assert link["url"].startswith("https://aua.example.com/files/")
-    assert mcp_http.claim_upload(tmp_path, grant, secret + "x", name) is None
-    assert mcp_http.claim_upload(tmp_path, grant, secret, "other.apk") is None
-    target = mcp_http.claim_upload(tmp_path, grant, secret, name)
-    assert target is not None and str(target) == link["path"]
-    assert mcp_http.claim_upload(tmp_path, grant, secret, name) is None
+    remote = tmp_path / "remote"
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret + "x", name) is None
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret, "other.apk") is None
+    claimed = mcp_http.claim_upload(tmp_path, remote, grant, secret, name)
+    assert claimed is not None and str(claimed[0]) == link["path"] and claimed[1] is False
+    assert mcp_http.claim_upload(tmp_path, remote, grant, secret, name) is None
 
 
 def test_an_upload_link_expires(tmp_path):
@@ -152,7 +154,33 @@ def test_an_upload_link_expires(tmp_path):
     grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
 
     later = 1000.0 + mcp_http.UPLOAD_LINK_SECONDS + 1
-    assert mcp_http.claim_upload(tmp_path, grant, secret, name, now=later) is None
+    assert mcp_http.claim_upload(tmp_path, tmp_path, grant, secret, name, now=later) is None
+
+
+def test_an_upload_lands_in_a_folder_of_the_workspace(tmp_path):
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    link = mcp_http.create_upload_link(
+        tmp_path / "uploads", "app.apk", "http://h", workspace=workspace, folder="builds"
+    )
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+
+    claimed = mcp_http.claim_upload(tmp_path / "uploads", tmp_path / "remote", grant, secret, name)
+
+    assert link["path"] == str(workspace.resolve() / "builds" / "app.apk")
+    assert claimed is not None and str(claimed[0]) == link["path"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "name", "unzip"), [("../elsewhere", "app.apk", False), ("", "app.apk", True)]
+)
+def test_an_upload_stays_in_the_workspace_and_unzips_only_zips(tmp_path, folder, name, unzip):
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    with pytest.raises(ValueError):
+        mcp_http.create_upload_link(
+            tmp_path / "uploads", name, "http://h", workspace=workspace, folder=folder, unzip=unzip
+        )
 
 
 @pytest.mark.parametrize("name", ["../x.apk", ".hidden", "a/b.apk", ""])
@@ -259,9 +287,7 @@ def test_a_download_link_refuses_a_file_swapped_for_a_link_out_of_the_workspace(
     assert mcp_http.claim_download(downloads, tmp_path / "remote", grant, secret, name) is None
 
 
-@pytest.mark.parametrize(
-    "path", ["../../secret.txt", "{secret}", "escape.txt", "runs", "missing.mp4", ""]
-)
+@pytest.mark.parametrize("path", ["../../secret.txt", "{secret}", "escape.txt", "missing.mp4"])
 def test_download_links_cannot_reach_files_outside_the_workspace(tmp_path, path):
     workspace = _workspace_with_a_recording(tmp_path)
     secret = tmp_path / "secret.txt"
@@ -269,11 +295,31 @@ def test_download_links_cannot_reach_files_outside_the_workspace(tmp_path, path)
     (workspace / "escape.txt").symlink_to(secret)
     (workspace / "runs").mkdir()
 
-    with pytest.raises(ValueError, match="not a file in this connection's workspace"):
+    with pytest.raises(ValueError, match="not a file or folder in this connection's workspace"):
         mcp_http.create_download_link(
             tmp_path / "downloads", workspace, path.format(secret=secret), "http://h"
         )
     assert not (tmp_path / "downloads").exists()
+
+
+def test_a_folder_downloads_as_a_zip_without_the_links_in_it(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    run = workspace / ".aua-runs" / "smoke"
+    (run / "screens").mkdir(parents=True)
+    (run / "verdict.json").write_text("{}")
+    (run / "screens" / "01.png").write_bytes(b"png")
+    (tmp_path / "secret.txt").write_text("private key")
+    (run / "key.txt").symlink_to(tmp_path / "secret.txt")
+    (run / "home").symlink_to(tmp_path)
+    downloads = tmp_path / "downloads"
+
+    link = mcp_http.create_download_link(downloads, workspace, ".aua-runs/smoke", "http://h")
+    grant, secret, name = urlparse(link["url"]).path.split("/")[2:]
+    archive = mcp_http.claim_download(downloads, tmp_path / "remote", grant, secret, name)
+
+    assert name == "smoke.zip" and archive is not None
+    with zipfile.ZipFile(archive) as zipped:
+        assert sorted(zipped.namelist()) == ["screens/01.png", "verdict.json"]
 
 
 def _child_engine(tmp_path: Path, monkeypatch, workspace: Path) -> Engine:
@@ -313,21 +359,29 @@ def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_
     (kept / "notes.txt").write_text("not the session's")
     (workspace / "linked").symlink_to(kept)
     engine = _child_engine(tmp_path, monkeypatch, workspace)
+    monkeypatch.setattr(mcp_server, "_LAST_SESSION_FINISHED_AT", None)
     monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
     monkeypatch.setattr(engine, "session_finish", lambda **_: {"ok": True, "terminated": True})
     server = mcp_server.build_server(engine)
+    uploaded = workspace / "builds" / "app.apk"
 
     async def run():
         async with create_connected_server_and_client_session(server) as client:
+            await client.call_tool("session_start", {"goal": "record a flow"})
+            assert (workspace / "flow.mp4").exists()
             await client.call_tool("session_finish", {})
             assert (workspace / "flow.mp4").exists()
+            uploaded.write_bytes(b"apk")
+            later = time.time() + 5
+            os.utime(uploaded, (later, later))
             result = await client.call_tool("session_start", {"goal": "record a flow"})
             started = json.loads(result.content[0].text)
             assert started["remote_files"]["workspace"] == str(workspace)
             assert "next session_start" in started["remote_files"]["note"]
 
+    (workspace / "builds").mkdir()
     anyio.run(run)
-    assert workspace.is_dir() and not any(workspace.iterdir())
+    assert [path.name for path in workspace.rglob("*")] == ["builds", "app.apk"]
     assert (kept / "notes.txt").exists()
 
 
@@ -471,6 +525,49 @@ def test_a_file_arrives_through_its_upload_link_once(http_server):
     assert Path(link["path"]).read_bytes() == b"apk-bytes"
     assert again.status_code == 404
     assert httpx.get(f"{base}/healthz").json()["status"] == "ok"
+
+
+def _zip(path: Path, members: dict[str, tuple[bytes, int]]) -> Path:
+    with zipfile.ZipFile(path, "w") as zipped:
+        for name, (data, mode) in members.items():
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            zipped.writestr(info, data)
+    return path
+
+
+def test_an_uploaded_app_bundle_is_unzipped_in_the_workspace(http_server, tmp_path):
+    base, _, upload_root = http_server
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    bundle = _zip(
+        tmp_path / "MyApp.app.zip",
+        {"MyApp.app/MyApp": (b"binary", 0o755), "MyApp.app/Info.plist": (b"plist", 0o644)},
+    )
+    link = mcp_http.create_upload_link(
+        upload_root, "MyApp.app.zip", base, workspace=workspace, unzip=True
+    )
+
+    response = httpx.put(link["url"], content=bundle.read_bytes())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["extracted"] == [str(workspace.resolve() / "MyApp.app")]
+    assert (workspace / "MyApp.app" / "MyApp").stat().st_mode & 0o111
+
+
+def test_an_upload_whose_members_escape_is_not_unzipped(http_server, tmp_path):
+    base, _, upload_root = http_server
+    workspace = tmp_path / "remote" / "session"
+    workspace.mkdir(parents=True)
+    bad = _zip(tmp_path / "bad.zip", {"../escaped.txt": (b"x", 0o644)})
+    link = mcp_http.create_upload_link(
+        upload_root, "bad.zip", base, workspace=workspace, unzip=True
+    )
+
+    response = httpx.put(link["url"], content=bad.read_bytes())
+
+    assert response.status_code == 400
+    assert not (workspace.parent / "escaped.txt").exists()
 
 
 def test_a_file_leaves_through_its_download_link_once(http_server, tmp_path):

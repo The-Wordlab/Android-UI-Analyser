@@ -14,19 +14,22 @@ everyone's agents get devices without installing an SDK or running an emulator t
 - **Nobody gets in without signing in.** People sign in with Google, and only accounts of the
   Google Workspace domains you allow get through. Scripts use machine tokens. Only hashes of
   issued tokens are stored, so sign-ins survive a restart.
-- **Files travel through one-time links.** Over HTTP the catalogue gains `upload_url`, which
-  returns a `curl` command that puts a file from the agent's machine on the server and the path
-  to pass to `install_app`, and `download_url`, which returns a `curl` command that fetches a
-  file from the server. Links work once and expire after 15 minutes; uploaded files are deleted
-  after 24 hours. `credential_request` is left out: its dialog would open on the server's desktop.
+- **Files travel through one-time links.** Over HTTP every tool profile gains `upload_url`,
+  which returns a `curl` command that puts a file from the agent's machine into the
+  connection's workspace (optionally a folder in it, and unzipped next to itself with
+  `unzip: true`) and the path to pass to `install_app` or `session_start`, and `download_url`,
+  which returns a `curl` command that fetches a file, or a whole folder as a `.zip`, from the
+  workspace. Links work once and expire after 15 minutes. `credential_request` is left out and
+  refused: its dialog would open on the server's desktop.
 - **Each connection gets its own workspace folder, cleaned up for the next session.** Its
   `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
   `flow.mp4`) and scenario runs (`.aua-runs/`) land there. `session_start` names the folder in
   `remote_files`. `download_url` serves files from this folder only, never anything else on the
   server. Files stay until the connection's next `session_start` or until it closes, so the
   agent fetches them after `session_finish`, evidence that finish writes included, and before
-  it starts another session. Folders a crashed server left behind are removed 24 hours later,
-  when the server starts.
+  it starts another session. That `session_start` deletes only what the previous session left:
+  files uploaded after it finished stay for the new session. Folders a crashed server left
+  behind are removed 24 hours later, when the server starts.
 
 Headed windows open on the server's desktop: watch them there.
 
@@ -134,14 +137,19 @@ Installing a build from the agent's machine:
 1. Call `upload_url` with the file name, e.g. `app-debug.apk`.
 2. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
-3. Call `install_app` with the returned `path`.
+3. Call `install_app`, or `session_start` with `apk`, with the returned `path`.
+
+An iOS simulator app is a folder: zip it (`ditto -c -k --keepParent MyApp.app MyApp.app.zip`),
+upload it with `unzip: true`, and install the `MyApp.app` folder from the `extracted` list in
+the upload's reply. Report and project folders come over the same way.
 
 Bringing a recording or a scenario run's evidence back to the agent's machine:
 
 1. Save it under a relative path, e.g. `screen_record_stop` with `flow.mp4`, so it lands in the
    connection's workspace. `prepare_run` puts its run there by default.
 2. After `session_finish` and before the next `session_start`, call `download_url` with that
-   path.
+   path. A folder, such as `.aua-runs/<scenario>` or a recording's `flow.mp4.segments/`, comes
+   as a `.zip`.
 3. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
 

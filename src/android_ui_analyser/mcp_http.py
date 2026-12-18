@@ -6,12 +6,13 @@ leaves. Callers sign in with Google (accounts of the allowed domains only, see
 ``mcp_http_auth``) or send a machine token from ``aua mcp-token add``; only token hashes are
 stored. The ``upload_url`` tool hands out one-time links that put a file (an APK to install)
 on this machine; ``download_url`` hands out links that fetch a file from the session's
-workspace, the folder its ``aua mcp`` runs in, emptied at each ``session_start`` and deleted
-when the session ends.
+workspace, the folder its ``aua mcp`` runs in, where uploads land too. Each ``session_start``
+deletes what the previous session left, and the folder goes when the session ends.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -22,6 +23,7 @@ import shutil
 import sys
 import time
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,6 +49,8 @@ CHILD_EXIT_GRACE_SECONDS = 60.0
 _FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _TOKEN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 _GRANT_FILE = "grant.json"
+#: Where a folder asked for through download_url is zipped, inside the workspace.
+_ZIPS = ".aua-downloads"
 
 
 def _digest(secret: str) -> str:
@@ -122,13 +126,25 @@ def upload_tool_definition() -> Any:
         description=(
             "Get a one-time link that uploads a file from YOUR machine to the AUA server, "
             "e.g. an APK to install. Run the returned `curl` command on your machine, then pass "
-            "the returned `path` to install_app. The link expires after 15 minutes and works "
-            "once; the file is deleted after 24 hours."
+            "the returned `path` to install_app or session_start. The file lands in this "
+            "connection's workspace and stays for the next session. With unzip, a .zip is "
+            "extracted next to it: zip an iOS .app, a report or a project folder to bring it "
+            "over. The link expires after 15 minutes and works once."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "File name, e.g. app-debug.apk."},
+                "path": {
+                    "type": "string",
+                    "description": "Folder in the workspace to put it in, e.g. builds; created "
+                    "if missing. Default: the workspace itself.",
+                },
+                "unzip": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Extract the uploaded .zip next to it.",
+                },
             },
             "required": ["name"],
             "additionalProperties": False,
@@ -137,39 +153,95 @@ def upload_tool_definition() -> Any:
 
 
 def create_upload_link(
-    upload_root: Path, name: str, public_url: str, *, now: float | None = None
+    upload_root: Path,
+    name: str,
+    public_url: str,
+    *,
+    workspace: Path | None = None,
+    folder: str = "",
+    unzip: bool = False,
+    now: float | None = None,
 ) -> dict[str, Any]:
-    """Reserve ``upload_root/<id>/<name>`` and return the one-time link that fills it."""
+    """Reserve ``<workspace>/<folder>/<name>`` (``upload_root/<id>/<name>`` without a workspace)
+    and return the one-time link that fills it."""
     if not _FILE_NAME.match(name):
         raise ValueError(f"invalid file name {name!r}: use letters, digits, . _ -")
+    if unzip and not name.endswith(".zip"):
+        raise ValueError(f"unzip needs a .zip file, not {name!r}")
     now = time.time() if now is None else now
     _prune(upload_root, now, UPLOAD_KEEP_SECONDS)
     grant_id = uuid.uuid4().hex
     secret = secrets.token_urlsafe(24)
     grant_dir = upload_root / grant_id
+    target = grant_dir / name
+    if workspace is not None:
+        root = workspace.resolve()
+        destination = (root / folder).resolve()
+        if not destination.is_relative_to(root):
+            raise ValueError(f"{folder!r} is outside this connection's workspace {root}")
+        target = destination / name
     _write_private_json(
         grant_dir / _GRANT_FILE,
-        {"digest": _digest(secret), "name": name, "expires_at": now + UPLOAD_LINK_SECONDS},
+        {
+            "digest": _digest(secret),
+            "name": name,
+            "target": str(target),
+            "unzip": unzip,
+            "expires_at": now + UPLOAD_LINK_SECONDS,
+        },
     )
     url = f"{public_url.rstrip('/')}/files/{grant_id}/{secret}/{name}"
-    return {
+    link = {
         "url": url,
         "curl": f"curl -fsS -T <local file> '{url}'",
-        "path": str(grant_dir / name),
+        "path": str(target),
         "expires_in_s": UPLOAD_LINK_SECONDS,
     }
+    if unzip:
+        link["extracts_into"] = str(target.parent)
+    return link
 
 
 def claim_upload(
-    upload_root: Path, grant_id: str, secret: str, name: str, *, now: float | None = None
-) -> Path | None:
-    """Use up a link: the target path if ``secret`` matches an unexpired, unused grant."""
+    upload_root: Path,
+    workspace_root: Path,
+    grant_id: str,
+    secret: str,
+    name: str,
+    *,
+    now: float | None = None,
+) -> tuple[Path, bool] | None:
+    """Use up a link: where the file goes and whether to unzip it, if ``secret`` matches an
+    unexpired, unused grant."""
     if not re.fullmatch(r"[0-9a-f]{32}", grant_id) or not _FILE_NAME.match(name):
         return None
-    grant_path = upload_root / grant_id / _GRANT_FILE
-    if _use_grant(grant_path, secret, name, now) is None:
+    grant_dir = upload_root / grant_id
+    grant = _use_grant(grant_dir / _GRANT_FILE, secret, name, now)
+    if grant is None:
         return None
-    return grant_path.parent / name
+    target = Path(str(grant.get("target") or grant_dir / name))
+    inside = target.parent == grant_dir or target.resolve().is_relative_to(workspace_root.resolve())
+    return (target, bool(grant.get("unzip"))) if inside else None
+
+
+def unzip_next_to(archive: Path) -> list[str]:
+    """Extract ``archive`` into its folder; refused whole if any member would land outside it."""
+    folder = archive.parent.resolve()
+    try:
+        with zipfile.ZipFile(archive) as zipped:
+            members = zipped.infolist()
+            for member in members:
+                if not (folder / member.filename).resolve().is_relative_to(folder):
+                    raise ValueError(f"{member.filename!r} would land outside {folder}")
+            for member in members:
+                extracted = Path(zipped.extract(member, folder))
+                mode = (member.external_attr >> 16) & 0o777
+                if mode and not member.is_dir():
+                    extracted.chmod(mode)  # An .app's executable must stay executable.
+    except zipfile.BadZipFile as err:
+        raise ValueError(f"{archive.name} is not a zip file") from err
+    tops = {Path(member.filename).parts[0] for member in members if member.filename.strip("/")}
+    return sorted(str(folder / top) for top in tops)
 
 
 def _use_grant(
@@ -219,9 +291,10 @@ def download_tool_definition() -> Any:
         name="download_url",
         description=(
             "Get a one-time link that downloads a file from the AUA server to YOUR machine, "
-            "e.g. a screen recording or a scenario run's evidence. Run the returned `curl` "
-            "command on your machine. Only files in this connection's workspace can be fetched: "
-            "relative paths you give other tools land there. Its files stay until this "
+            "e.g. a screen recording or a scenario run's evidence. A folder (a run, an artifacts "
+            "dir, a recording's segments) comes as a .zip without the links inside it. Run the "
+            "returned `curl` command on your machine. Only this connection's workspace can be "
+            "fetched: relative paths you give other tools land there. Its files stay until this "
             "connection's next session_start or until it closes, so fetch them after "
             "session_finish and before the next session_start. The link expires after 15 "
             "minutes and works once."
@@ -231,7 +304,8 @@ def download_tool_definition() -> Any:
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The file, relative to the workspace or an absolute path in it.",
+                    "description": "File or folder, relative to the workspace or an absolute "
+                    "path in it.",
                 },
             },
             "required": ["path"],
@@ -247,13 +321,34 @@ def workspace_file(workspace: Path, path: str | Path) -> Path | None:
     return target if target.is_relative_to(root) and target.is_file() else None
 
 
+def _zip_folder(root: Path, folder: Path) -> Path:
+    """``folder`` as a zip inside the workspace; links in it are left out, not followed."""
+    zips = root / _ZIPS
+    archive = zips / uuid.uuid4().hex / f"{folder.name if folder != root else 'workspace'}.zip"
+    archive.parent.mkdir(parents=True)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+        for current, dirs, files in os.walk(folder):
+            here = Path(current)
+            dirs[:] = [d for d in dirs if not (here / d).is_symlink() and here / d != zips]
+            for name in files:
+                if not (here / name).is_symlink():
+                    zipped.write(here / name, (here / name).relative_to(folder))
+    return archive
+
+
 def create_download_link(
     download_root: Path, workspace: Path, path: str, public_url: str, *, now: float | None = None
 ) -> dict[str, Any]:
-    """A one-time link to a file in ``workspace``; nothing outside it can be served."""
-    target = workspace_file(workspace, path)
-    if target is None:
-        raise ValueError(f"{path!r} is not a file in this connection's workspace {workspace}")
+    """A one-time link to a file, or a folder as a zip, in ``workspace``; nothing outside it can
+    be served."""
+    root = workspace.resolve()
+    target = (root / path).resolve()
+    if target.is_relative_to(root) and target.is_dir():
+        target = _zip_folder(root, target)
+    elif workspace_file(workspace, path) is None:
+        raise ValueError(
+            f"{path!r} is not a file or folder in this connection's workspace {workspace}"
+        )
     now = time.time() if now is None else now
     _prune(download_root, now, UPLOAD_LINK_SECONDS)
     grant_id = uuid.uuid4().hex
@@ -293,13 +388,20 @@ def claim_download(
     return workspace_file(workspace_root, str(grant.get("path", "")))
 
 
-def empty_workspace(workspace: Path) -> None:
-    """Delete everything in ``workspace`` but the folder itself, which is the process's cwd."""
-    for entry in workspace.iterdir():
-        if entry.is_dir() and not entry.is_symlink():
-            shutil.rmtree(entry, ignore_errors=True)
-        else:
-            entry.unlink(missing_ok=True)
+def clear_workspace(workspace: Path, changed_before: float) -> None:
+    """Delete files in ``workspace`` last changed before ``changed_before``, then emptied folders.
+
+    Links are removed, never followed. The folder itself stays: it is the process's cwd.
+    """
+    for current, dirs, files in os.walk(workspace, topdown=False):
+        here = Path(current)
+        for name in [*files, *(d for d in dirs if (here / d).is_symlink())]:
+            with contextlib.suppress(OSError):
+                if (here / name).lstat().st_mtime <= changed_before:
+                    (here / name).unlink()
+        for name in dirs:
+            with contextlib.suppress(OSError):
+                (here / name).rmdir()
 
 
 # ------------------------------------------------------------------------ child server
@@ -463,6 +565,7 @@ def build_app(
 
     ``google`` is a :class:`mcp_http_auth.GoogleSettings`; without it only machine tokens work.
     """
+    import anyio
     from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
     from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
     from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
@@ -505,8 +608,10 @@ def build_app(
 
     async def upload(request: Request) -> Response:
         params = request.path_params
-        target = claim_upload(upload_root, params["grant"], params["secret"], params["name"])
-        if target is None:
+        claimed = claim_upload(
+            upload_root, workspace_root, params["grant"], params["secret"], params["name"]
+        )
+        if claimed is None:
             return JSONResponse(
                 {
                     "error": "invalid or expired upload link",
@@ -514,6 +619,8 @@ def build_app(
                 },
                 status_code=404,
             )
+        target, unzip = claimed
+        target.parent.mkdir(parents=True, exist_ok=True)
         size = 0
         with target.open("wb") as out:
             async for chunk in request.stream():
@@ -522,9 +629,15 @@ def build_app(
                     break
                 out.write(chunk)
         if size > UPLOAD_MAX_BYTES:
-            shutil.rmtree(target.parent, ignore_errors=True)
+            target.unlink(missing_ok=True)
             return JSONResponse({"error": "file too large"}, status_code=413)
-        return JSONResponse({"path": str(target), "bytes": size})
+        arrived: dict[str, Any] = {"path": str(target), "bytes": size}
+        if unzip:
+            try:
+                arrived["extracted"] = await anyio.to_thread.run_sync(unzip_next_to, target)
+            except ValueError as err:
+                return JSONResponse({"error": str(err)}, status_code=400)
+        return JSONResponse(arrived)
 
     async def download(request: Request) -> Response:
         params = request.path_params

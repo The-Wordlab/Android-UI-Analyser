@@ -33,6 +33,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- Over `aua mcp --http`, `upload_url` puts the file in the connection's workspace, in the
+  folder `path` names, and with `unzip: true` extracts a `.zip` next to it, so an iOS `.app`,
+  a report or a project folder can come over. `download_url` takes a folder and serves it as a
+  `.zip`, leaving out links inside it. `session_start` deletes only what the previous session
+  left, so files uploaded after it finished stay.
 - Over `aua mcp --http`, the web tool profile also gets `upload_url` and `download_url`, tools
   left out of the catalogue (`credential_request`) are refused, and the server instructions
   describe the workspace and `download_url` instead of the desktop credential dialog and

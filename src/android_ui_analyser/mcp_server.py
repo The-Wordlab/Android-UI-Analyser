@@ -39,11 +39,11 @@ from .errors import AuaError, UsageError
 from .mcp_http import (
     PUBLIC_URL_ENV,
     WORKSPACE_ENV,
+    clear_workspace,
     create_download_link,
     create_upload_link,
     download_tool_definition,
     downloads_dir,
-    empty_workspace,
     upload_tool_definition,
     uploads_dir,
 )
@@ -3626,8 +3626,16 @@ def _upload_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
     public_url = os.environ.get(PUBLIC_URL_ENV)
     if not public_url:
         raise UsageError("upload_url works only through `aua mcp --http`", hint="Use a local path instead.")
+    workspace = os.environ.get(WORKSPACE_ENV)
     try:
-        return create_upload_link(uploads_dir(engine.config), str(args.get("name", "")), public_url)
+        return create_upload_link(
+            uploads_dir(engine.config),
+            str(args.get("name", "")),
+            public_url,
+            workspace=Path(workspace) if workspace else None,
+            folder=str(args.get("path") or ""),
+            unzip=bool(args.get("unzip", False)),
+        )
     except ValueError as err:
         raise UsageError(str(err)) from err
 
@@ -3649,11 +3657,14 @@ def _download_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
         ) from err
 
 
-def _empty_remote_workspace() -> None:
-    """A shared server keeps one session's files at a time, so the next session starts empty."""
+_LAST_SESSION_FINISHED_AT: float | None = None
+
+
+def _clear_remote_workspace() -> None:
+    """A new session starts without what the last one left; files sent since then stay."""
     workspace = os.environ.get(WORKSPACE_ENV)
-    if workspace:
-        empty_workspace(Path(workspace))
+    if workspace and _LAST_SESSION_FINISHED_AT is not None:
+        clear_workspace(Path(workspace), _LAST_SESSION_FINISHED_AT)
 
 
 def _remote_files_note() -> dict[str, str] | None:
@@ -3664,9 +3675,10 @@ def _remote_files_note() -> dict[str, str] | None:
         "workspace": workspace,
         "note": (
             "Files under this folder (relative paths land here) stay until this connection's "
-            "next session_start or until it closes; folders left behind go after 24 hours. "
-            "Fetch what you need with download_url after session_finish and before the next "
-            "session_start."
+            "next session_start, which deletes what the previous session left but keeps files "
+            "uploaded since, or until the connection closes; folders left behind go after 24 "
+            "hours. Fetch what you need with download_url after session_finish and before the "
+            "next session_start."
         ),
     }
 
@@ -3794,7 +3806,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         goal = args.get("goal")
         return {"capabilities": capabilities_for_goal(str(goal)) if goal else capability_manifest()}
     if name == "session_start":
-        _empty_remote_workspace()
+        _clear_remote_workspace()
         start_kwargs: dict[str, Any] = {
             "start_emulator": bool(args.get("start_emulator", True)),
             "headed": bool(args.get("headed", False)),
@@ -3871,6 +3883,9 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 and isinstance(item.get("virtual_target"), dict)
             ]
             _forget_mcp_targets(engine, [target_id for target_id in stopped_ids if target_id])
+            if finished.get("terminated"):
+                global _LAST_SESSION_FINISHED_AT
+                _LAST_SESSION_FINISHED_AT = time.time()
         return _dump(finished)
     if name == "session_candidate_flow":
         return _dump(
