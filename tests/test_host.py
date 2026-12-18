@@ -118,7 +118,7 @@ def test_a_caller_that_stopped_retrying_loses_its_place(tmp_path, machine) -> No
     machine["now"] = _snapshot(running=1)
     with pytest.raises(HostBusyError), host.admitted(cfg, "gone-agent"):
         pass
-    ticket = next((tmp_path / "leases" / "host" / "queue").glob("*.json"))
+    ticket = next((tmp_path / "leases" / "host" / "boot" / "queue").glob("*.json"))
     data = json.loads(ticket.read_text())
     data["seen_at"] = time.time() - host.TICKET_HOLD_S - 1
     ticket.write_text(json.dumps(data))

@@ -18,6 +18,10 @@ notes, so you can check for a newer version — and read what changed — withou
   them, boots one at a time, and queues the sessions that do not fit in arrival order, answering
   `host_busy` with their place in line when a call has waited long enough. `host_status` and
   `aua host status` show free memory and disk, the room left and the queue. Off by default.
+- `build_start` and `build_status` (`aua build start|status`) build a project the machine's
+  owner configured under `builds:` at a pushed branch, tag or commit, in the background, and
+  return the artifact path for `install_app`. Each project keeps one checkout so builds stay
+  incremental; builds run one at a time behind the host limits.
 
 ### Fixed
 

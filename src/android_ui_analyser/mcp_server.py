@@ -1860,6 +1860,35 @@ def _tool_definitions() -> list[types.Tool]:
             inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
         ),
         types.Tool(
+            name="build_start",
+            description="Build one of this machine's configured projects at a git ref (push the "
+            "branch first) in the background. Builds run one at a time; returns a build_id. "
+            "`build_status` with no id lists the projects.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string"},
+                    "ref": {"type": "string", "description": "Branch, tag or commit."},
+                },
+                "required": ["project", "ref"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="build_status",
+            description="A build's state, log tail and, once it succeeded, the `artifact` path "
+            "for install_app. wait_s (up to 600) waits for it to finish. Without build_id: the "
+            "configured projects and recent builds.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "build_id": {"type": "string"},
+                    "wait_s": {"type": "number", "minimum": 0, "maximum": 600},
+                },
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
             name="emulator_status",
             description="SDK/AVD tooling + running emulator serials + what aua started "
             "(owner/port for parallel agents).",
@@ -4170,6 +4199,17 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return engine.virtual_target_reclaim(idle_timeout_s=float(idle))
     if name == "emulator_list":
         return engine.emulator_list()
+    if name in ("build_start", "build_status"):
+        from . import builds
+
+        if name == "build_status":
+            return builds.status(
+                engine.config, args.get("build_id"), wait_s=float(args.get("wait_s") or 0)
+            )
+        from . import leases as leases_mod
+
+        owner = str(leases_mod.resolve_owner(getattr(engine, "_lease_owner", None)))
+        return builds.start(engine.config, str(args["project"]), str(args["ref"]), owner=owner)
     if name == "host_status":
         from . import host
 
@@ -5073,6 +5113,8 @@ _LEASE_FREE_TOOLS = frozenset(
         "emulator_stop",
         "flow_delete",
         "host_status",
+        "build_start",
+        "build_status",
         "flow_list",
         "flow_save",
         "job_cancel",

@@ -114,7 +114,31 @@ It runs as a login item of that user, so emulators and simulators have a desktop
 - **Other MCP clients:** any client with streamable HTTP and MCP OAuth support, or a machine
   token in the `Authorization: Bearer` header.
 
-Installing a build from the agent's machine:
+Building on the server, so the agent's machine does not compile at all:
+
+1. Push the branch.
+2. Call `build_start` with a project from `build_status` and the branch.
+3. Call `build_status` with the `build_id` and `wait_s` (up to 600) until `state` is
+   `succeeded`, then `install_app` with its `artifact` path.
+
+The machine owner lists what can be built in the server's config; callers choose a project and
+a ref, never a command:
+
+```yaml
+builds:
+  my-app:
+    repo: https://github.com/example/my-app.git   # the server needs read access
+    command: ./gradlew assembleDebug
+    artifact: app/build/outputs/apk/debug/*.apk   # the newest match after the build
+    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, e.g. a packages token
+    timeout_s: 3600
+```
+
+Each project keeps one checkout under AUA's cache, so later builds are incremental. Builds run
+one at a time in arrival order, behind the memory and disk limits below; each build's artifact
+is copied out and kept for 24 hours.
+
+Installing a build from the agent's machine instead:
 
 1. Call `upload_url` with the file name, e.g. `app-debug.apk`.
 2. Run the returned `curl` command on the agent's machine, with the local path in place of
@@ -148,6 +172,6 @@ with its place in line; its place is kept for two minutes, so retrying the same 
 from there. When a session finishes, its devices are freed and the next in line boots.
 
 Agents call `host_status` (`aua host status` on the machine) to see free memory and disk, the
-room left under each limit, running devices and who is waiting. Only the machine owner sets
+room left under each limit, running devices, the running build and who is waiting. Only the machine owner sets
 limits: there is no MCP tool for it, so a remote agent cannot lift them. Connecting to one
 named simulator that is shut down boots it without the check.
