@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-18
+
 ### Fixed
 
 - Files fetched through `download_url` and frame links are sent with `Cache-Control: no-store`.
@@ -2623,5 +2625,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.59.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.59.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.60.0...HEAD
 [0.60.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.60.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.60.1...HEAD
+[0.60.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.60.1
