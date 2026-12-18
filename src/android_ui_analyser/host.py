@@ -38,7 +38,6 @@ class HostSnapshot:
     disk_path: str
     total_disk_gb: float
     free_disk_gb: float
-    running_virtual_targets: int
 
 
 def _run(argv: list[str]) -> str:
@@ -63,21 +62,6 @@ def memory_gb() -> tuple[float, float] | None:
     return None
 
 
-def running_virtual_targets() -> int:
-    """Emulators adb can see plus booted iOS simulators, whoever started them."""
-    count = 0
-    with contextlib.suppress(Exception):
-        from .emulator import running_emulators
-
-        count += len(running_emulators())
-    if sys.platform == "darwin" and shutil.which("xcrun"):
-        with contextlib.suppress(Exception):
-            devices = json.loads(_run(["xcrun", "simctl", "list", "devices", "booted", "-j"]))
-            for group in devices.get("devices", {}).values():
-                count += sum(1 for device in group if device.get("state") == "Booted")
-    return count
-
-
 def measure() -> HostSnapshot:
     memory = memory_gb()
     disk_path = str(Path.home())
@@ -88,11 +72,10 @@ def measure() -> HostSnapshot:
         disk_path=disk_path,
         total_disk_gb=disk.total / _GB,
         free_disk_gb=disk.free / _GB,
-        running_virtual_targets=running_virtual_targets(),
     )
 
 
-def shortfalls(limits: HostCfg, snapshot: HostSnapshot, *, kind: str = "boot") -> list[str]:
+def shortfalls(limits: HostCfg, snapshot: HostSnapshot) -> list[str]:
     reasons: list[str] = []
     available = snapshot.available_memory_gb
     if (
@@ -106,11 +89,6 @@ def shortfalls(limits: HostCfg, snapshot: HostSnapshot, *, kind: str = "boot") -
     if limits.min_free_disk_gb and snapshot.free_disk_gb < limits.min_free_disk_gb:
         reasons.append(
             f"{snapshot.free_disk_gb:.1f} GB disk free, {limits.min_free_disk_gb:g} GB must stay free"
-        )
-    running = snapshot.running_virtual_targets
-    if kind == "boot" and limits.max_virtual_targets and running >= limits.max_virtual_targets:
-        reasons.append(
-            f"{running} emulators/simulators running, the limit is {limits.max_virtual_targets}"
         )
     return reasons
 
@@ -221,7 +199,6 @@ def status(config: Config) -> dict[str, Any]:
         if snapshot.available_memory_gb is not None
         else None
     )
-    max_targets = limits.max_virtual_targets or None
     return {
         "ok": True,
         "action": "host-status",
@@ -240,13 +217,6 @@ def status(config: Config) -> dict[str, Any]:
             "free_gb": _round(snapshot.free_disk_gb),
             "min_free_gb": limits.min_free_disk_gb,
             "headroom_gb": _round(snapshot.free_disk_gb - limits.min_free_disk_gb),
-        },
-        "virtual_targets": {
-            "running": snapshot.running_virtual_targets,
-            "max": max_targets,
-            "free_slots": (
-                max(0, max_targets - snapshot.running_virtual_targets) if max_targets else None
-            ),
         },
         "queue": [_public(item) for item in waiting],
         "builds": {
@@ -294,7 +264,7 @@ def admitted(
         if position == 1:
             with _try_start_lock(root) as acquired:
                 if acquired:
-                    reasons = shortfalls(limits, measure(), kind=kind) if limits.enabled else []
+                    reasons = shortfalls(limits, measure()) if limits.enabled else []
                     if not reasons:
                         ticket.unlink(missing_ok=True)
                         yield

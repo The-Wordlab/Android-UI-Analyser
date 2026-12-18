@@ -11955,7 +11955,7 @@ def build_status_cmd(
 
 @host_app.command("status")
 def host_status_cmd(ctx: typer.Context) -> None:
-    """Memory, disk and running emulators/simulators, against the limits, plus who is waiting."""
+    """Free memory and disk against the limits, plus who is waiting to boot or build."""
     import json
 
     from . import host
@@ -11972,9 +11972,6 @@ def host_limits_cmd(
     min_free_disk_gb: float | None = typer.Option(
         None, "--min-free-disk-gb", help="Disk space that must stay free before a boot."
     ),
-    max_virtual_targets: int | None = typer.Option(
-        None, "--max-virtual-targets", help="Most emulators/simulators running at once."
-    ),
     queue_wait_s: float | None = typer.Option(
         None, "--queue-wait-s", help="How long one call waits in the queue before host_busy."
     ),
@@ -11988,11 +11985,10 @@ def host_limits_cmd(
 
     updates: dict[str, Any] = {}
     if off:
-        updates.update(min_free_memory_gb=0, min_free_disk_gb=0, max_virtual_targets=0)
+        updates.update(min_free_memory_gb=0, min_free_disk_gb=0)
     for key, value in (
         ("min_free_memory_gb", min_free_memory_gb),
         ("min_free_disk_gb", min_free_disk_gb),
-        ("max_virtual_targets", max_virtual_targets),
         ("queue_wait_s", queue_wait_s),
     ):
         if value is not None:

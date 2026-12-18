@@ -163,7 +163,7 @@ device before it boots a new one.
 On a machine that also does other work, such as CI runners, set limits so AUA never fills it:
 
 ```bash
-aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40 --max-virtual-targets 2
+aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40
 ```
 
 This writes a `host:` block to the user config of the account AUA runs as; `--off` clears it.
@@ -171,9 +171,7 @@ From then on, before every emulator or simulator boot, AUA checks:
 
 - **memory:** at least `min_free_memory_gb` available, as macOS's memory pressure counts it
   (`MemAvailable` on Linux);
-- **disk:** at least `min_free_disk_gb` free on the volume holding the home folder;
-- **count:** fewer than `max_virtual_targets` emulators and simulators running, whoever started
-  them, CI jobs included.
+- **disk:** at least `min_free_disk_gb` free on the volume holding the home folder.
 
 Boots then run one at a time, so each check sees what the previous boot uses. A session that
 does not fit waits in a first-come queue for up to `queue_wait_s` (60 s), then gets `host_busy`

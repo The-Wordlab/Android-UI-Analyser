@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Removed
+
+- The `max_virtual_targets` host limit. It counted every emulator and simulator on the machine,
+  CI's included, so it blocked AUA while memory was plentiful; memory and disk decide alone.
+  Remove `max_virtual_targets` from a `host:` block that sets it.
+
 ### Fixed
 
 - A build project's `env_file` now reaches `git` as well as the build command, so a private

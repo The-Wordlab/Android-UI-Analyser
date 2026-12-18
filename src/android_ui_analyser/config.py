@@ -248,14 +248,13 @@ class HostCfg(BaseModel):
     model_config = ConfigDict(extra="forbid")
     min_free_memory_gb: float = Field(default=0.0, ge=0)
     min_free_disk_gb: float = Field(default=0.0, ge=0)
-    max_virtual_targets: int = Field(default=0, ge=0)
     # How long one call waits in the queue before it answers host_busy; the caller keeps its
     # place for a while after that, so a retry resumes where it left off.
     queue_wait_s: float = Field(default=60.0, ge=0)
 
     @property
     def enabled(self) -> bool:
-        return bool(self.min_free_memory_gb or self.min_free_disk_gb or self.max_virtual_targets)
+        return bool(self.min_free_memory_gb or self.min_free_disk_gb)
 
 
 class BuildProjectCfg(BaseModel):

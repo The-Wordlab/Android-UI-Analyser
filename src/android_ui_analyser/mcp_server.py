@@ -1854,8 +1854,8 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="host_status",
-            description="This machine's free memory and disk, running emulators/simulators, its "
-            "limits (set by the machine owner) and the queue of agents waiting to boot one. "
+            description="This machine's free memory and disk, its limits (set by the machine "
+            "owner) and the queues of agents waiting to boot an emulator or run a build. "
             "Check it before starting work on a shared machine.",
             inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
         ),
