@@ -5479,6 +5479,11 @@ def run_stdio(
     from mcp.server.stdio import stdio_server
 
     profile = ToolProfile(tool_profile)  # Validate before constructing any runtime services.
+    if os.environ.get(PUBLIC_URL_ENV):
+        from . import leases
+
+        # Every HTTP session is a child of one server; each must lease as its own agent.
+        os.environ[leases.OWNER_PID_ENV] = str(os.getpid())
     engine = build_default_engine(config)
     server = build_server(engine, tool_profile=profile)
     # If the MCP client disconnects without emulator_stop, tear down what we started.

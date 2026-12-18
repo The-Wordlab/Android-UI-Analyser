@@ -375,3 +375,16 @@ def test_clients_find_the_sign_in_from_the_mcp_endpoint(tmp_path):
         assert server["registration_endpoint"] == "https://aua.example.com/register"
         callback = client.get("/oauth/google/callback?state=unknown&code=x")
         assert callback.status_code == 403
+
+
+def test_a_pinned_owner_process_separates_sessions_of_one_server(monkeypatch) -> None:
+    import os
+
+    from android_ui_analyser import leases
+
+    monkeypatch.setenv(leases.OWNER_PID_ENV, str(os.getpid()))
+
+    owner = leases.resolve_owner()
+
+    assert owner.startswith(f"pid-{os.getpid()}-")
+    assert owner.pid == os.getpid()

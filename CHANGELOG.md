@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Sessions of one `aua mcp --http` server now lease devices as separate agents. They all ran
+  under the same server process, so leases took them for one agent and one session could take
+  another's emulator.
+
 ## [0.54.0] - 2026-12-17
 
 ### Added
