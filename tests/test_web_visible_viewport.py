@@ -58,6 +58,8 @@ def browser(request, tmp_path_factory):
             pytest.skip(f"Playwright {request.param} unavailable")
         raise
     try:
+        # Launch returns at DOMContentLoaded; the nested srcdoc frames load after it.
+        conn._call(lambda: conn._page.wait_for_load_state("load"))
         yield conn
     finally:
         conn.close()
