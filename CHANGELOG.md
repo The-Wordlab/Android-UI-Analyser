@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- `aua mcp-token add NAME --ttl 24h` makes a token that stops working after that time, for
+  handing out short-lived access to an `aua mcp --http` server. `aua mcp-token list` shows when
+  each such token expires. Expired tokens are refused at once and dropped from the token file the
+  next time a token is added. Tokens made without `--ttl` work until revoked, as before.
+
 ## [0.58.0] - 2026-12-18
 
 ### Added

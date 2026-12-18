@@ -110,7 +110,7 @@ def _bundle(folder: Path) -> list[_File]:
     return files
 
 
-def _ttl_seconds(ttl: str) -> int:
+def ttl_seconds(ttl: str) -> int:
     match = _TTL.fullmatch(ttl.strip().casefold())
     if match is None or int(match.group(1)) == 0:
         raise UsageError(f"expiry {ttl!r} is not a number of hours or days", hint="e.g. 24h or 7d")
@@ -181,7 +181,7 @@ def publish(
         )
     manifest: dict[str, Any] = {"files": [item.manifest() for item in files]}
     if key:
-        manifest["ttlSeconds"] = _ttl_seconds(ttl or DEFAULT_TTL)
+        manifest["ttlSeconds"] = ttl_seconds(ttl or DEFAULT_TTL)
 
     with httpx.Client(timeout=httpx.Timeout(120.0)) as client:
         api = _Drophere(client, key)

@@ -86,6 +86,49 @@ def test_tokens_are_stored_as_hashes_in_a_private_file(tmp_path):
     assert mcp_http.revoke_token("ci", path) is False
 
 
+def test_a_token_with_a_ttl_stops_working_when_it_expires(tmp_path, monkeypatch):
+    path = tmp_path / "tokens.json"
+    now = 1_800_000_000.0
+    monkeypatch.setattr(mcp_http.time, "time", lambda: now)
+    forever = mcp_http.add_token("ci", path)
+    day = mcp_http.add_token("alice-1", path, ttl_s=24 * 3600)
+
+    assert mcp_http.token_owner(day, mcp_http.load_tokens(path)) == "alice-1"
+    assert mcp_http.token_expiries(path) == {"alice-1": now + 24 * 3600}
+
+    now += 24 * 3600
+    assert mcp_http.token_owner(day, mcp_http.load_tokens(path)) is None
+    assert mcp_http.token_owner(forever, mcp_http.load_tokens(path)) == "ci"
+    assert mcp_http.token_expiries(path) == {}
+
+    mcp_http.add_token("bob-1", path, ttl_s=3600)
+    assert "alice-1" not in json.loads(path.read_text())
+
+
+def test_tokens_written_before_expiry_existed_still_work(tmp_path):
+    path = tmp_path / "tokens.json"
+    token = "old-token"
+    path.write_text(json.dumps({"ci": mcp_http._digest(token)}))
+
+    assert mcp_http.token_owner(token, mcp_http.load_tokens(path)) == "ci"
+    assert mcp_http.token_expiries(path) == {}
+
+
+def test_token_cli_prints_when_a_token_expires(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    runner = CliRunner()
+
+    added = runner.invoke(app, ["mcp-token", "add", "alice-1", "--ttl", "24h"])
+    assert added.exit_code == 0, added.output
+    assert "expires_at" in json.loads(added.output)
+    listed = json.loads(runner.invoke(app, ["mcp-token", "list"]).output)
+    assert listed["names"] == ["alice-1"]
+    assert set(listed["expires"]) == {"alice-1"}
+
+    refused = runner.invoke(app, ["mcp-token", "add", "bob-1", "--ttl", "soon"])
+    assert refused.exit_code == 2
+
+
 def test_token_cli_prints_the_token_once_and_lists_names(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     runner = CliRunner()
