@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-18
+
 ### Added
 
 - `aua mcp-token add NAME --ttl 24h` makes a token that stops working after that time, for
@@ -2594,5 +2596,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.57.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.57.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.58.0...HEAD
 [0.58.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.58.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.59.0
