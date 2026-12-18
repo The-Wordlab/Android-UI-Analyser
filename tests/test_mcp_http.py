@@ -396,6 +396,21 @@ def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_
     assert (kept / "notes.txt").exists()
 
 
+def test_the_server_keeps_idle_connections_longer_than_a_proxy_does(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_SECRET_ENV, raising=False)
+    started: dict[str, object] = {}
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: started.update(kw))
+    mcp_http.add_token("ci")
+    config = make_config()
+    config.cache.dir = str(tmp_path / "cache")
+
+    mcp_http.serve(config, host="127.0.0.1", port=8765, tool_profile="full")
+
+    assert started["timeout_keep_alive"] > 90
+
+
 def test_the_server_removes_workspaces_a_crashed_server_left_behind(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv(mcp_http.GOOGLE_CLIENT_ID_ENV, raising=False)
