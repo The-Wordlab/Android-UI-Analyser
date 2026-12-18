@@ -405,6 +405,74 @@ def test_over_http_a_session_hands_out_download_links_for_its_workspace(tmp_path
     assert len(list((tmp_path / "cache" / "downloads").glob("*.json"))) == 2
 
 
+def _frame(tmp_path: Path, name: str = "emulator-5554_screen_1.png") -> Path:
+    frame = tmp_path / "cache" / "runs" / name
+    frame.parent.mkdir(parents=True, exist_ok=True)
+    frame.write_bytes(b"frame-bytes")
+    return frame
+
+
+def test_a_frame_link_works_once_and_only_for_that_frame(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads, frames = tmp_path / "downloads", tmp_path / "cache" / "runs"
+    frame = _frame(tmp_path)
+    url = mcp_http.create_frame_link(downloads, frames, workspace, str(frame), "https://h/")
+    grant, secret, name = urlparse(url).path.split("/")[2:]
+
+    assert name == frame.name
+    assert mcp_http.claim_download(downloads, workspace, grant, secret, name) is None
+    url = mcp_http.create_frame_link(downloads, frames, workspace, str(frame), "https://h/")
+    grant, secret, name = urlparse(url).path.split("/")[2:]
+    claim = (downloads, workspace, grant, secret)
+    assert mcp_http.claim_download(*claim, "other.png", frame_root=frames) is None
+    assert mcp_http.claim_download(*claim, name, frame_root=frames) == frame.resolve()
+    assert mcp_http.claim_download(*claim, name, frame_root=frames) is None
+
+
+def test_a_frame_link_refuses_a_frame_swapped_for_another_file(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    downloads, frames = tmp_path / "downloads", tmp_path / "cache" / "runs"
+    frame = _frame(tmp_path)
+    secret_file = tmp_path / "secret.png"
+    secret_file.write_text("private key")
+    url = mcp_http.create_frame_link(downloads, frames, workspace, str(frame), "http://h")
+    grant, secret, name = urlparse(url).path.split("/")[2:]
+    frame.unlink()
+    frame.symlink_to(secret_file)
+
+    claimed = mcp_http.claim_download(downloads, workspace, grant, secret, name, frame_root=frames)
+    assert claimed is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "{tmp}/secret.png",
+        "{frames}/escape.png",
+        "{frames}/notes.json",
+        "emulator-5554_screen_1.png",
+    ],
+)
+def test_frame_links_reach_only_pngs_in_the_frames_folder(tmp_path, path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    frames = _frame(tmp_path).parent
+    (tmp_path / "secret.png").write_text("private key")
+    (frames / "escape.png").symlink_to(tmp_path / "secret.png")
+    (frames / "notes.json").write_text("{}")
+    path = path.format(tmp=tmp_path, frames=frames)
+
+    assert mcp_http.create_frame_link(tmp_path / "downloads", frames, workspace, path, "h") is None
+    assert not (tmp_path / "downloads").exists()
+
+
+def test_download_url_still_refuses_a_frame_outside_the_workspace(tmp_path):
+    workspace = _workspace_with_a_recording(tmp_path)
+    frame = _frame(tmp_path)
+
+    with pytest.raises(ValueError, match="not a file or folder in this connection's workspace"):
+        mcp_http.create_download_link(tmp_path / "downloads", workspace, str(frame), "http://h")
+
+
 def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_path, monkeypatch):
     workspace = _workspace_with_a_recording(tmp_path)
     (workspace / ".aua-runs" / "smoke").mkdir(parents=True)
@@ -510,6 +578,7 @@ def http_server(tmp_path):
         upload_root=tmp_path / "uploads",
         download_root=tmp_path / "downloads",
         workspace_root=tmp_path / "remote",
+        frame_root=tmp_path / "cache" / "runs",
         public_url=base,
         token_path=token_path,
         child_exit_grace=5,
@@ -652,6 +721,22 @@ def test_a_file_leaves_through_its_download_link_once(http_server, tmp_path):
     assert first.content == b"second take"
     assert again.status_code == 404
     assert "download_url" in again.json()["hint"]
+
+
+def test_a_frame_leaves_through_its_link_once(http_server, tmp_path):
+    base, _, _ = http_server
+    workspace = _workspace_with_a_recording(tmp_path)
+    frame = _frame(tmp_path)
+    url = mcp_http.create_frame_link(
+        tmp_path / "downloads", frame.parent, workspace, str(frame), base
+    )
+
+    first = httpx.get(url)
+    again = httpx.get(url)
+
+    assert first.status_code == 200, first.text
+    assert first.content == b"frame-bytes"
+    assert again.status_code == 404
 
 
 # ------------------------------------------------------------------------ Google sign-in

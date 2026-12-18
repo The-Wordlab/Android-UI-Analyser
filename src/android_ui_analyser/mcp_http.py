@@ -329,6 +329,11 @@ def downloads_dir(config: Config) -> Path:
     return Path(config.cache.dir).expanduser() / "downloads"
 
 
+def frames_dir(config: Config) -> Path:
+    """Where analyze saves the frame each observation names in ``meta.raw_image``."""
+    return Path(config.cache.dir).expanduser() / "runs"
+
+
 def download_tool_definition() -> Any:
     from mcp import types
 
@@ -366,6 +371,15 @@ def workspace_file(workspace: Path, path: str | Path) -> Path | None:
     return target if target.is_relative_to(root) and target.is_file() else None
 
 
+def frame_file(frame_root: Path, path: str | Path) -> Path | None:
+    """``path`` resolved, if it is absolute and a PNG inside ``frame_root`` after following
+    links. A relative path names a file in the workspace, never one here."""
+    if not Path(path).is_absolute():
+        return None
+    target = workspace_file(frame_root, path)
+    return target if target is not None and target.suffix == ".png" else None
+
+
 def _zip_folder(root: Path, folder: Path) -> Path:
     """``folder`` as a zip inside the workspace; links in it are left out, not followed."""
     zips = root / _ZIPS
@@ -394,25 +408,53 @@ def create_download_link(
         raise ValueError(
             f"{path!r} is not a file or folder in this connection's workspace {workspace}"
         )
-    now = time.time() if now is None else now
-    _prune(download_root, now, UPLOAD_LINK_SECONDS)
-    grant_id = uuid.uuid4().hex
-    secret = secrets.token_urlsafe(24)
-    _write_private_json(
-        download_root / f"{grant_id}.json",
-        {
-            "digest": _digest(secret),
-            "path": str(target),
-            "name": target.name,
-            "expires_at": now + UPLOAD_LINK_SECONDS,
-        },
-    )
-    url = f"{public_url.rstrip('/')}/files/{grant_id}/{secret}/{quote(target.name)}"
+    url = _grant_download(download_root, target, public_url, now)
     return {
         "url": url,
         "curl": f"curl -fsS -o <local file> '{url}'",
         "expires_in_s": UPLOAD_LINK_SECONDS,
     }
+
+
+def create_frame_link(
+    download_root: Path,
+    frame_root: Path,
+    workspace: Path,
+    path: str,
+    public_url: str,
+    *,
+    now: float | None = None,
+) -> str | None:
+    """A one-time URL for a frame a result names, or None if ``path`` is neither a PNG in
+    ``frame_root`` nor a file in ``workspace``.
+
+    ``frame_root`` is outside every workspace, so its grants are marked: only this function
+    writes ``frame``, and :func:`claim_download` serves such a grant from ``frame_root`` alone.
+    """
+    target = frame_file(frame_root, path)
+    if target is not None:
+        return _grant_download(download_root, target, public_url, now, frame=True)
+    target = workspace_file(workspace, path)
+    return None if target is None else _grant_download(download_root, target, public_url, now)
+
+
+def _grant_download(
+    download_root: Path, target: Path, public_url: str, now: float | None, *, frame: bool = False
+) -> str:
+    now = time.time() if now is None else now
+    _prune(download_root, now, UPLOAD_LINK_SECONDS)
+    grant_id = uuid.uuid4().hex
+    secret = secrets.token_urlsafe(24)
+    grant: dict[str, Any] = {
+        "digest": _digest(secret),
+        "path": str(target),
+        "name": target.name,
+        "expires_at": now + UPLOAD_LINK_SECONDS,
+    }
+    if frame:
+        grant["frame"] = True
+    _write_private_json(download_root / f"{grant_id}.json", grant)
+    return f"{public_url.rstrip('/')}/files/{grant_id}/{secret}/{quote(target.name)}"
 
 
 def claim_download(
@@ -422,15 +464,23 @@ def claim_download(
     secret: str,
     name: str,
     *,
+    frame_root: Path | None = None,
     now: float | None = None,
 ) -> Path | None:
-    """Use up a link: the file to send if ``secret`` matches an unexpired, unused grant."""
+    """Use up a link: the file to send if ``secret`` matches an unexpired, unused grant.
+
+    The path is checked again here: a workspace grant serves only a file under
+    ``workspace_root``, a frame grant only a PNG under ``frame_root``.
+    """
     if not re.fullmatch(r"[0-9a-f]{32}", grant_id):
         return None
     grant = _use_grant(download_root / f"{grant_id}.json", secret, name, now)
     if grant is None:
         return None
-    return workspace_file(workspace_root, str(grant.get("path", "")))
+    path = str(grant.get("path", ""))
+    if grant.get("frame"):
+        return frame_file(frame_root, path) if frame_root is not None else None
+    return workspace_file(workspace_root, path)
 
 
 def clear_workspace(workspace: Path, changed_before: float) -> None:
@@ -601,6 +651,7 @@ def build_app(
     download_root: Path,
     workspace_root: Path,
     public_url: str,
+    frame_root: Path | None = None,
     token_path: Path | None = None,
     google: Any | None = None,
     idle_timeout: float | None = 3600.0,
@@ -687,7 +738,12 @@ def build_app(
     async def download(request: Request) -> Response:
         params = request.path_params
         source = claim_download(
-            download_root, workspace_root, params["grant"], params["secret"], params["name"]
+            download_root,
+            workspace_root,
+            params["grant"],
+            params["secret"],
+            params["name"],
+            frame_root=frame_root,
         )
         if source is None:
             return JSONResponse(
@@ -779,6 +835,7 @@ def serve(
         upload_root=uploads_dir(config),
         download_root=downloads_dir(config),
         workspace_root=workspaces_dir(config),
+        frame_root=frames_dir(config),
         public_url=public_url or f"http://{host}:{port}",
         google=google,
         idle_timeout=idle_timeout,
