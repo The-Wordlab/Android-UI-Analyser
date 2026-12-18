@@ -47,6 +47,9 @@ UPLOAD_LINK_SECONDS = 15 * 60
 #: How long a session's `aua mcp` gets to finish its own cleanup (stopping the emulators it
 #: started) after its client leaves, before it is terminated.
 CHILD_EXIT_GRACE_SECONDS = 60.0
+# Longer than a reverse proxy keeps idle connections to us (cloudflared: 90 s). Shorter, and the
+# proxy can reuse a connection just as we close it, and the agent gets a 502 for that call.
+KEEP_ALIVE_SECONDS = 120
 _FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _TOKEN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 _GRANT_FILE = "grant.json"
@@ -741,4 +744,11 @@ def serve(
         google=google,
         idle_timeout=idle_timeout,
     )
-    uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True)
+    uvicorn.run(
+        app,
+        host=host,
+        port=port,
+        log_level="warning",
+        proxy_headers=True,
+        timeout_keep_alive=KEEP_ALIVE_SECONDS,
+    )

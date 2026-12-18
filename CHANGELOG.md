@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- `aua mcp --http` keeps idle connections open for 120 s, longer than a reverse proxy such as
+  cloudflared keeps its own (90 s). A call sent about 5 s after the previous one could get a 502
+  when the proxy reused a connection the server was closing, which ended the agent's session.
+
 ## [0.57.0] - 2026-12-18
 
 ### Added
