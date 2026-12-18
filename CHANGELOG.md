@@ -11,6 +11,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Host limits keep a shared machine healthy. `aua host limits` sets how much memory and disk
+  must stay free and how many emulators and simulators may run; before every boot AUA checks
+  them, boots one at a time, and queues the sessions that do not fit in arrival order, answering
+  `host_busy` with their place in line when a call has waited long enough. `host_status` and
+  `aua host status` show free memory and disk, the room left and the queue. Off by default.
+
 ### Fixed
 
 - Sessions of one `aua mcp --http` server now lease devices as separate agents. They all ran

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
+from . import host
 from .errors import InvalidPlatformCapabilityError, UnsupportedPlatformCapabilityError
 from .platforms.services import VirtualTargetsService
 from .platforms.virtual_targets import (
@@ -106,6 +107,14 @@ def virtual_target_status(self: Engine, *, compatibility: bool = False) -> dict[
     )
 
 
+def _queue_owner(self: Engine, owner: object | None) -> str:
+    from . import leases
+
+    if owner is not None and str(owner).strip():
+        return str(owner)
+    return str(leases.resolve_owner(getattr(self, "_lease_owner", None)))
+
+
 def virtual_target_start(
     self: Engine,
     definition_id: str | None = None,
@@ -121,24 +130,25 @@ def virtual_target_start(
 ) -> dict[str, Any]:
     """Start one virtual target and retain its exact rollback identity."""
 
-    result = _owned_instance(
-        self,
-        _service(self).start_virtual_target(
-            VirtualTargetStartRequest(
-                definition_id=definition_id,
-                headless=headless,
-                audio=audio,
-                animations=animations,
-                wait_s=wait_s,
-                cache_dir=self.config.cache.dir,
-                lease_registry_dir=self.config.lease.registry_dir,
-                owner=owner,
-                parallel=parallel,
-                options=dict(options or {}),
-            )
-        ),
-        operation="start_virtual_target",
-    )
+    with host.admitted(self.config, _queue_owner(self, owner)):
+        result = _owned_instance(
+            self,
+            _service(self).start_virtual_target(
+                VirtualTargetStartRequest(
+                    definition_id=definition_id,
+                    headless=headless,
+                    audio=audio,
+                    animations=animations,
+                    wait_s=wait_s,
+                    cache_dir=self.config.cache.dir,
+                    lease_registry_dir=self.config.lease.registry_dir,
+                    owner=owner,
+                    parallel=parallel,
+                    options=dict(options or {}),
+                )
+            ),
+            operation="start_virtual_target",
+        )
     neutral = neutral_result(
         result,
         platform=self.platform.name,
@@ -173,25 +183,26 @@ def virtual_target_provision(
 ) -> dict[str, Any]:
     """Select and start a compatible virtual target as one platform operation."""
 
-    result = _owned_instance(
-        self,
-        _service(self).provision_virtual_target(
-            VirtualTargetProvisionRequest(
-                definition_id=definition_id,
-                needs=tuple(str(item) for item in (needs or ())),
-                headless=headless,
-                audio=audio,
-                animations=animations,
-                wait_s=wait_s,
-                cache_dir=self.config.cache.dir,
-                lease_registry_dir=self.config.lease.registry_dir,
-                owner=owner,
-                parallel=parallel,
-                options=dict(options or {}),
-            )
-        ),
-        operation="provision_virtual_target",
-    )
+    with host.admitted(self.config, _queue_owner(self, owner)):
+        result = _owned_instance(
+            self,
+            _service(self).provision_virtual_target(
+                VirtualTargetProvisionRequest(
+                    definition_id=definition_id,
+                    needs=tuple(str(item) for item in (needs or ())),
+                    headless=headless,
+                    audio=audio,
+                    animations=animations,
+                    wait_s=wait_s,
+                    cache_dir=self.config.cache.dir,
+                    lease_registry_dir=self.config.lease.registry_dir,
+                    owner=owner,
+                    parallel=parallel,
+                    options=dict(options or {}),
+                )
+            ),
+            operation="provision_virtual_target",
+        )
     return neutral_result(
         result,
         platform=self.platform.name,

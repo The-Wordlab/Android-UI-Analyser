@@ -238,6 +238,26 @@ class LeaseCfg(BaseModel):
     ttl_s: int = 120
 
 
+class HostCfg(BaseModel):
+    """Limits AUA checks before it boots an emulator or simulator on this machine.
+
+    Every limit defaults to 0, which turns its check off. With any limit set, boots run one at a
+    time and callers that do not fit wait in a first-come queue.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    min_free_memory_gb: float = Field(default=0.0, ge=0)
+    min_free_disk_gb: float = Field(default=0.0, ge=0)
+    max_virtual_targets: int = Field(default=0, ge=0)
+    # How long one call waits in the queue before it answers host_busy; the caller keeps its
+    # place for a while after that, so a retry resumes where it left off.
+    queue_wait_s: float = Field(default=60.0, ge=0)
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.min_free_memory_gb or self.min_free_disk_gb or self.max_virtual_targets)
+
+
 class TeardownCfg(BaseModel):
     """Undo persistent device changes once nobody holds the device any more.
 
@@ -850,6 +870,7 @@ class Config(BaseModel):
     perf: PerfCfg = Field(default_factory=PerfCfg)
     helper: HelperCfg = Field(default_factory=HelperCfg)
     lease: LeaseCfg = Field(default_factory=LeaseCfg)
+    host: HostCfg = Field(default_factory=HostCfg)
     teardown: TeardownCfg = Field(default_factory=TeardownCfg)
     flags: FlagsCfg = Field(default_factory=FlagsCfg)
     controller: ControllerCfg = Field(default_factory=ControllerCfg)

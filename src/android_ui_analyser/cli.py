@@ -11903,6 +11903,71 @@ mcp_token_app = typer.Typer(
 app.add_typer(mcp_token_app, name="mcp-token")
 
 
+host_app = typer.Typer(
+    help="This machine's limits for emulators and simulators, and what is free right now.",
+    no_args_is_help=True,
+)
+app.add_typer(host_app, name="host")
+
+
+@host_app.command("status")
+def host_status_cmd(ctx: typer.Context) -> None:
+    """Memory, disk and running emulators/simulators, against the limits, plus who is waiting."""
+    import json
+
+    from . import host
+
+    typer.echo(json.dumps(host.status(_opts(ctx).load()), indent=2))
+
+
+@host_app.command("limits")
+def host_limits_cmd(
+    ctx: typer.Context,
+    min_free_memory_gb: float | None = typer.Option(
+        None, "--min-free-memory-gb", help="Memory that must stay available before a boot."
+    ),
+    min_free_disk_gb: float | None = typer.Option(
+        None, "--min-free-disk-gb", help="Disk space that must stay free before a boot."
+    ),
+    max_virtual_targets: int | None = typer.Option(
+        None, "--max-virtual-targets", help="Most emulators/simulators running at once."
+    ),
+    queue_wait_s: float | None = typer.Option(
+        None, "--queue-wait-s", help="How long one call waits in the queue before host_busy."
+    ),
+    off: bool = typer.Option(False, "--off", help="Turn every limit off."),
+) -> None:
+    """Set this machine's limits in the user config (0 turns one off) and print the result."""
+    import json
+
+    from . import host
+    from .config import user_config_path
+
+    updates: dict[str, Any] = {}
+    if off:
+        updates.update(min_free_memory_gb=0, min_free_disk_gb=0, max_virtual_targets=0)
+    for key, value in (
+        ("min_free_memory_gb", min_free_memory_gb),
+        ("min_free_disk_gb", min_free_disk_gb),
+        ("max_virtual_targets", max_virtual_targets),
+        ("queue_wait_s", queue_wait_s),
+    ):
+        if value is not None:
+            updates[key] = value
+    path = user_config_path()
+    try:
+        limits = host.write_limits(updates, path) if updates else None
+    except ValueError as err:
+        emit_error(UsageError(str(err)))
+        raise typer.Exit(int(ExitCode.USAGE)) from err
+    payload = host.status(replace(_opts(ctx), _cfg=None).load())
+    payload["action"] = "host-limits"
+    payload["config_file"] = str(path)
+    if limits is not None:
+        payload["written"] = limits
+    typer.echo(json.dumps(payload, indent=2))
+
+
 @mcp_token_app.command("add")
 def mcp_token_add(name: str = typer.Argument(..., help="Who the token is for, e.g. ci or alice.")) -> None:
     """Create a token and print it once; only its hash is kept."""

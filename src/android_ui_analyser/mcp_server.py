@@ -1853,6 +1853,13 @@ def _tool_definitions() -> list[types.Tool]:
             inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
         ),
         types.Tool(
+            name="host_status",
+            description="This machine's free memory and disk, running emulators/simulators, its "
+            "limits (set by the machine owner) and the queue of agents waiting to boot one. "
+            "Check it before starting work on a shared machine.",
+            inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
+        types.Tool(
             name="emulator_status",
             description="SDK/AVD tooling + running emulator serials + what aua started "
             "(owner/port for parallel agents).",
@@ -4163,6 +4170,10 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return engine.virtual_target_reclaim(idle_timeout_s=float(idle))
     if name == "emulator_list":
         return engine.emulator_list()
+    if name == "host_status":
+        from . import host
+
+        return host.status(engine.config)
     if name == "emulator_status":
         return engine.emulator_status()
     if name == "emulator_start":
@@ -5061,6 +5072,7 @@ _LEASE_FREE_TOOLS = frozenset(
         "emulator_status",
         "emulator_stop",
         "flow_delete",
+        "host_status",
         "flow_list",
         "flow_save",
         "job_cancel",

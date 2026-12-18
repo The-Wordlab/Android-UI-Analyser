@@ -121,8 +121,33 @@ Installing a build from the agent's machine:
    `<local file>`.
 3. Call `install_app` with the returned `path`.
 
-## Capacity
+## Capacity: limits for a shared machine
 
 Each session is one `aua mcp` process plus whatever devices it starts; an Android emulator
-takes 2 to 4 GB. Leases keep sessions on separate devices; when every device is taken,
-a session waits or provisions a new one as it would locally.
+takes 2 to 4 GB. Leases keep sessions on separate devices, and a session reuses a free running
+device before it boots a new one.
+
+On a machine that also does other work, such as CI runners, set limits so AUA never fills it:
+
+```bash
+aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40 --max-virtual-targets 2
+```
+
+This writes a `host:` block to the user config of the account AUA runs as; `--off` clears it.
+From then on, before every emulator or simulator boot, AUA checks:
+
+- **memory:** at least `min_free_memory_gb` available, as macOS's memory pressure counts it
+  (`MemAvailable` on Linux);
+- **disk:** at least `min_free_disk_gb` free on the volume holding the home folder;
+- **count:** fewer than `max_virtual_targets` emulators and simulators running, whoever started
+  them, CI jobs included.
+
+Boots then run one at a time, so each check sees what the previous boot uses. A session that
+does not fit waits in a first-come queue for up to `queue_wait_s` (60 s), then gets `host_busy`
+with its place in line; its place is kept for two minutes, so retrying the same call continues
+from there. When a session finishes, its devices are freed and the next in line boots.
+
+Agents call `host_status` (`aua host status` on the machine) to see free memory and disk, the
+room left under each limit, running devices and who is waiting. Only the machine owner sets
+limits: there is no MCP tool for it, so a remote agent cannot lift them. Connecting to one
+named simulator that is shut down boots it without the check.
