@@ -110,6 +110,19 @@ def test_inputs_come_from_the_workspace_the_uploads_or_a_listed_root(
             confine("install_app", {"bundle": refused}, config)
 
 
+def test_a_replayed_cassette_file_is_an_input_but_a_saved_name_is_not(
+    tmp_path: Path, workspace: Path
+) -> None:
+    config = _config(tmp_path)
+
+    assert confine("mock_replay", {"name": "login"}, config)["name"] == "login"
+    assert confine("mock_replay", {"name": "cassettes/login.yaml"}, config)["name"] == str(
+        workspace.resolve() / "cassettes" / "login.yaml"
+    )
+    with pytest.raises(UsageError, match="name"):
+        confine("mock_replay", {"name": "~/.config/secrets.yaml"}, config)
+
+
 def test_a_link_in_the_workspace_does_not_lead_out_of_it(tmp_path: Path, workspace: Path) -> None:
     (tmp_path / "secret.txt").write_text("private key")
     (workspace / "notes.txt").symlink_to(tmp_path / "secret.txt")

@@ -81,6 +81,10 @@ def confine(name: str, args: Mapping[str, Any], config: Config) -> dict[str, Any
     for arg in INPUT_PATHS.get(name, ()):
         if args.get(arg):
             confined[arg] = _inside(arg, args[arg], workspace, readable)
+    # mock_replay takes a saved cassette's name or, failing that, a file path.
+    cassette = str(args.get("name") or "") if name == "mock_replay" else ""
+    if "/" in cassette or cassette.endswith((".yaml", ".yml")):
+        confined["name"] = _inside("name", cassette, workspace, readable)
     return confined
 
 

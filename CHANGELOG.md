@@ -70,6 +70,8 @@ notes, so you can check for a newer version — and read what changed — withou
   desktop: `session_start` with `headed`, emulators and virtual targets that are not headless,
   a headed web browser, the `existing-chrome`/`existing-cdp` web connections and the `macos`
   platform.
+- A cassette file given to `mock_replay` over `aua mcp --http` must be inside those folders too, and
+  an uploaded zip that would unpack to more than 8 GiB is refused, so one upload cannot fill the disk.
 
 ## [0.56.1] - 2026-12-18
 

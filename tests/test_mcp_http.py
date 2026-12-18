@@ -302,6 +302,17 @@ def test_download_links_cannot_reach_files_outside_the_workspace(tmp_path, path)
     assert not (tmp_path / "downloads").exists()
 
 
+def test_a_zip_that_unpacks_past_the_cap_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp_http, "UNZIP_MAX_BYTES", 10)
+    archive = tmp_path / "big.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+        zipped.writestr("big.bin", b"0" * 11)
+
+    with pytest.raises(ValueError, match="unpacks to more than"):
+        mcp_http.unzip_next_to(archive)
+    assert not (tmp_path / "big.bin").exists()
+
+
 def test_a_folder_downloads_as_a_zip_without_the_links_in_it(tmp_path):
     workspace = _workspace_with_a_recording(tmp_path)
     run = workspace / ".aua-runs" / "smoke"

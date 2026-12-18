@@ -39,6 +39,7 @@ GOOGLE_CLIENT_ID_ENV = "AUA_GOOGLE_CLIENT_ID"
 GOOGLE_CLIENT_SECRET_ENV = "AUA_GOOGLE_CLIENT_SECRET"
 TOKEN_FILE_NAME = "mcp-tokens.json"
 UPLOAD_MAX_BYTES = 2 * 1024**3
+UNZIP_MAX_BYTES = 4 * UPLOAD_MAX_BYTES
 UPLOAD_KEEP_SECONDS = 24 * 3600
 #: A workspace left this long belongs to a server that died without cleaning up.
 WORKSPACE_KEEP_SECONDS = 24 * 3600
@@ -230,6 +231,8 @@ def unzip_next_to(archive: Path) -> list[str]:
     try:
         with zipfile.ZipFile(archive) as zipped:
             members = zipped.infolist()
+            if sum(member.file_size for member in members) > UNZIP_MAX_BYTES:
+                raise ValueError(f"{archive.name} unpacks to more than {UNZIP_MAX_BYTES} bytes")
             for member in members:
                 if not (folder / member.filename).resolve().is_relative_to(folder):
                     raise ValueError(f"{member.filename!r} would land outside {folder}")
