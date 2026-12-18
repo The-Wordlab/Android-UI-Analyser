@@ -3715,7 +3715,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     from . import mcp_report_tools
 
     if name in mcp_report_tools.TOOL_NAMES:
-        return mcp_report_tools.dispatch(name, args)
+        return mcp_report_tools.dispatch(name, args, downloads=downloads_dir(engine.config))
     from .mcp_development_tools import TOOL_NAMES as development_tool_names
 
     args = dict(args)

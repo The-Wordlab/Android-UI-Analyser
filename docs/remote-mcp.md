@@ -145,6 +145,11 @@ Bringing a recording or a scenario run's evidence back to the agent's machine:
 3. Run the returned `curl` command on the agent's machine, with the local path in place of
    `<local file>`.
 
+Evidence pages are built and published on the agent's machine, so no Drophere key sits on the
+shared server. For a page there, `report_player` returns a `download_url` link to the player
+script and says where to inline it; `report_publish` refuses and points to `aua report publish`
+on the agent's machine.
+
 ## Capacity: limits for a shared machine
 
 Each session is one `aua mcp` process plus whatever devices it starts; an Android emulator

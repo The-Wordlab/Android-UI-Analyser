@@ -240,7 +240,7 @@ def download_tool_definition() -> Any:
     )
 
 
-def _workspace_file(workspace: Path, path: str | Path) -> Path | None:
+def workspace_file(workspace: Path, path: str | Path) -> Path | None:
     """``path`` resolved, if it is a regular file inside ``workspace`` after following links."""
     root = workspace.resolve()
     target = (root / path).resolve()
@@ -251,7 +251,7 @@ def create_download_link(
     download_root: Path, workspace: Path, path: str, public_url: str, *, now: float | None = None
 ) -> dict[str, Any]:
     """A one-time link to a file in ``workspace``; nothing outside it can be served."""
-    target = _workspace_file(workspace, path)
+    target = workspace_file(workspace, path)
     if target is None:
         raise ValueError(f"{path!r} is not a file in this connection's workspace {workspace}")
     now = time.time() if now is None else now
@@ -290,7 +290,7 @@ def claim_download(
     grant = _use_grant(download_root / f"{grant_id}.json", secret, name, now)
     if grant is None:
         return None
-    return _workspace_file(workspace_root, str(grant.get("path", "")))
+    return workspace_file(workspace_root, str(grant.get("path", "")))
 
 
 def empty_workspace(workspace: Path) -> None:

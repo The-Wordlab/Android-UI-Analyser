@@ -23,6 +23,9 @@ notes, so you can check for a newer version — and read what changed — withou
   downloaded. Files stay until the connection's next `session_start` or until it closes, so
   fetch them after `session_finish`; folders a crashed server left behind go after 24 hours.
   Recordings and runs no longer pile up on a shared machine.
+- Over `aua mcp --http`, `report_player` returns a download link to the player script for
+  pages on the agent's machine, with where to inline it, and `report_publish` refuses with a
+  hint to publish from the agent's machine, so no Drophere key is needed on the shared server.
 
 ### Fixed
 

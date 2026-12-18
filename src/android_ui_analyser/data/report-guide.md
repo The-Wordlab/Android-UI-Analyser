@@ -31,6 +31,8 @@ page before anything is uploaded, then checks the result.
   of one frame per second misses short states and puts chapters up to a second off.
 - Leave out raw logs, HAR files, tokens, account, device and advertising ids, and anything
   personal. Quote only the few log lines that prove a point, with identifiers removed.
+- On a shared AUA server (`aua mcp --http`), save media under relative paths, fetch them with
+  `download_url` after `session_finish`, and build and publish the page on your own machine.
 
 ## 2. Write the page
 

@@ -21,9 +21,10 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.shared.memory import create_connected_server_and_client_session
 from typer.testing import CliRunner
 
-from android_ui_analyser import mcp_http, mcp_server
+from android_ui_analyser import mcp_http, mcp_server, report
 from android_ui_analyser.cli import app
 from android_ui_analyser.engine import Engine
+from android_ui_analyser.errors import UsageError
 from android_ui_analyser.mcp_http_auth import GoogleAuthProvider, GoogleSettings, SignInRefused
 from conftest import FakeDevice, make_config
 
@@ -605,3 +606,41 @@ def test_a_pinned_owner_process_separates_sessions_of_one_server(monkeypatch) ->
 
     assert owner.startswith(f"pid-{os.getpid()}-")
     assert owner.pid == os.getpid()
+
+
+def test_over_http_report_player_links_the_player_for_pages_on_the_agents_machine(
+    tmp_path, monkeypatch
+):
+    workspace = _workspace_with_a_recording(tmp_path)
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+
+    result = mcp_server._dispatch(engine, "report_player", {"pages": ["/agent/report/index.html"]})
+
+    assert result["player"]["url"].startswith("https://aua.example.com/files/")
+    assert "</body>" in result["inline"]
+    grant, secret, name = result["player"]["url"].split("/")[-3:]
+    fetched = mcp_http.claim_download(
+        tmp_path / "cache" / "downloads", workspace, grant, secret, name
+    )
+    assert fetched is not None and fetched.read_bytes() == report.PLAYER.read_bytes()
+
+
+def test_over_http_report_player_still_edits_a_page_in_the_workspace(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    page = workspace / "index.html"
+    page.write_text("<html><body><video src='flow.mp4' controls></video></body></html>")
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+
+    result = mcp_server._dispatch(engine, "report_player", {"pages": [str(page)]})
+
+    assert result["pages"] == [{"page": str(page), "player": "inlined"}]
+    assert "<script data-video-player>" in page.read_text()
+
+
+def test_over_http_report_publish_is_refused(tmp_path, monkeypatch):
+    engine = _child_engine(tmp_path, monkeypatch, _workspace_with_a_recording(tmp_path))
+
+    with pytest.raises(UsageError) as refused:
+        mcp_server._dispatch(engine, "report_publish", {"folder": "report"})
+
+    assert "aua report publish" in str(refused.value.hint)
