@@ -11,6 +11,21 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- MCP results no longer attach the frame of an analyze or action result as an inline image.
+  The path stays in `meta.raw_image` (on actions `observation.meta.raw_image`), as on the CLI,
+  so a call no longer costs about 1,500 image tokens the agent did not ask for. `screenshot`,
+  `capture_sheet` and `preview_render` still return their picture inline.
+
+### Added
+
+- Over `aua mcp --http`, a result that names a frame in `meta.raw_image` or
+  `meta.annotated_image` also carries `raw_image_url` / `annotated_image_url`: a link the
+  agent fetches with `curl` on its own machine when it wants to see the frame. Like a
+  `download_url` link it works once and expires after 15 minutes. `download_url` itself still
+  serves the connection's workspace only.
+
 ## [0.59.0] - 2026-12-18
 
 ### Added

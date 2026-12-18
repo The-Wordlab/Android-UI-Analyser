@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import base64
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import anyio
 import pytest
@@ -109,7 +109,7 @@ def test_agent_mode_persists_and_disables_without_changing_legacy_schema(tmp_pat
         engine.close()
 
 
-def test_action_normalization_adds_no_acquisitions_or_dispatch_and_preserves_image(
+def test_action_normalization_adds_no_acquisitions_or_dispatch_and_keeps_the_frame_path(
     tmp_path,
     monkeypatch,
 ):
@@ -157,9 +157,9 @@ def test_action_normalization_adds_no_acquisitions_or_dispatch_and_preserves_ima
                 payload = _payload(result)
                 observation = payload["observation"]
                 assert observation["elements"][0]["text"] == "Continue"
-                images = [block for block in result.content if block.type == "image"]
-                assert len(images) == 1
-                assert base64.b64decode(images[0].data) == engine._device._png
+                assert [block.type for block in result.content] == ["text"]
+                frame = Path(observation["meta"]["raw_image"])
+                assert frame.read_bytes() == engine._device._png
                 if mode:
                     assert payload["ok"] is True
                     assert payload["observation_contract"]["elements_available"] is True
@@ -313,7 +313,7 @@ def test_selector_miss_returns_usable_existing_screen_without_another_read(
 
 
 @pytest.mark.parametrize("attachment", ["result", "observation"])
-def test_failed_action_keeps_recovery_screen_and_image_but_remains_error(
+def test_failed_action_keeps_recovery_screen_and_frame_path_but_remains_error(
     tmp_path,
     monkeypatch,
     attachment,
@@ -370,9 +370,8 @@ def test_failed_action_keeps_recovery_screen_and_image_but_remains_error(
                 assert payload["observation_contract"]["reusable"] is False
                 assert payload["observation_contract"]["evidence_fresh"] is False
                 assert payload["observation_contract"]["analyze_needed"] is True
-            images = [block for block in response.content if block.type == "image"]
-            assert len(images) == 1
-            assert base64.b64decode(images[0].data) == image_path.read_bytes()
+            assert [block.type for block in response.content] == ["text"]
+            assert payload["observation"]["meta"]["raw_image"] == str(image_path)
             assert len(calls) == 1
             assert engine._device.hierarchy_calls == engine._device.screenshot_calls == 0
             recorded = next(item for item in records if item.get("cmd") == "key_and_analyze")

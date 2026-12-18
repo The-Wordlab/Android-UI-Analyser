@@ -540,7 +540,8 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "the response includes the best available arrival evidence. Inspect `readiness` and "
         "`stale_risk` before choosing another action; an empty or moving view does not prove "
         "arrival. Read an existing `observation_contract.image_path` or `meta.raw_image` when "
-        "visual verification matters, instead of capturing the screen again. Capture artifact "
+        "visual verification matters, instead of capturing the screen again (over `aua mcp "
+        "--http`, `curl` `meta.raw_image_url`). Capture artifact "
         "exports preserve the prior observation's validity and do not demand another analyze. "
         "When returning through nested screens, use `back-until-and-analyze '<known_screen>'` "
         "when the destination is mapped, or pass positive `rid:`/`text:`/`desc:` evidence. "
@@ -836,7 +837,8 @@ BRIEF_SESSION_PROTOCOL: list[tuple[str, str]] = [
         "Use analyzed actions. `observation_contract` separates `action_succeeded`, "
         "`evidence_fresh`, `elements_available` and `readiness`: `ready` confirms arrival; "
         "`not_checked` makes no destination claim. Inspect `unconfirmed`/`unmet`; check "
-        "`reusable` before acting. View `image_path`/`meta.raw_image`; don't recapture. "
+        "`reusable` before acting. View `image_path`/`meta.raw_image` "
+        "(remote:`raw_image_url`); don't recapture. "
         "Actions/waits share `--with-image [PATH]`. "
         "`--submit` is IME-only: check `submitted`. On false, do not retype; follow the "
         "semantic-send `recommended_call`, or use `--send rid:<control>` to type and tap once. "
@@ -1033,7 +1035,8 @@ KEY_FLAGS: list[tuple[str, str]] = [
         "analyze",
         '`--source auto|hierarchy|vision`, `--query "<nl>"`, `--deep`, `--cheap`, '
         "`--strategy <tier>`, `--annotate [path]`, `--with-image [path]` (also save the raw "
-        "screenshot; path lands in `meta.raw_image`), `--with-ocr/--no-ocr`",
+        "screenshot; path lands in `meta.raw_image`, a link to it in `meta.raw_image_url` "
+        "over `aua mcp --http`), `--with-ocr/--no-ocr`",
     ),
     (
         "actions and waits",
@@ -1829,7 +1832,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "without AXe or a helper app. Connect, trust and unlock the phone; enable Developer Mode. "
         "Start `aua --platform ios-device --serial <UDID> session start --goal 'Capture current screen' "
         "--no-start-emulator`. The returned `observation.meta.raw_image` is the current PNG; "
-        "inspect it visually. `aua --platform ios-device screenshot /tmp/current.png` captures "
+        "inspect it visually (over `aua mcp --http`, fetch `raw_image_url`). `aua --platform ios-device screenshot /tmp/current.png` captures "
         "another frame through the same lease. Finish with `aua --platform ios-device session finish "
         "--phase-done 'phase_1=Current screen captured and visually inspected'`. "
         "Only `ui.screenshot` is supported: no hierarchy, element handles, taps, app identity, "
@@ -2221,8 +2224,11 @@ def render_markdown(*, brief: bool = False) -> str:
         "timestamped file and returns its path in `meta.raw_image` (on actions: inside "
         "`observation.meta`) — Read that file when you must SEE the screen (visual "
         "fidelity, images, charts) instead of capturing again. `observation_contract.image_path` "
-        "also names this existing image when available. Over MCP the image "
-        "comes back inline as an image content block. **Default off.** Do not pass "
+        "also names this existing image when available. MCP results carry the path too, "
+        "never the pixels: locally open it; over `aua mcp --http` the file is on the server, "
+        "so fetch `meta.raw_image_url` with `curl` (one-time link, 15 minutes) when you want "
+        "to see the frame. Call `screenshot` for a fresh picture inline. **Default off.** "
+        "Do not pass "
         "`--with-image` on every step — hierarchy/TSV is faster and cheaper; images erase "
         "the token advantage of acting by id."
     )
@@ -2258,7 +2264,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "the envelope. `error` retains typed failure details; `result` holds non-UI facts, "
         "including recommendations and goal progress. Analyze and action screens both live "
         "in `observation`, including recovery evidence on failure. Reuse its returned image "
-        "references or MCP image blocks and check the observation contract before acting. "
+        "references and check the observation contract before acting. "
         "The wrapper adds no capture, UI cache, previous-screen substitution or retry. "
         "Legacy calls are unchanged. See `docs/agent-runs.md` for the contract and lifecycle."
     )

@@ -41,9 +41,11 @@ from .mcp_http import (
     WORKSPACE_ENV,
     clear_workspace,
     create_download_link,
+    create_frame_link,
     create_upload_link,
     download_tool_definition,
     downloads_dir,
+    frames_dir,
     upload_tool_definition,
     uploads_dir,
 )
@@ -1243,7 +1245,7 @@ def _tool_definitions() -> list[types.Tool]:
                     "with_image": {
                         "type": "boolean",
                         "default": False,
-                        "description": "Also return the raw screenshot as an image block.",
+                        "description": "Also save the raw screenshot; its path is in meta.raw_image.",
                     },
                 },
                 "additionalProperties": False,
@@ -5191,10 +5193,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
 
 def _image_block(name: str, payload: Any) -> types.ImageContent | None:
-    """Return the produced screenshot as an inline image block, when there is one.
+    """Return the picture a tool was asked for as an inline image block, when there is one.
 
-    Vision-capable MCP clients get the actual pixels alongside the JSON; text-only
-    clients simply ignore the extra block. The path stays in the JSON either way.
+    Only `screenshot`, `capture_sheet` and `preview_render` answer with pixels. The frame an
+    analyze or action saved stays a path in `meta.raw_image` (over `aua mcp --http` also
+    `meta.raw_image_url`, see :func:`_link_frames`), opened only when the caller wants it.
     """
     if not isinstance(payload, dict):
         return None
@@ -5209,9 +5212,6 @@ def _image_block(name: str, payload: Any) -> types.ImageContent | None:
         previews = payload.get("previews") or []
         if previews and isinstance(previews[0], dict):
             path = previews[0].get("imagePath")
-    else:
-        meta = payload.get("meta") or (payload.get("observation") or {}).get("meta") or {}
-        path = meta.get("raw_image") or meta.get("annotated_image")
     if not path:
         return None
     try:
@@ -5219,6 +5219,45 @@ def _image_block(name: str, payload: Any) -> types.ImageContent | None:
     except OSError:
         return None
     return types.ImageContent(type="image", data=data, mimeType="image/png")
+
+
+def _link_frames(engine: Engine, payload: Any) -> bool:
+    """Over `aua mcp --http`, give every `meta` that names a saved frame a one-time URL for it.
+
+    The path names a file on this machine, which the caller cannot open. Runs on the payload
+    as it leaves, after projection and journaling, so the URL is never trimmed or stored.
+    """
+    public_url = os.environ.get(PUBLIC_URL_ENV)
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not public_url or not workspace:
+        return False
+    linked = False
+    pending = [payload]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        if not isinstance(node, dict):
+            continue
+        pending.extend(node.values())
+        meta = node.get("meta")
+        if not isinstance(meta, dict):
+            continue
+        for key in ("raw_image", "annotated_image"):
+            path = meta.get(key)
+            if not isinstance(path, str):
+                continue
+            url = create_frame_link(
+                downloads_dir(engine.config),
+                frames_dir(engine.config),
+                Path(workspace),
+                path,
+                public_url,
+            )
+            if url:
+                meta[f"{key}_url"] = url
+                linked = True
+    return linked
 
 
 def _agent_response_context(engine: Engine) -> dict[str, Any]:
@@ -5703,16 +5742,12 @@ def build_server(
             from .coaching import emitted_fingerprint
 
             engine.close_caller_turn(emitted_fingerprint(emitted_error_result))
+            _link_frames(engine, envelope)
             error_blocks: list[types.ContentBlock] = [
                 types.TextContent(type="text", text=json.dumps(envelope, ensure_ascii=False))
             ]
-            image = _image_block(name, emitted_error_result)
             if getattr(engine, "_mcp_agent_response", False):
-                if image is None and isinstance(error, dict):
-                    image = _image_block(name, error)
-                return _agent_response(engine, name, envelope, image, exit_code=int(err.exit_code))
-            if image is not None:
-                error_blocks.append(image)
+                return _agent_response(engine, name, envelope, None, exit_code=int(err.exit_code))
             return error_blocks
         except Exception as err:
             journal_call(ok=False, error={"code": "error", "message": str(err)})
@@ -5733,6 +5768,8 @@ def build_server(
 
         engine.close_caller_turn(emitted_fingerprint(payload))
         journal_call(ok=not (isinstance(payload, dict) and payload.get("ok") is False))
+        if _link_frames(engine, payload):
+            text = json.dumps(payload, ensure_ascii=False)
         blocks: list[types.ContentBlock] = [types.TextContent(type="text", text=text)]
         image = _image_block(name, payload)
         if getattr(engine, "_mcp_agent_response", False):

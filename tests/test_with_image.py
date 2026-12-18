@@ -1,8 +1,8 @@
 """``--with-image`` — raw screenshot return on analyze, actions, and MCP.
 
 The agent-facing contract: any perception or action call can also hand back the actual
-pixels (path in ``meta.raw_image``; inline image block over MCP), so vision-capable
-callers can *see* the screen in the same round-trip they use to address it.
+pixels (path in ``meta.raw_image``), so vision-capable callers can *see* the screen they
+just addressed. Over MCP only ``screenshot`` answers with the picture inline.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def test_tap_with_image_lands_in_observation() -> None:
     assert Path(raw).exists()
 
 
-def test_mcp_analyze_with_image_returns_inline_image_block() -> None:
+def test_mcp_analyze_names_the_frame_without_attaching_it() -> None:
     server = build_server(_engine())
 
     async def run():  # type: ignore[no-untyped-def]
@@ -122,14 +122,28 @@ def test_mcp_analyze_with_image_returns_inline_image_block() -> None:
 
     result = anyio.run(run)
     assert not result.isError, result
-    kinds = [getattr(block, "type", None) for block in result.content]
-    assert "text" in kinds
-    assert "image" in kinds
-    image = next(b for b in result.content if getattr(b, "type", None) == "image")
-    assert image.mimeType == "image/png"
-    assert len(image.data) > 100
-    text = next(b for b in result.content if getattr(b, "type", None) == "text")
-    assert json.loads(text.text)["meta"]["raw_image"]
+    assert [block.type for block in result.content] == ["text"]
+    meta = json.loads(result.content[0].text)["meta"]
+    assert Path(meta["raw_image"]).read_bytes().startswith(PNG_MAGIC)
+    assert "raw_image_url" not in meta
+
+
+def test_mcp_action_names_the_frame_without_attaching_it() -> None:
+    engine = _engine()
+    button = next(e for e in engine.analyze(source="hierarchy").elements if e.text == "Continue")
+    server = build_server(engine)
+
+    async def run():  # type: ignore[no-untyped-def]
+        async with create_connected_server_and_client_session(server) as client:
+            return await client.call_tool(
+                "tap_and_analyze", {"id": str(button.id), "with_image": True}
+            )
+
+    result = anyio.run(run)
+    assert not result.isError, result
+    assert [block.type for block in result.content] == ["text"]
+    meta = json.loads(result.content[0].text)["observation"]["meta"]
+    assert Path(meta["raw_image"]).is_file()
 
 
 def test_mcp_screenshot_returns_inline_image_block(tmp_path: Path) -> None:

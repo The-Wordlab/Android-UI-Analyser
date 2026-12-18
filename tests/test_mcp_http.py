@@ -473,6 +473,55 @@ def test_download_url_still_refuses_a_frame_outside_the_workspace(tmp_path):
         mcp_http.create_download_link(tmp_path / "downloads", workspace, str(frame), "http://h")
 
 
+def test_over_http_an_observed_frame_comes_as_a_link_not_as_an_image(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+    server = mcp_server.build_server(engine)
+    downloads, frames = tmp_path / "cache" / "downloads", tmp_path / "cache" / "runs"
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            analyzed = await client.call_tool(
+                "analyze_screen", {"source": "hierarchy", "with_image": True}
+            )
+            acted = await client.call_tool("key_and_analyze", {"name": "back", "with_image": True})
+            frame = json.loads(analyzed.content[0].text)["meta"]["raw_image"]
+            refused = await client.call_tool("download_url", {"path": frame})
+            return analyzed, acted, refused
+
+    analyzed, acted, refused = anyio.run(run)
+    assert "workspace" in json.loads(refused.content[0].text)["error"]["message"]
+    metas = [
+        json.loads(analyzed.content[0].text)["meta"],
+        json.loads(acted.content[0].text)["observation"]["meta"],
+    ]
+    for result, meta in zip((analyzed, acted), metas, strict=True):
+        assert [block.type for block in result.content] == ["text"]
+        frame = Path(meta["raw_image"])
+        assert frame.parent == frames
+        assert meta["raw_image_url"].startswith("https://aua.example.com/files/")
+        grant, secret, name = meta["raw_image_url"].split("/")[-3:]
+        fetched = mcp_http.claim_download(
+            downloads, workspace, grant, secret, name, frame_root=frames
+        )
+        assert fetched == frame.resolve()
+    kept = [f for f in (tmp_path / "cache").rglob("*") if f.is_file() and f.parent != downloads]
+    assert kept and not any(b"/files/" in f.read_bytes() for f in kept)
+
+
+def test_over_http_a_screenshot_still_comes_back_as_an_image(tmp_path, monkeypatch):
+    workspace = _workspace_with_a_recording(tmp_path)
+    server = mcp_server.build_server(_child_engine(tmp_path, monkeypatch, workspace))
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            return await client.call_tool("screenshot", {"path": str(workspace / "shot.png")})
+
+    result = anyio.run(run)
+    assert not result.isError, result
+    assert [block.type for block in result.content] == ["text", "image"]
+
+
 def test_over_http_files_stay_after_finish_and_go_at_the_next_session_start(tmp_path, monkeypatch):
     workspace = _workspace_with_a_recording(tmp_path)
     (workspace / ".aua-runs" / "smoke").mkdir(parents=True)

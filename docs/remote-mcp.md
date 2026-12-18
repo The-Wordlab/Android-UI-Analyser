@@ -21,11 +21,18 @@ everyone's agents get devices without installing an SDK or running an emulator t
   which returns a `curl` command that fetches a file, or a whole folder as a `.zip`, from the
   workspace. Links work once and expire after 15 minutes. `credential_request` is left out and
   refused: its dialog would open on the server's desktop.
+- **A frame comes as a link, not as an image.** Analyze and action results name the frame
+  they saved in `meta.raw_image` (on actions `observation.meta.raw_image`), a path on the
+  server. Next to it, `raw_image_url` (and `annotated_image_url`) is a link of the same kind
+  as `download_url` returns, made by the server for that one PNG: the agent runs
+  `curl -fsS -o frame.png '<raw_image_url>'` when it wants to look, and pays nothing when it
+  does not. The link works once and expires after 15 minutes; AUA keeps only a device's newest
+  frames, so an old link may answer 404. `screenshot` still returns a fresh picture inline.
 - **Each connection gets its own workspace folder, cleaned up for the next session.** Its
   `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
   `flow.mp4`) and scenario runs (`.aua-runs/`) land there. `session_start` names the folder in
   `remote_files`. `download_url` serves files from this folder only, never anything else on the
-  server. Files stay until the connection's next `session_start` or until it closes, so the
+  server; frames are outside it and reachable only through their `raw_image_url`. Files stay until the connection's next `session_start` or until it closes, so the
   agent fetches them after `session_finish`, evidence that finish writes included, and before
   it starts another session. That `session_start` deletes only what the previous session left:
   files uploaded after it finished stay for the new session. Folders a crashed server left

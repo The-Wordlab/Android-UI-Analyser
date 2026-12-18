@@ -65,9 +65,10 @@ def test_mcp_uncertain_result_publishes_existing_observation_without_replaying(
                 "until_timeout": 10,
             })
             assert device.calls == acquisitions_before
-            assert any(block.type == "image" for block in failed.content)
+            assert [block.type for block in failed.content] == ["text"]
             error = json.loads(failed.content[0].text)["error"]
             result = error["result"]
+            assert result["observation"]["meta"]["raw_image"].endswith("already-observed.png")
             visible = result["observation"]["elements"]
             assert len(visible) == 1
             control = visible[0]

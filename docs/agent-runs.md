@@ -80,8 +80,9 @@ confirms arrival; `not_checked` makes no destination claim. An empty element lis
 carry useful visual evidence. A summary count without actual elements supplies no addressable
 controls. Requested projections stay projected; normalization cannot recover omitted fields.
 
-When visual inspection is needed, use the returned `observation_contract.image_path`,
-`observation.meta.raw_image` or MCP image block. The wrapper does not read image files, capture
+When visual inspection is needed, open the returned `observation_contract.image_path` or
+`observation.meta.raw_image`; over `aua mcp --http` fetch `observation.meta.raw_image_url`
+instead. MCP results no longer attach the frame as an image block. The wrapper does not read image files, capture
 another screen, maintain a second UI cache, substitute an earlier observation, or retry a
 command. AUA's normal capture, journal and artifact settings still apply.
 

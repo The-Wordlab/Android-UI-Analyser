@@ -1,5 +1,6 @@
 """Waits use the same existing-frame image output contract as ordinary actions."""
 
+import json
 from pathlib import Path
 
 import anyio
@@ -63,7 +64,7 @@ def test_engine_wait_restores_output_default_on_failure(monkeypatch):
     "name,args",
     [("await_and_analyze", {"predicate": "text:Ready"}), ("wait_and_analyze", {"for_": "Ready"})],
 )
-def test_mcp_wait_accepts_path_and_returns_image(tmp_path, name, args):
+def test_mcp_wait_accepts_path_and_names_the_saved_frame(tmp_path, name, args):
     out = tmp_path / "mcp-wait.png"
     server = build_server(engine())
 
@@ -74,7 +75,8 @@ def test_mcp_wait_accepts_path_and_returns_image(tmp_path, name, args):
     result = anyio.run(run)
     assert not result.isError, result
     assert out.is_file()
-    assert any(block.type == "image" for block in result.content)
+    assert [block.type for block in result.content] == ["text"]
+    assert json.loads(result.content[0].text)["observation"]["meta"]["raw_image"] == str(out)
 
 
 @pytest.mark.parametrize("daemon_dict", [False, True])

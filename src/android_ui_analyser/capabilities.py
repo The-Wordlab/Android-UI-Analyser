@@ -433,7 +433,8 @@ def capabilities_for_goal(goal: str, *, limit: int = 8) -> list[dict[str, Any]]:
 REMOTE_FILES_INSTRUCTION = (
     "This server runs on another machine. Relative paths land in this connection's workspace; "
     "bring files in with upload_url and fetch recordings, screenshots and run folders with "
-    "download_url."
+    "download_url. To see the frame a result names in meta.raw_image, curl its "
+    "meta.raw_image_url (works once); screenshot returns a fresh picture inline."
 )
 
 
