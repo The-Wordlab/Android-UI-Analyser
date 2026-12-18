@@ -93,14 +93,8 @@ def shortfalls(limits: HostCfg, snapshot: HostSnapshot) -> list[str]:
     return reasons
 
 
-_BUSY = {
-    "boot": "another emulator or simulator is starting",
-    "build": "another build is running",
-}
-
-
-def _root(config: Config, kind: str = "boot") -> Path:
-    return Path(config.lease.registry_dir).expanduser() / "host" / kind
+def _root(config: Config) -> Path:
+    return Path(config.lease.registry_dir).expanduser() / "host" / "boot"
 
 
 def _ticket_path(root: Path, owner: str) -> Path:
@@ -128,9 +122,9 @@ def _refresh_ticket(root: Path, owner: str) -> Path:
     return path
 
 
-def queue(config: Config, *, kind: str = "boot") -> list[dict[str, Any]]:
+def queue(config: Config) -> list[dict[str, Any]]:
     """Live tickets in arrival order; stale ones are removed on the way."""
-    folder = _root(config, kind) / "queue"
+    folder = _root(config) / "queue"
     now = time.time()
     tickets: list[tuple[float, Path, dict[str, Any]]] = []
     for path in folder.glob("*.json") if folder.is_dir() else ():
@@ -191,8 +185,6 @@ def status(config: Config) -> dict[str, Any]:
     if limits.enabled:
         with _try_start_lock(_root(config)) as acquired:
             starting = not acquired
-    with _try_start_lock(_root(config, "build")) as acquired:
-        building = not acquired
     waiting = queue(config) if limits.enabled else []
     memory_headroom = (
         snapshot.available_memory_gb - limits.min_free_memory_gb
@@ -219,10 +211,6 @@ def status(config: Config) -> dict[str, Any]:
             "headroom_gb": _round(snapshot.free_disk_gb - limits.min_free_disk_gb),
         },
         "queue": [_public(item) for item in waiting],
-        "builds": {
-            "running": building,
-            "queue": [_public(item) for item in queue(config, kind="build")],
-        },
         "hint": (
             "Limits come from this machine's AUA config (`host:`); `aua host limits` sets them."
             if limits.enabled
@@ -240,23 +228,20 @@ def _round(value: float | None) -> float | None:
 
 
 @contextlib.contextmanager
-def admitted(
-    config: Config, owner: str, *, kind: str = "boot", wait_s: float | None = None
-) -> Iterator[None]:
+def admitted(config: Config, owner: str) -> Iterator[None]:
     """Hold this caller's turn: first in line, room left, nobody else starting.
 
-    The lock stays held for the whole boot or build, so the next check sees what this one uses.
-    Boots queue only when a limit is set; builds always run one at a time.
+    The lock stays held for the whole boot, so the next check sees what this one uses.
     """
     limits = config.host
-    if kind == "boot" and not limits.enabled:
+    if not limits.enabled:
         yield
         return
-    root = _root(config, kind)
+    root = _root(config)
     ticket = _refresh_ticket(root, owner)
-    deadline = time.monotonic() + (limits.queue_wait_s if wait_s is None else wait_s)
+    deadline = time.monotonic() + limits.queue_wait_s
     while True:
-        line = queue(config, kind=kind)
+        line = queue(config)
         position = next(
             (item["position"] for item in line if item["ticket"] == ticket.name), len(line) + 1
         )
@@ -270,13 +255,12 @@ def admitted(
                         yield
                         return
                 else:
-                    reasons = [_BUSY[kind]]
+                    reasons = ["another emulator or simulator is starting"]
         else:
             reasons = [f"{position - 1} caller(s) ahead in the queue"]
         if time.monotonic() >= deadline:
-            what = "a build" if kind == "build" else "another emulator or simulator"
             raise HostBusyError(
-                f"no room to start {what} on this machine: "
+                "no room to start another emulator or simulator on this machine: "
                 f"{'; '.join(reasons)} (queue position {position})",
                 hint=(
                     f"Your place is kept for {TICKET_HOLD_S:.0f} s: retry the same call within "

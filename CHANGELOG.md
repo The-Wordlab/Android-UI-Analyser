@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Removed
+
+- `build_start`, `build_status`, `aua build` and the `builds:` config. Build the app in the
+  project's own CI on the server instead and call `install_app` with the file's path there.
+  Remove a `builds:` block from a config that has one.
+
 ## [0.55.1] - 2026-12-18
 
 ### Removed
@@ -23,9 +29,6 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - A build project's `env_file` now reaches `git` as well as the build command, so a private
   repository can be cloned and fetched with a token from that file (`GIT_CONFIG_*` variables).
-
-### Fixed
-
 - A scroll AUA reports as `already-at-end steps=0` counts as a step that did nothing, like a
   selector that matched nothing, so the flow export omits the flow instead of voiding the verdict.
   A run replaying a saved route scrolled up a chat that was already at its top, and a run both
