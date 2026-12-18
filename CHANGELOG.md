@@ -15,8 +15,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - Over `aua mcp --http`, the new `download_url` tool returns a one-time `curl` link that brings
   a file from the server back to the agent's machine, such as a screen recording or a scenario
-  run's evidence. Only files in the connection's own folder on the server, where relative
-  paths land, can be downloaded.
+  run's evidence. Each connection now works in its own folder on the server: relative paths
+  land there, `session_start` names it under `remote_files`, and only files in it can be
+  downloaded. The folder is emptied at `session_finish` and deleted when the connection
+  closes, so recordings and runs no longer pile up on a shared machine.
 
 ### Fixed
 

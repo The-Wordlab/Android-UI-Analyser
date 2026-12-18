@@ -265,6 +265,51 @@ def test_over_http_a_session_hands_out_download_links_for_its_workspace(tmp_path
     assert len(list((tmp_path / "cache" / "downloads").glob("*.json"))) == 2
 
 
+def test_over_http_session_start_warns_and_session_finish_empties_the_workspace(
+    tmp_path, monkeypatch
+):
+    workspace = _workspace_with_a_recording(tmp_path)
+    (workspace / ".aua-runs" / "smoke").mkdir(parents=True)
+    kept = tmp_path / "elsewhere"
+    kept.mkdir()
+    (kept / "notes.txt").write_text("not the session's")
+    (workspace / "linked").symlink_to(kept)
+    engine = _child_engine(tmp_path, monkeypatch, workspace)
+    finishes = iter([{"ok": False, "terminated": False}, {"ok": True, "terminated": True}])
+    monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
+    monkeypatch.setattr(engine, "session_finish", lambda **_: next(finishes))
+    server = mcp_server.build_server(engine)
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            result = await client.call_tool("session_start", {"goal": "record a flow"})
+            started = json.loads(result.content[0].text)
+            assert started["remote_files"]["workspace"] == str(workspace)
+            assert "download_url" in started["remote_files"]["note"]
+            await client.call_tool("session_finish", {})
+            assert (workspace / "flow.mp4").exists()
+            await client.call_tool("session_finish", {})
+
+    anyio.run(run)
+    assert workspace.is_dir() and not any(workspace.iterdir())
+    assert (kept / "notes.txt").exists()
+
+
+def test_a_local_session_start_has_no_remote_files(monkeypatch):
+    monkeypatch.delenv(mcp_http.PUBLIC_URL_ENV, raising=False)
+    monkeypatch.delenv(mcp_http.WORKSPACE_ENV, raising=False)
+    engine = Engine(make_config(), device=FakeDevice())
+    monkeypatch.setattr(engine, "session_start", lambda goal, **_: {"ok": True})
+    server = mcp_server.build_server(engine)
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            result = await client.call_tool("session_start", {"goal": "record a flow"})
+            return json.loads(result.content[0].text)
+
+    assert "remote_files" not in anyio.run(run)
+
+
 # ------------------------------------------------------------------------- the relay
 
 

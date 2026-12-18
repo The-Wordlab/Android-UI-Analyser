@@ -37,6 +37,7 @@ from .mcp_http import (
     create_upload_link,
     download_tool_definition,
     downloads_dir,
+    empty_workspace,
     upload_tool_definition,
     uploads_dir,
 )
@@ -3630,6 +3631,26 @@ def _download_url(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
         ) from err
 
 
+def _empty_remote_workspace(finished: Any) -> None:
+    """On a shared server a finished session's files go now, not when its connection closes."""
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if workspace and isinstance(finished, dict) and finished.get("terminated"):
+        empty_workspace(Path(workspace))
+
+
+def _remote_files_note() -> dict[str, str] | None:
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not workspace:
+        return None
+    return {
+        "workspace": workspace,
+        "note": (
+            "Files under this folder (relative paths land here) are deleted at session_finish "
+            "and when this connection closes. Fetch what you need first with download_url."
+        ),
+    }
+
+
 def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     """Call the engine method for ``name``; the server brackets the complete response turn."""
     return _dispatch_tool(engine, name, args)
@@ -3758,6 +3779,9 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             started.get("virtual_target_started") or started.get("emulator_started")
         ):
             _track_mcp_target(engine, started)
+        remote_files = _remote_files_note()
+        if remote_files and isinstance(started, dict):
+            started["remote_files"] = remote_files
         return started
     if name == "session_review":
         return _dump(_engine_method(engine, "session_review")(session_id=args.get("session_id")))
@@ -3792,6 +3816,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 and isinstance(item.get("virtual_target"), dict)
             ]
             _forget_mcp_targets(engine, [target_id for target_id in stopped_ids if target_id])
+        if name == "session_finish":
+            _empty_remote_workspace(finished)
         return _dump(finished)
     if name == "session_candidate_flow":
         return _dump(

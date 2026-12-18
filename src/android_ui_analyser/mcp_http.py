@@ -218,9 +218,9 @@ def download_tool_definition() -> Any:
             "Get a one-time link that downloads a file from the AUA server to YOUR machine, "
             "e.g. a screen recording or a scenario run's evidence. Run the returned `curl` "
             "command on your machine. Only files in this connection's workspace can be fetched: "
-            "relative paths you give other tools land there. The workspace is deleted when the "
-            "connection closes, so fetch files first. The link expires after 15 minutes and "
-            "works once."
+            "relative paths you give other tools land there. The workspace is deleted at "
+            "session_finish and when the connection closes, so fetch files first. The link "
+            "expires after 15 minutes and works once."
         ),
         inputSchema={
             "type": "object",
@@ -287,6 +287,15 @@ def claim_download(
     if grant is None:
         return None
     return _workspace_file(workspace_root, str(grant.get("path", "")))
+
+
+def empty_workspace(workspace: Path) -> None:
+    """Delete everything in ``workspace`` but the folder itself, which is the process's cwd."""
+    for entry in workspace.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
 
 
 # ------------------------------------------------------------------------ child server
