@@ -27,14 +27,13 @@ def _config(tmp_path: Path, **limits: float):
     )
 
 
-def _snapshot(*, memory: float = 30.0, disk: float = 100.0, running: int = 0) -> host.HostSnapshot:
+def _snapshot(*, memory: float = 30.0, disk: float = 100.0) -> host.HostSnapshot:
     return host.HostSnapshot(
         total_memory_gb=48.0,
         available_memory_gb=memory,
         disk_path="/",
         total_disk_gb=460.0,
         free_disk_gb=disk,
-        running_virtual_targets=running,
     )
 
 
@@ -47,7 +46,7 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> dict[str, host.HostSnapshot]:
 
 def test_no_limits_means_no_checks_and_no_queue_files(tmp_path: Path, machine) -> None:
     cfg = _config(tmp_path)
-    machine["now"] = _snapshot(memory=0.1, disk=0.1, running=99)
+    machine["now"] = _snapshot(memory=0.1, disk=0.1)
 
     assert not cfg.host.enabled
     with host.admitted(cfg, "agent-a"):
@@ -57,40 +56,39 @@ def test_no_limits_means_no_checks_and_no_queue_files(tmp_path: Path, machine) -
 
 
 def test_each_limit_names_its_own_shortfall() -> None:
-    limits = HostCfg(min_free_memory_gb=12, min_free_disk_gb=40, max_virtual_targets=2)
+    limits = HostCfg(min_free_memory_gb=12, min_free_disk_gb=40)
 
     assert host.shortfalls(limits, _snapshot()) == []
-    reasons = host.shortfalls(limits, _snapshot(memory=8, disk=30, running=2))
+    reasons = host.shortfalls(limits, _snapshot(memory=8, disk=30))
     assert reasons == [
         "8.0 GB memory available, 12 GB must stay free",
         "30.0 GB disk free, 40 GB must stay free",
-        "2 emulators/simulators running, the limit is 2",
     ]
 
 
 def test_a_full_machine_answers_host_busy_and_keeps_the_callers_place(tmp_path, machine) -> None:
-    cfg = _config(tmp_path, max_virtual_targets=2)
-    machine["now"] = _snapshot(running=2)
+    cfg = _config(tmp_path, min_free_memory_gb=12)
+    machine["now"] = _snapshot(memory=8)
 
     with pytest.raises(HostBusyError) as busy, host.admitted(cfg, "agent-c"):
         pytest.fail("booted on a full machine")
-    assert "the limit is 2" in busy.value.message
+    assert "12 GB must stay free" in busy.value.message
     assert [item["owner"] for item in host.queue(cfg)] == ["agent-c"]
 
-    machine["now"] = _snapshot(running=1)
+    machine["now"] = _snapshot(memory=20)
     with host.admitted(cfg, "agent-c"):
         pass
     assert host.queue(cfg) == []
 
 
 def test_callers_boot_in_arrival_order(tmp_path, machine) -> None:
-    cfg = _config(tmp_path, max_virtual_targets=2)
-    machine["now"] = _snapshot(running=2)
+    cfg = _config(tmp_path, min_free_memory_gb=12)
+    machine["now"] = _snapshot(memory=8)
     for agent in ("agent-c", "agent-d"):
         with pytest.raises(HostBusyError), host.admitted(cfg, agent):
             pass
 
-    machine["now"] = _snapshot(running=1)
+    machine["now"] = _snapshot(memory=20)
     with pytest.raises(HostBusyError) as busy, host.admitted(cfg, "agent-d"):
         pytest.fail("agent-d jumped the queue")
     assert "1 caller(s) ahead" in busy.value.message
@@ -114,8 +112,8 @@ def test_one_boot_at_a_time(tmp_path, machine) -> None:
 
 
 def test_a_caller_that_stopped_retrying_loses_its_place(tmp_path, machine) -> None:
-    cfg = _config(tmp_path, max_virtual_targets=1)
-    machine["now"] = _snapshot(running=1)
+    cfg = _config(tmp_path, min_free_disk_gb=40)
+    machine["now"] = _snapshot(disk=10)
     with pytest.raises(HostBusyError), host.admitted(cfg, "gone-agent"):
         pass
     ticket = next((tmp_path / "leases" / "host" / "boot" / "queue").glob("*.json"))
@@ -123,7 +121,7 @@ def test_a_caller_that_stopped_retrying_loses_its_place(tmp_path, machine) -> No
     data["seen_at"] = time.time() - host.TICKET_HOLD_S - 1
     ticket.write_text(json.dumps(data))
 
-    machine["now"] = _snapshot(running=0)
+    machine["now"] = _snapshot(disk=100)
     with host.admitted(cfg, "next-agent"):
         pass
     assert not ticket.exists()
@@ -147,15 +145,14 @@ def test_engine_checks_the_machine_before_every_start_and_provision(tmp_path, ma
 
 
 def test_status_reports_room_limits_and_queue(tmp_path, machine) -> None:
-    cfg = _config(tmp_path, min_free_memory_gb=12, min_free_disk_gb=40, max_virtual_targets=3)
-    machine["now"] = _snapshot(memory=20, disk=59, running=1)
+    cfg = _config(tmp_path, min_free_memory_gb=12, min_free_disk_gb=40)
+    machine["now"] = _snapshot(memory=20, disk=59)
 
     out = host.status(cfg)
 
     assert out["can_start"] is True and out["limits_enabled"] is True
     assert out["memory"]["headroom_gb"] == 8.0
     assert out["disk"]["headroom_gb"] == 19.0
-    assert out["virtual_targets"] == {"running": 1, "max": 3, "free_slots": 2}
     assert out["queue"] == []
 
 
@@ -172,10 +169,10 @@ def test_write_limits_edits_only_the_host_block(tmp_path: Path) -> None:
     assert text.endswith("logs:\n  enabled: true\n")
 
     fresh = tmp_path / "new" / "config.yaml"
-    host.write_limits({"max_virtual_targets": 2}, fresh)
-    assert fresh.read_text() == "host:\n  max_virtual_targets: 2\n"
+    host.write_limits({"min_free_disk_gb": 40}, fresh)
+    assert fresh.read_text() == "host:\n  min_free_disk_gb: 40\n"
     with pytest.raises(ValueError):
-        host.write_limits({"max_virtual_targets": -1}, fresh)
+        host.write_limits({"min_free_disk_gb": -1}, fresh)
 
 
 def test_cli_sets_and_reports_this_machines_limits(tmp_path: Path, monkeypatch, machine) -> None:
@@ -183,13 +180,13 @@ def test_cli_sets_and_reports_this_machines_limits(tmp_path: Path, monkeypatch, 
     monkeypatch.setenv("AUA_LEASE__REGISTRY_DIR", str(tmp_path / "leases"))
 
     result = CliRunner().invoke(
-        app, ["host", "limits", "--min-free-memory-gb", "12", "--max-virtual-targets", "2"]
+        app, ["host", "limits", "--min-free-memory-gb", "12", "--min-free-disk-gb", "40"]
     )
 
     assert result.exit_code == 0, result.output
     out = json.loads(result.output)
-    assert out["written"] == {"min_free_memory_gb": 12.0, "max_virtual_targets": 2}
-    assert out["limits_enabled"] is True and out["virtual_targets"]["max"] == 2
+    assert out["written"] == {"min_free_memory_gb": 12.0, "min_free_disk_gb": 40.0}
+    assert out["limits_enabled"] is True and out["disk"]["min_free_gb"] == 40.0
     status = json.loads(CliRunner().invoke(app, ["host", "status"]).output)
     assert status["memory"]["min_free_gb"] == 12.0
 

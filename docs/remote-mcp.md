@@ -130,8 +130,17 @@ builds:
     repo: https://github.com/example/my-app.git   # the server needs read access
     command: ./gradlew assembleDebug
     artifact: app/build/outputs/apk/debug/*.apk   # the newest match after the build
-    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, e.g. a packages token
+    env_file: ~/.config/android-ui-analyser/my-app-build.env   # optional, for git and the build
     timeout_s: 3600
+```
+
+The env file's variables reach both `git` and the build command. For a private repository, give
+git a token without writing it into any git config:
+
+```bash
+GIT_CONFIG_COUNT=1
+GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+GIT_CONFIG_VALUE_0=AUTHORIZATION: basic <base64 of x-access-token:TOKEN>
 ```
 
 Each project keeps one checkout under AUA's cache, so later builds are incremental. Builds run
@@ -154,7 +163,7 @@ device before it boots a new one.
 On a machine that also does other work, such as CI runners, set limits so AUA never fills it:
 
 ```bash
-aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40 --max-virtual-targets 2
+aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40
 ```
 
 This writes a `host:` block to the user config of the account AUA runs as; `--off` clears it.
@@ -162,9 +171,7 @@ From then on, before every emulator or simulator boot, AUA checks:
 
 - **memory:** at least `min_free_memory_gb` available, as macOS's memory pressure counts it
   (`MemAvailable` on Linux);
-- **disk:** at least `min_free_disk_gb` free on the volume holding the home folder;
-- **count:** fewer than `max_virtual_targets` emulators and simulators running, whoever started
-  them, CI jobs included.
+- **disk:** at least `min_free_disk_gb` free on the volume holding the home folder.
 
 Boots then run one at a time, so each check sees what the previous boot uses. A session that
 does not fit waits in a first-come queue for up to `queue_wait_s` (60 s), then gets `host_busy`
