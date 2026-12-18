@@ -430,8 +430,27 @@ def capabilities_for_goal(goal: str, *, limit: int = 8) -> list[dict[str, Any]]:
     return [cap.as_dict() for cap in sorted(matched, key=rank)[: max(1, limit)]]
 
 
-def render_mcp_instructions() -> str:
-    """Short initialization contract for agents that never see shell help or a skill."""
+REMOTE_FILES_INSTRUCTION = (
+    "This server runs on another machine. Relative paths land in this connection's workspace; "
+    "bring files in with upload_url and fetch recordings, screenshots and run folders with "
+    "download_url."
+)
+
+
+def render_mcp_instructions(*, remote: bool = False) -> str:
+    """Short initialization contract for agents that never see shell help or a skill.
+
+    ``remote`` is ``aua mcp --http``: the caller has no terminal and no desktop on this machine.
+    """
+    host_credentials = (
+        "For missing API keys, credential_request opens a private dialog on "
+        "this server's desktop and saves a host .env file; pass only the variable name and "
+        "path, never the secret. No device session is needed. The consumer must explicitly "
+        "load the file as data; saving does not change this process's environment. "
+        "For an external program, CLI `aua config exec --env-file PATH --require NAME -- "
+        "COMMAND ARGS` resolves credentials and continues once after Save; cancellation "
+        "prevents launch. This wrapper is available through the terminal, not an MCP exec tool. "
+    )
     return (
         "For new or just-implemented user-visible behavior with no prepared scenario, call "
         "prepare_start before leasing a device, answer with prepare_answer, then use prepare_run "
@@ -472,13 +491,7 @@ def render_mcp_instructions() -> str:
         "For animation or motion goals, session_start enables animations and restores their "
         "prior scales at session_finish. Use capture_sheet for a bounded timestamped PNG "
         "timeline without ffmpeg. "
-        "Unsafe or destructive effects require explicit "
-        "authorization. For missing API keys, credential_request opens a private dialog on "
-        "this server's desktop and saves a host .env file; pass only the variable name and "
-        "path, never the secret. No device session is needed. The consumer must explicitly "
-        "load the file as data; saving does not change this process's environment. "
-        "For an external program, CLI `aua config exec --env-file PATH --require NAME -- "
-        "COMMAND ARGS` resolves credentials and continues once after Save; cancellation "
-        "prevents launch. This wrapper is available through the terminal, not an MCP exec tool. "
-        "capabilities(goal) provides progressive discovery for uncommon tasks."
+        "Unsafe or destructive effects require explicit authorization. "
+        + (REMOTE_FILES_INSTRUCTION + " " if remote else host_credentials)
+        + "capabilities(goal) provides progressive discovery for uncommon tasks."
     )

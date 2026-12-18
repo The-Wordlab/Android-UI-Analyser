@@ -175,8 +175,35 @@ def test_over_http_the_catalogue_swaps_the_desktop_dialog_for_uploads(tmp_path, 
             link = json.loads(result.content[0].text)
             assert link["url"].startswith("https://aua.example.com/files/")
             assert link["path"].startswith(str(tmp_path / "uploads"))
+            refused = await client.call_tool("credential_request", {"name": "API_KEY"})
+            assert refused.isError
 
     anyio.run(run)
+    assert "credential_request" not in server.instructions
+    assert "aua config exec" not in server.instructions
+    assert "download_url" in server.instructions
+
+
+def test_over_http_the_web_profile_also_moves_files(monkeypatch):
+    monkeypatch.setenv(mcp_http.PUBLIC_URL_ENV, "https://aua.example.com")
+    server = mcp_server.build_server(Engine(make_config(), device=FakeDevice()), tool_profile="web")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
+    names = anyio.run(run)
+    assert {"upload_url", "download_url"} <= names and "credential_request" not in names
+    assert "download_url" in server.instructions
+
+
+def test_a_capture_sheet_comes_back_as_an_image(tmp_path):
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(b"png-bytes")
+
+    block = mcp_server._image_block("capture_sheet", {"ok": True, "path": str(sheet)})
+
+    assert block is not None and block.mimeType == "image/png"
 
 
 # ---------------------------------------------------------------------------- downloads

@@ -17,7 +17,13 @@ def _tool(name: str, description: str, properties: dict[str, Any] | None = None,
 
 def tool_definitions() -> list[types.Tool]:
     text = {"type": "string"}
-    project = {"type": "string", "description": "Absolute project working directory on the tool host."}
+    project = {
+        "type": "string",
+        "description": (
+            "Project working directory on the tool host; over aua mcp --http a relative path "
+            "lands in the session workspace."
+        ),
+    }
     timeout = {"type": "number", "minimum": 1, "maximum": 3600, "default": 300}
     session = {"session_id": text}
     journey_source = {

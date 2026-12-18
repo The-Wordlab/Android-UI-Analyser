@@ -27,7 +27,12 @@ from mcp.server.lowlevel import Server
 
 from . import __version__
 from .action_wait import adopted_action_fields, checking_dispatched_action
-from .capabilities import capabilities_for_goal, capability_manifest, render_mcp_instructions
+from .capabilities import (
+    REMOTE_FILES_INSTRUCTION,
+    capabilities_for_goal,
+    capability_manifest,
+    render_mcp_instructions,
+)
 from .config import Config, load_config
 from .engine import Engine, _parse_await_terms
 from .errors import AuaError, UsageError
@@ -564,7 +569,8 @@ def _tool_definitions() -> list[types.Tool]:
                     "artifacts_dir": {
                         "type": "string",
                         "description": (
-                            "Absolute directory for the cross-command evidence bundle. "
+                            "Directory for the cross-command evidence bundle; over aua mcp "
+                            "--http a relative path lands in the session workspace. "
                             "Required and non-empty when evidence='all' or junit=true."
                         ),
                     },
@@ -5068,6 +5074,8 @@ def _image_block(name: str, payload: Any) -> types.ImageContent | None:
     path: str | None = None
     if name == "screenshot" and payload.get("ok"):
         path = payload.get("detail")
+    elif name == "capture_sheet" and payload.get("ok"):
+        path = payload.get("path")
     elif name == "preview_render" and payload.get("ok"):
         # The first rendered preview is visible to vision-capable clients immediately;
         # every additional PNG/tree remains addressable in the artifact list.
@@ -5317,21 +5325,21 @@ def build_server(
     of the new one so its owner can close it.
     """
     profile = ToolProfile(tool_profile)
+    remote = bool(os.environ.get(PUBLIC_URL_ENV))
     definitions = _tool_definitions()
     if profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
-    elif os.environ.get(PUBLIC_URL_ENV):
+        instructions = WEB_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
+    else:
+        instructions = render_mcp_instructions(remote=remote)
+    if remote:
         # Served by `aua mcp --http`: the caller is on another machine, so files travel through
         # one-time links, and a dialog on this machine's desktop would reach nobody.
         definitions = [tool for tool in definitions if tool.name != "credential_request"]
         definitions += [upload_tool_definition(), download_tool_definition()]
     listed_names = frozenset(tool.name for tool in definitions)
     engine.capture_service_start()
-    server: Server = Server(
-        SERVER_NAME,
-        version=__version__,
-        instructions=WEB_INSTRUCTIONS if profile is ToolProfile.web else render_mcp_instructions(),
-    )
+    server: Server = Server(SERVER_NAME, version=__version__, instructions=instructions)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
@@ -5342,7 +5350,7 @@ def build_server(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
         nonlocal engine
-        if profile is not ToolProfile.full and name not in listed_names:
+        if (profile is not ToolProfile.full or remote) and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
             return types.CallToolResult(

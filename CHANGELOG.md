@@ -31,6 +31,13 @@ notes, so you can check for a newer version — and read what changed — withou
   pages on the agent's machine, with where to inline it, and `report_publish` refuses with a
   hint to publish from the agent's machine, so no Drophere key is needed on the shared server.
 
+### Changed
+
+- Over `aua mcp --http`, the web tool profile also gets `upload_url` and `download_url`, tools
+  left out of the catalogue (`credential_request`) are refused, and the server instructions
+  describe the workspace and `download_url` instead of the desktop credential dialog and
+  `aua config exec`. `capture_sheet` returns its PNG inline like `screenshot`.
+
 ### Fixed
 
 - A scenario run through `aua mcp --http` on a server started by launchd no longer tries to

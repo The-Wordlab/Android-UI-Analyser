@@ -54,7 +54,7 @@ def tool_definitions() -> list[types.Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "folder": {**text, "description": "Absolute path of the folder to publish."},
+                    "folder": {**text, "description": "Folder to publish."},
                     "ttl": {**text, "description": "Expiry such as 24h or 7d (default 7d); needs an API key."},
                     "allow_domains": {**texts, "description": "Email domains whose people may open it."},
                     "allow_emails": {**texts, "description": "Email addresses that may open it."},
