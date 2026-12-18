@@ -109,6 +109,17 @@ def test_http_mode_refuses_to_start_when_nobody_could_connect(tmp_path, monkeypa
     assert "no Google sign-in and no machine tokens" in result.output
 
 
+def test_http_mode_starts_each_session_on_the_servers_platform(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    seen: dict = {}
+    monkeypatch.setattr(mcp_http, "serve", lambda config, **kwargs: seen.update(kwargs))
+
+    result = CliRunner().invoke(app, ["--platform", "web", "mcp", "--http"])
+
+    assert result.exit_code == 0, result.output
+    assert seen["global_args"] == ["--platform", "web"]
+
+
 def test_google_sign_in_requires_an_allowed_domain(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv(mcp_http.GOOGLE_CLIENT_ID_ENV, "id")

@@ -11881,6 +11881,8 @@ def mcp(
         global_args += ["--config", str(Path(opts.config).expanduser().resolve())]
     if opts.profile:
         global_args += ["--profile", opts.profile]
+    if opts.platform:
+        global_args += ["--platform", opts.platform]
     try:
         mcp_http.serve(
             opts.load(),

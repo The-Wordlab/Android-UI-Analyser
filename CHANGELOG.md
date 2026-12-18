@@ -13,6 +13,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- MCP `session_start` takes `platform` (`android`, `ios`, `web`, `macos`, ...), so one `aua mcp`
+  or `aua mcp --http` address serves every platform. The connection stays on the platform it
+  chose for its later sessions; switching needs the previous session finished.
 - Over `aua mcp --http`, the new `download_url` tool returns a one-time `curl` link that brings
   a file from the server back to the agent's machine, such as a screen recording or a scenario
   run's evidence. Each connection now works in its own folder on the server: relative paths

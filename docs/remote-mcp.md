@@ -7,6 +7,10 @@ everyone's agents get devices without installing an SDK or running an emulator t
 - **Each MCP session runs its own `aua mcp` process.** A remote agent gets exactly what a local
   agent gets: its own session state, its own lease, and the same cleanup when it leaves. A
   session nobody has used for an hour (`--idle-timeout`) ends, and its emulators are stopped.
+- **One address serves every platform.** Sessions run on the server's platform (`aua --platform
+  web mcp --http`, Android unless set) until `session_start` names another with `platform`,
+  such as `web`, `ios` or `macos`. The connection stays on that platform for its later sessions;
+  switching needs the previous session finished.
 - **Nobody gets in without signing in.** People sign in with Google, and only accounts of the
   Google Workspace domains you allow get through. Scripts use machine tokens. Only hashes of
   issued tokens are stored, so sign-ins survive a restart.

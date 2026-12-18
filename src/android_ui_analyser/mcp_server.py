@@ -17,6 +17,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -467,6 +468,8 @@ def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
 
 def _tool_definitions() -> list[types.Tool]:
     """The MCP tool catalogue (input schemas only; output is JSON text content)."""
+    from .platforms.registry import available_platforms
+
     match_enum = ["exact", "contains", "regex"]
     source_enum = ["auto", "hierarchy", "vision"]
     from .mcp_development_tools import tool_definitions as development_tool_definitions
@@ -542,6 +545,15 @@ def _tool_definitions() -> list[types.Tool]:
                 "type": "object",
                 "properties": {
                     "goal": {"type": "string", "description": "The end-to-end test goal."},
+                    "platform": {
+                        "type": "string",
+                        "enum": list(available_platforms()),
+                        "description": (
+                            "Run this session on another platform than the server's default; "
+                            "it stays selected for later sessions of this connection. Needs "
+                            "the previous session finished."
+                        ),
+                    },
                     "contract_yaml": {
                         "type": "string",
                         "description": (
@@ -3653,6 +3665,40 @@ def _remote_files_note() -> dict[str, str] | None:
     }
 
 
+def _engine_for_platform(engine: Engine, platform: str) -> Engine:
+    """``engine``, or a fresh Engine on ``platform`` once nothing is left running on this one."""
+    from .jobs import manager_for, reject_if_active
+    from .session import load_session_state
+
+    current = engine.config.device.platform
+    if platform == current:
+        return engine
+    session_id = getattr(engine, "_session_id", None)
+    state = (
+        load_session_state(engine.config.cache.dir, session_id=session_id, platform=current)
+        if session_id
+        else None
+    )
+    if state is not None and state.finished_ms is None:
+        raise UsageError(
+            f"the {current} session {session_id} is still open",
+            hint=f"Call session_finish, then session_start with platform {platform!r}.",
+        )
+    reject_if_active(engine, "session_start")
+    config = engine.config.model_copy(deep=True)
+    config.device.platform = platform
+    config.device.serial = None
+    fresh = Engine(config)
+    _ = fresh.platform  # An unusable platform fails here, while the current Engine still serves.
+    for setting in ("_mcp_agent_response", "_default_with_image", "_session_log_fields"):
+        if hasattr(engine, setting):
+            setattr(fresh, setting, getattr(engine, setting))
+    manager_for(engine).shutdown()
+    engine.close()
+    fresh.capture_service_start()
+    return fresh
+
+
 def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     """Call the engine method for ``name``; the server brackets the complete response turn."""
     return _dispatch_tool(engine, name, args)
@@ -5259,8 +5305,17 @@ def cleanup_mcp_emulators(
     }
 
 
-def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfile.full) -> Server:
-    """Build a low-level MCP :class:`Server` bound to ``engine`` (for stdio + tests)."""
+def build_server(
+    engine: Engine,
+    *,
+    tool_profile: ToolProfile | str = ToolProfile.full,
+    on_engine_change: Callable[[Engine], None] | None = None,
+) -> Server:
+    """Build a low-level MCP :class:`Server` bound to ``engine`` (for stdio + tests).
+
+    ``session_start`` with another ``platform`` replaces the Engine; ``on_engine_change`` hears
+    of the new one so its owner can close it.
+    """
     profile = ToolProfile(tool_profile)
     definitions = _tool_definitions()
     if profile is ToolProfile.web:
@@ -5286,6 +5341,7 @@ def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfil
     async def call_tool(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
+        nonlocal engine
         if profile is not ToolProfile.full and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
@@ -5306,6 +5362,18 @@ def build_server(engine: Engine, *, tool_profile: ToolProfile | str = ToolProfil
                 ],
                 isError=True,
             )
+        if name == "session_start" and (arguments or {}).get("platform"):
+            try:
+                switched = _engine_for_platform(engine, str(arguments["platform"]))
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
+            if switched is not engine:
+                engine = switched
+                if on_engine_change is not None:
+                    on_engine_change(engine)
         if name == "credential_request":
             import anyio
 
@@ -5551,13 +5619,13 @@ def run_stdio(
 
         # Every HTTP session is a child of one server; each must lease as its own agent.
         os.environ[leases.OWNER_PID_ENV] = str(os.getpid())
-    engine = build_default_engine(config)
-    server = build_server(engine, tool_profile=profile)
+    engines = [build_default_engine(config)]
+    server = build_server(engines[0], tool_profile=profile, on_engine_change=engines.append)
     # If the MCP client disconnects without emulator_stop, tear down what we started.
     atexit.register(
         cleanup_mcp_emulators,
-        engine.config.cache.dir,
-        lease_registry_dir=engine.config.lease.registry_dir,
+        engines[0].config.cache.dir,
+        lease_registry_dir=engines[0].config.lease.registry_dir,
     )
 
     async def _serve() -> None:
@@ -5567,18 +5635,20 @@ def run_stdio(
     try:
         anyio.run(_serve)
     finally:
+        engine = engines[-1]
         with contextlib.suppress(Exception):
             from .jobs import manager_for
 
             manager_for(engine).shutdown()
         with contextlib.suppress(Exception):
             engine.close()
-        with contextlib.suppress(Exception):
-            cleanup_mcp_emulators(
-                engine.config.cache.dir,
-                platform=engine.platform,
-                lease_registry_dir=engine.config.lease.registry_dir,
-            )
+        for used in engines:
+            with contextlib.suppress(Exception):
+                cleanup_mcp_emulators(
+                    used.config.cache.dir,
+                    platform=used.platform,
+                    lease_registry_dir=used.config.lease.registry_dir,
+                )
 
 
 __all__ = [
