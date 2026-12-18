@@ -11,6 +11,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- The release's Android Settings smoke waits for the home screen again. Starting Settings once
+  before the session, as 0.56.0 tried, failed it every time, so 0.56.0 was never published.
+
 ## [0.56.0] - 2026-12-18
 
 ### Removed
