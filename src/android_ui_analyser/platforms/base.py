@@ -158,6 +158,11 @@ class PlatformAdapter(ABC):
 
         return None
 
+    def target_pid(self, target_id: str) -> int | None:
+        """The host process running ``target_id``, when this platform knows it."""
+
+        return None
+
     def daemon_idle_ttl_s(self) -> int:
         """How long a warm daemon for this platform idles before exiting.
 

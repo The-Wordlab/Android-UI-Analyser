@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- `session_finish` returns `resources`: how long the session ran, its tool calls, the CPU time
+  and memory of the target's process (AUA-started emulators), the host's free memory and disk
+  at start and finish, the files left in a remote connection's workspace, and whether the
+  target was stopped or kept warm (and until about when). Values AUA cannot read are null.
 - MCP `session_start` takes `platform` (`android`, `ios`, `web`, `macos`, ...), so one `aua mcp`
   or `aua mcp --http` address serves every platform. The connection stays on the platform it
   chose for its later sessions; switching needs the previous session finished.

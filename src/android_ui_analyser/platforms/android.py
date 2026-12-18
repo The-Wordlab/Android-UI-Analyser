@@ -293,6 +293,19 @@ class AndroidPlatform(PlatformAdapter):
                 raise ConfigError(f"Android option {key} must be a non-empty path string")
         return dict(options)
 
+    def target_pid(self, target_id: str) -> int | None:
+        from ..emulator import _aua_started_records
+
+        records = [
+            record
+            for record in _aua_started_records(self.config.cache.dir)
+            if record.get("serial") == target_id
+        ]
+        if not records:
+            return None
+        pid = max(records, key=lambda record: record.get("started_at") or 0).get("pid")
+        return pid if isinstance(pid, int) else None
+
     def prepare_host(self) -> None:
         from ..emulator import ensure_adb_on_path
 

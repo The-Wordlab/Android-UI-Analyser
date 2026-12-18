@@ -263,6 +263,7 @@ class SessionState(BaseModel):
     capture_start_order: int | None = Field(default=None, ge=0)
     # Prevent two ordered authored checkpoints from being completed by one unchanged frame.
     last_contract_fingerprint: str | None = None
+    resources_start: dict[str, Any] | None = None
     finished_ms: int | None = None
 
 
@@ -2054,6 +2055,7 @@ def create_session_state(
     capture_segment: int | None = None,
     capture_start_order: int | None = None,
     platform: str = "android",
+    resources_start: dict[str, Any] | None = None,
 ) -> SessionState:
     if contract_yaml is not None:
         parsed_contract = parse_session_contract_yaml(contract_yaml)
@@ -2092,6 +2094,7 @@ def create_session_state(
         capture_context_id=capture_context_id,
         capture_segment=capture_segment,
         capture_start_order=capture_start_order,
+        resources_start=resources_start,
     )
     _write_state(cache_dir, state)
     return state

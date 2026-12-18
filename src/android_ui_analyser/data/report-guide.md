@@ -33,6 +33,9 @@ page before anything is uploaded, then checks the result.
   personal. Quote only the few log lines that prove a point, with identifiers removed.
 - On a shared AUA server (`aua mcp --http`), save media under relative paths, fetch them with
   `download_url` after `session_finish`, and build and publish the page on your own machine.
+- `session_finish` returns a `resources` block: duration, tool calls, the target's CPU time and
+  memory, and the host's free memory and disk at start and finish. It can go into the report as
+  a "cost of this run" table.
 
 ## 2. Write the page
 
