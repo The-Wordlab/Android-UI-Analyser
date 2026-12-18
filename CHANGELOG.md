@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-18
+
 ### Fixed
 
 - The release's Android Settings smoke waits for the home screen again. Starting Settings once
@@ -2481,5 +2483,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.55.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.55.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.56.0...HEAD
 [0.56.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.56.1...HEAD
+[0.56.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.56.1
