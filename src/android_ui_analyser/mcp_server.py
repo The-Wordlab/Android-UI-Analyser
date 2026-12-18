@@ -1015,12 +1015,18 @@ def _tool_definitions() -> list[types.Tool]:
                 "Preview recent recorded actions as an editable reusable flow without writing. "
                 "Review scope, value-free selector_resilience, and arrival proof. An unmapped "
                 "arrival is captured only from a positive action-bound until satisfied on the "
-                "same frame; otherwise it remains unverified. Set save=true only after review."
+                "same frame; otherwise it remains unverified. Set save=true only after review. "
+                "With yaml, save that flow text instead (an edited flow_show result); force "
+                "overwrites."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "name": {"type": "string"},
+                    "yaml": {
+                        "type": "string",
+                        "description": "Flow YAML to save as is, instead of recorded actions.",
+                    },
                     "last": {"type": "integer", "default": 12, "minimum": 1},
                     "save": {
                         "type": "boolean",
@@ -1034,6 +1040,16 @@ def _tool_definitions() -> list[types.Tool]:
                         "description": "Deprecated non-writing alias; preview is already default.",
                     },
                 },
+                "required": ["name"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="flow_show",
+            description="Return a saved flow's YAML, to read or edit and save with flow_save.",
+            inputSchema={
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
                 "required": ["name"],
                 "additionalProperties": False,
             },
@@ -2496,20 +2512,24 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="flags_apply",
             description=(
-                "Apply feature flags from a YAML file via the package's configured deeplink "
-                "template, verify them against the app's shared_prefs, and restart the app "
-                "(flags read at cold start need the restart)."
+                "Apply feature flags from a YAML file, or the flags given inline with package, "
+                "via the package's configured deeplink template, verify them against the app's "
+                "shared_prefs, and restart the app (flags read at cold start need the restart)."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
+                    "flags": {
+                        "type": "object",
+                        "additionalProperties": {"type": ["string", "number", "boolean"]},
+                        "description": "Flags to set, key to value, instead of a YAML file.",
+                    },
                     "package": {"type": "string"},
                     "restart": {"type": "boolean", "default": True},
                     "verify": {"type": "boolean", "default": True},
                     "observe": _OBSERVE_PROP,
                 },
-                "required": ["path"],
                 "additionalProperties": False,
             },
         ),
@@ -2817,6 +2837,20 @@ def _tool_definitions() -> list[types.Tool]:
                     },
                 },
                 "required": ["action"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="mock_list",
+            description="List the armed HTTP mock rules, with their ids and how often each fired.",
+            inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
+        types.Tool(
+            name="mock_clear",
+            description="Remove one HTTP mock rule by id, or every rule when no id is given.",
+            inputSchema={
+                "type": "object",
+                "properties": {"rule_id": {"type": "string", "description": "From mock_list."}},
                 "additionalProperties": False,
             },
         ),
@@ -3667,6 +3701,27 @@ def _clear_remote_workspace() -> None:
         clear_workspace(Path(workspace), _LAST_SESSION_FINISHED_AT)
 
 
+def _flag_text(value: Any) -> str:
+    """JSON true stays `true`, as a flag file would write it, not Python's `True`."""
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
+def _cassette_into_workspace(recorded: Any) -> Any:
+    """Over HTTP, a recorded cassette is also copied where download_url can fetch it."""
+    workspace = os.environ.get(WORKSPACE_ENV)
+    if not workspace or not isinstance(recorded, dict) or recorded.get("action") != (
+        "mock-record-stop"
+    ):
+        return recorded
+    import shutil
+
+    copy = Path(workspace) / "cassettes" / Path(str(recorded["path"])).name
+    copy.parent.mkdir(exist_ok=True)
+    shutil.copyfile(recorded["path"], copy)
+    recorded["workspace_path"] = str(copy)
+    return recorded
+
+
 def _remote_files_note() -> dict[str, str] | None:
     workspace = os.environ.get(WORKSPACE_ENV)
     if not workspace:
@@ -3925,6 +3980,17 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         )
     if name == "flow_list":
         return engine.flow_list(app=args.get("app"))
+    if name in {"flow_show", "flow_save"}:
+        from .flows import FlowStore, parse_flow_yaml
+
+        flows = FlowStore(engine.config.memory, platform=engine.platform.name)
+        if name == "flow_show":
+            flow_file = flows.resolve(str(args["name"]))
+            return {"ok": True, "path": str(flow_file), "yaml": flow_file.read_text("utf-8")}
+        if args.get("yaml"):
+            written = parse_flow_yaml(str(args["yaml"]), name=str(args["name"]))
+            flow_file = flows.save(written, force=bool(args.get("force", False)))
+            return {"ok": True, "saved": True, "name": written.name, "path": str(flow_file)}
     if name == "flow_save":
         return _dump(
             engine.flow_save(
@@ -4540,7 +4606,21 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 observe=args.get("observe", True),
             )
         )
+    if name == "flags_apply" and args.get("flags"):
+        if not args.get("package"):
+            raise UsageError("inline flags need a package", hint="Pass package with flags.")
+        return _dump(
+            engine.flags_set(
+                str(args["package"]),
+                {str(key): _flag_text(value) for key, value in args["flags"].items()},
+                observe=args.get("observe", True),
+                restart=args.get("restart", True),
+                verify=args.get("verify", True),
+            )
+        )
     if name == "flags_apply":
+        if not args.get("path"):
+            raise UsageError("flags_apply needs a YAML path or inline flags")
         return _dump(
             engine.flags_apply(
                 args["path"],
@@ -4722,7 +4802,14 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     if name == "mock_replay":
         return _dump(engine.mock_replay(args["name"]))
     if name == "mock_record":
-        return _dump(engine.mock_record(str(args["action"]), args.get("name")))
+        recorded = _dump(engine.mock_record(str(args["action"]), args.get("name")))
+        return _cassette_into_workspace(recorded)
+    if name == "mock_list":
+        return _dump(engine.mock_list())
+    if name == "mock_clear":
+        if args.get("rule_id"):
+            return _dump(engine.mock_rm(str(args["rule_id"])))
+        return _dump(engine.mock_clear())
     if name == "mock_map":
         return _dump(
             engine.mock_map(
@@ -5199,6 +5286,7 @@ _LEASE_FREE_TOOLS = frozenset(
         "host_status",
         "flow_list",
         "flow_save",
+        "flow_show",
         "job_cancel",
         "job_list",
         "job_status",

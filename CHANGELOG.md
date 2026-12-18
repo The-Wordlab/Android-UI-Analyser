@@ -13,6 +13,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- MCP tools for features only the CLI had: `flow_show` returns a saved flow's YAML and
+  `flow_save` takes `yaml` (with `force`) to save an edited flow; `mock_list` lists the armed
+  HTTP mock rules and `mock_clear` removes one by `rule_id` or all of them;
+  `flags_apply_and_analyze` takes `flags` inline with `package`, like
+  `aua flags set-and-analyze`. Over `aua mcp --http`, `mock_record` stop also copies the
+  cassette into the workspace (`workspace_path`) so `download_url` can fetch it.
 - `session_finish` returns `resources`: how long the session ran, its tool calls, the CPU time
   and memory of the target's process (AUA-started emulators), the host's free memory and disk
   at start and finish, the files left in a remote connection's workspace, and whether the
