@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from html import escape
 from pathlib import Path
 
@@ -85,7 +86,11 @@ def test_nested_frame_border_padding_and_clipping_deliver_the_published_point(br
     assert button["bounds"] == pytest.approx((55, 62, 105, 82), abs=1)
     left, top, right, bottom = button["bounds"]
     browser.click(round((left + right) / 2), round((top + bottom) / 2))
-    assert find_bounds(browser.snapshot(), screen_size=(1280, 800), query="Chosen") is not None
+    # Chromium runs the sandboxed frame in its own process; its handler can run after click().
+    deadline = time.monotonic() + 5
+    while find_bounds(browser.snapshot(), screen_size=(1280, 800), query="Chosen") is None:
+        assert time.monotonic() < deadline, "the click never reached the nested frame"
+        time.sleep(0.1)
 
 
 def test_clipped_select_without_an_id_uses_the_same_visible_bounds_for_selection(browser):
