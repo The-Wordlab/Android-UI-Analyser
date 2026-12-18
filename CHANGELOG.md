@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- `virtual_target_create` (and `aua virtual-target create`) on Android takes
+  `options: {profile: "medium-phone"}`: a rootable Google APIs AVD on Android Studio's Medium
+  Phone (or the Pixel 7) with its full 1080-pixel screen, so a remote agent can get a device
+  that satisfies `needs: ["medium-phone"]` for evidence recordings.
 - MCP tools for features only the CLI had: `flow_show` returns a saved flow's YAML and
   `flow_save` takes `yaml` (with `force`) to save an edited flow; `mock_list` lists the armed
   HTTP mock rules and `mock_clear` removes one by `rule_id` or all of them;

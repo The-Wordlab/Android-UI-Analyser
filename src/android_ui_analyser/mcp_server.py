@@ -1845,7 +1845,14 @@ def _tool_definitions() -> list[types.Tool]:
                         "default": False,
                         "description": "Required when replace=true because saved data may be lost.",
                     },
-                    "options": {"type": "object"},
+                    "options": {
+                        "type": "object",
+                        "description": (
+                            "Adapter-owned. Android: profile 'proxy' (small, rootable; the "
+                            "default) or 'medium-phone' (rootable 1080-wide phone, for "
+                            "evidence), api, accept_licenses."
+                        ),
+                    },
                 },
                 "required": ["definition_id"],
                 "additionalProperties": False,
