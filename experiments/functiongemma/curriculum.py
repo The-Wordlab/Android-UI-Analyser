@@ -175,6 +175,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
         {
             "goal",
             "platform",
+            "url",
             "contract_yaml",
             "artifacts_dir",
             "evidence",

@@ -559,6 +559,13 @@ def _tool_definitions() -> list[types.Tool]:
                             "the previous session finished."
                         ),
                     },
+                    "url": {
+                        "type": "string",
+                        "description": (
+                            "Platform web: the http(s) page the browser opens. Needed unless the "
+                            "server's config names one; a new url starts a fresh browser."
+                        ),
+                    },
                     "contract_yaml": {
                         "type": "string",
                         "description": (
@@ -3745,13 +3752,17 @@ def _remote_files_note() -> dict[str, str] | None:
     }
 
 
-def _engine_for_platform(engine: Engine, platform: str) -> Engine:
-    """``engine``, or a fresh Engine on ``platform`` once nothing is left running on this one."""
+def _engine_for_platform(engine: Engine, platform: str, *, url: str | None = None) -> Engine:
+    """``engine``, or a fresh Engine on ``platform`` (and web ``url``) once nothing is left
+    running on this one."""
     from .jobs import manager_for, reject_if_active
     from .session import load_session_state
 
     current = engine.config.device.platform
-    if platform == current:
+    web_options = dict(engine.config.platforms.get("web") or {})
+    if url is not None and platform != "web":
+        raise UsageError("url is the page to open on platform 'web'", hint='Add platform: "web".')
+    if platform == current and (url is None or url == web_options.get("url")):
         return engine
     session_id = getattr(engine, "_session_id", None)
     state = (
@@ -3765,9 +3776,16 @@ def _engine_for_platform(engine: Engine, platform: str) -> Engine:
             hint=f"Call session_finish, then session_start with platform {platform!r}.",
         )
     reject_if_active(engine, "session_start")
+    if platform == "web" and not (url or web_options.get("url") or web_options.get("connection")):
+        raise UsageError(
+            "a web session needs the page to open",
+            hint='Pass url, e.g. session_start(platform: "web", url: "https://example.com").',
+        )
     config = engine.config.model_copy(deep=True)
     config.device.platform = platform
     config.device.serial = None
+    if url is not None:
+        config.platforms["web"] = {**web_options, "url": url}
     fresh = Engine(config)
     _ = fresh.platform  # An unusable platform fails here, while the current Engine still serves.
     for setting in ("_mcp_agent_response", "_default_with_image", "_session_log_fields"):
@@ -5490,9 +5508,14 @@ def build_server(
                     content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
                     isError=True,
                 )
-        if name == "session_start" and (arguments or {}).get("platform"):
+        start_args = arguments or {}
+        if name == "session_start" and (start_args.get("platform") or start_args.get("url")):
             try:
-                switched = _engine_for_platform(engine, str(arguments["platform"]))
+                switched = _engine_for_platform(
+                    engine,
+                    str(start_args.get("platform") or engine.config.device.platform),
+                    url=start_args.get("url"),
+                )
             except AuaError as err:
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],

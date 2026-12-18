@@ -2548,6 +2548,10 @@ def open_link(
     target_pkg = package or prefer
     if pin_package and not target_pkg:
         target_pkg = self.current_package() or self._cached_package()
+    if os.environ.get("AUA_REMOTE_WORKSPACE"):
+        from .mcp_remote import check_link
+
+        check_link(uri)
     step = self._step("open-link", arg=uri)
     links = self.platform.runtime_capability("app.links", self.device)
     with self._acting():
