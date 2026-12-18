@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-18
+
 ### Added
 
 - Host limits keep a shared machine healthy. `aua host limits` sets how much memory and disk
@@ -2437,5 +2439,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.53.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.53.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.54.0...HEAD
 [0.54.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.54.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.55.0
