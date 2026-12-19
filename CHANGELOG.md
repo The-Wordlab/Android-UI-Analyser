@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-19
+
 ### Changed
 
 - Continuous background screenshots in an existing Chrome or CDP tab
@@ -2784,5 +2786,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.62.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.62.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.63.0...HEAD
 [0.63.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.63.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.64.0
