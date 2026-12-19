@@ -11,28 +11,43 @@ from android_ui_analyser.platforms.ios import IOSPlatform
 from test_ios_platform import NAME, OTHER_UDID, UDID, FakeSimulatorHost, _config
 
 
-def _engine(tmp_path: Path, *, reserved: list[str], serial: str | None = None) -> Engine:
+@pytest.fixture
+def simulator_host(monkeypatch: pytest.MonkeyPatch) -> FakeSimulatorHost:
+    # Tool discovery must use the same fake host as the simulator commands.
+    monkeypatch.setattr("shutil.which", lambda name: f"/fake/bin/{name}")
+    host = FakeSimulatorHost()
+    host.states[OTHER_UDID] = "Booted"
+    return host
+
+
+def _engine(
+    tmp_path: Path, host: FakeSimulatorHost, *, reserved: list[str], serial: str | None = None
+) -> Engine:
     config = _config(tmp_path)
     config.device.reserved = reserved
     config.device.serial = serial
     config.lease.enabled = True
     config.lease.registry_dir = str(tmp_path / "leases")
-    host = FakeSimulatorHost()
-    host.states[OTHER_UDID] = "Booted"
     return Engine(config, platform=IOSPlatform(config, runner=host))
 
 
 @pytest.mark.parametrize("reserved", [[NAME], [UDID], [NAME.upper()]])
-def test_a_reserved_simulator_is_skipped_for_a_free_one(tmp_path: Path, reserved: list[str]) -> None:
-    assert _engine(tmp_path, reserved=reserved)._lease_device() == OTHER_UDID
+def test_a_reserved_simulator_is_skipped_for_a_free_one(
+    tmp_path: Path, simulator_host: FakeSimulatorHost, reserved: list[str]
+) -> None:
+    assert _engine(tmp_path, simulator_host, reserved=reserved)._lease_device() == OTHER_UDID
 
 
-def test_with_every_target_reserved_none_is_picked(tmp_path: Path) -> None:
-    assert _engine(tmp_path, reserved=[UDID, OTHER_UDID])._lease_device() is None
+def test_with_every_target_reserved_none_is_picked(
+    tmp_path: Path, simulator_host: FakeSimulatorHost
+) -> None:
+    assert _engine(tmp_path, simulator_host, reserved=[UDID, OTHER_UDID])._lease_device() is None
 
 
-def test_a_reserved_target_named_explicitly_is_still_reached(tmp_path: Path) -> None:
-    assert _engine(tmp_path, reserved=[NAME], serial=UDID)._lease_device() == UDID
+def test_a_reserved_target_named_explicitly_is_still_reached(
+    tmp_path: Path, simulator_host: FakeSimulatorHost
+) -> None:
+    assert _engine(tmp_path, simulator_host, reserved=[NAME], serial=UDID)._lease_device() == UDID
 
 
 def test_an_android_emulator_is_reserved_by_its_avd_name(monkeypatch: pytest.MonkeyPatch) -> None:
