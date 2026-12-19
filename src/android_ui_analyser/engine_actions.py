@@ -2107,7 +2107,8 @@ def scroll(
     travelled = 0
     steps = 0
     evidence: str | None = None
-    with self._acting():
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    with self._acting(capture_pre_action=not defer, prefetch=not defer):
         for _ in range(limit):
             dy, moved, swipe_evidence = self._swipe_once(
                 box,
@@ -2155,7 +2156,7 @@ def scroll(
         ),
         observe,
         with_image,
-        defer_until=ok and _await_arrival and observe and self.platform.direct_arrival_wait,
+        defer_until=ok and defer,
         scroll_evidence=evidence,
     )
 
@@ -2316,12 +2317,15 @@ def key(
 ) -> ActionResult:
     candidate = self.platform.normalize_key(name)
     step = self._step("key", arg=name)
-    with self._acting(f"key:{name}", capture_pre_action=not _hierarchy_settle):
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    with self._acting(
+        f"key:{name}", capture_pre_action=not (_hierarchy_settle or defer), prefetch=not defer,
+    ):
         _input_runtime(self).press(candidate)
     self._record_action_safe(step)
     return self._observe(
         ActionResult(ok=True, action="key", detail=candidate), observe, with_image,
-        defer_until=_await_arrival and observe and self.platform.direct_arrival_wait,
+        defer_until=defer,
     )
 
 

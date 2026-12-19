@@ -329,6 +329,70 @@ def test_web_engine_reuses_the_shared_analysis_and_action_path(
     assert ("click", 100, 185) in connection.calls
 
 
+@pytest.mark.parametrize("action", ["key", "scroll"])
+@pytest.mark.parametrize("request_image", [True, False])
+def test_verified_action_only_captures_requested_arrival_frame(
+    tmp_path, monkeypatch, action, request_image,
+):
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from android_ui_analyser.mcp_server import build_server
+
+    class Connection(FakeConnection):
+        def actions(self):
+            return [call for call in self.calls if call[0] in {"press", "scroll"}]
+
+        def snapshot(self):
+            return super().snapshot().replace("Web fixture", "Arrived" if self.actions() else "Before")
+
+        def screenshot_png(self):
+            captures.append(self.actions())
+            return _png()
+
+    captures = []
+    connection = Connection()
+    config = _config(tmp_path)
+    config.output.with_image = not request_image
+    engine = Engine(config, platform=_adapter(tmp_path, connection))
+    default = engine._default_with_image
+    assert bool(default) is (not request_image)
+
+    def move(*args, **kwargs):
+        connection.calls.append(("scroll",))
+        return 80, True, "scroll-offset"
+
+    monkeypatch.setattr(engine, "_swipe_once", move)
+    destination = tmp_path / "final.png"
+
+    async def invoke():
+        async with create_connected_server_and_client_session(build_server(engine)) as client:
+            args = {"name": "escape"} if action == "key" else {"direction": "page-down"}
+            result = await client.call_tool(
+                f"{action}_and_analyze",
+                {**args, "until": "text:Arrived", "until_timeout": 1000,
+                 "with_image": str(destination) if request_image else False},
+            )
+            assert not result.isError, result
+            return json.loads(result.content[0].text)
+
+    try:
+        engine.analyze(source="hierarchy", with_image=False)
+        captures.clear()
+        payload = asyncio.run(invoke())
+        assert payload["await_outcome"] == "satisfied"
+        assert connection.actions() == ([("press", "Escape")] if action == "key" else [("scroll",)])
+        assert captures == ([connection.actions()] if request_image else [])
+        assert engine._default_with_image is default
+        meta = payload["observation"]["meta"]
+        if request_image:
+            assert meta["raw_image"] == str(destination)
+            assert destination.read_bytes() == _png()
+        else:
+            assert not meta.get("raw_image")
+    finally:
+        engine.close()
+
+
 @pytest.mark.parametrize("action,surface", [
     ("tap", "cli"), ("click", "cli"), ("input", "cli"), ("tap", "mcp"), ("input", "mcp"),
 ])

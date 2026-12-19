@@ -454,6 +454,7 @@ def _fold_action_until(
             poll_ms=int(args.get("until_poll", 500)),
             observe=True,
             adopt_action=True,
+            **({"with_image": args["with_image"]} if "with_image" in args else {}),
         )
     for key, value in adopted_action_fields(
         awaited, predicate=str(predicate), requested_ms=timeout_ms, previous_change=payload.get("change"),

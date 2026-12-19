@@ -44,6 +44,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Verified web keys and scrolls skip the unused pre-action screenshot.
+  MCP `until` honors `with_image` on the verified result, including
+  `false` and an explicit file path.
 - The Codex and Claude plugin launchers now include the web driver and
   use a Python version supported by RapidOCR. `install.sh --with-web`
   downloads Chromium from the Playwright environment that runs AUA.
