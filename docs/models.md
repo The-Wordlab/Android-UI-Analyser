@@ -20,6 +20,45 @@ refuse it: function tools combined with reasoning, which is what the judge sends
 
 A bare model id (`gpt-5`) means OpenAI itself and needs `OPENAI_API_KEY`.
 
+## Local agent discovery
+
+AuA starts a short background check on local MCP and daemon startup, CLI
+`session start`, or CLI `analyze`. It reuses the result across local processes.
+A live MCP server or daemon checks again after an hour. No scheduled task or
+permanent service is installed. A cache miss or expired choice yields no
+recommendation. Actions do not run a chain of discovery commands.
+
+- `aua companions` shows the current state and starts a background check if due.
+- `aua companions --details` includes the models and their capabilities.
+- `aua companions --refresh` explicitly waits for a new check, for example after signing in.
+- MCP `companion_status(details=true)` only reads the local cache.
+
+| Client | Evidence used for recommendations |
+|---|---|
+| Codex | The installed CLI's [App Server](https://learn.chatgpt.com/docs/app-server#list-models-modellist) reports sign-in, model availability, image support and reasoning options. Only a ChatGPT login qualifies for these recommendations. |
+| Claude Code | The CLI reports sign-in status. A rolling alias alone cannot verify access to a model. |
+| Cursor | The CLI reports sign-in status and may return model names. A list without image capability information stays ineligible for vision. |
+| Gemini CLI, OpenCode, GitHub Copilot CLI | Installation only. AuA does not treat a public model catalog as account access. |
+
+AuA prefers current image-capable entries described as fast and affordable for
+`labels`, and visual specialists for `visual`. It uses a low effort setting only
+when the client offers one. These are metadata-based preferences. Availability,
+latency, usage limits and price at inference time can differ. The status `ready`
+means at least one entry matched. Each agent can finish independently.
+
+Checks run from an empty directory using known CLI paths. The original clients
+can contact their own account services. AuA never requests a login, reads a token
+file, sends a screenshot, or starts a model conversation during discovery. It
+stores model IDs, derived capabilities, agent states and timestamps in
+`~/.cache/android-ui-analyser/companions/catalog.json` with owner-only permissions.
+There is no credential or browser session transfer to a cloud worker.
+
+Local macOS and Linux processes enable discovery by default. Set
+`AUA_AGENT_DISCOVERY=off` in the launching environment to disable it. CI defaults
+to off. Served HTTP sessions and remote workspaces cannot expose the local catalog.
+The [MCP icon previews](../README.md#let-the-current-agent-see-unnamed-icons)
+work independently of discovery and all optional model providers.
+
 ## Switching a model
 
 Each role is one setting. Change it in the project's `.android-ui-analyser.yaml`, an `AUA_*`

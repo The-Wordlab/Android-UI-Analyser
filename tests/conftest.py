@@ -724,6 +724,7 @@ def _aua_isolate_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AUA_CACHE__DIR", str(state / "cache"))
     monkeypatch.setenv("AUA_LEASE__REGISTRY_DIR", str(state / "lease_registry"))
     monkeypatch.setenv("AUA_ICON_NAMES__DB", str(state / "icon-names.db"))
+    monkeypatch.setenv("AUA_AGENT_DISCOVERY", "off")
     # CLI commands run in-process (never reach a stray dev-machine daemon socket).
     monkeypatch.setenv("AUA_DAEMON__ENABLED", "false")
     monkeypatch.setenv("AUA_PERF__ASYNC_MEMORY", "false")

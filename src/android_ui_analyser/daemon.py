@@ -2454,4 +2454,10 @@ if __name__ == "__main__":
     # closes the device + on-device uiautomator2 server — releasing the UiAutomation slot).
     signal.signal(signal.SIGTERM, lambda *_: _stop.set())
     signal.signal(signal.SIGINT, lambda *_: _stop.set())
-    serve(eng, ns.socket, _stop_event=_stop)
+    from . import companions
+
+    discovery = companions.start_background()
+    try:
+        serve(eng, ns.socket, _stop_event=_stop)
+    finally:
+        discovery.set()

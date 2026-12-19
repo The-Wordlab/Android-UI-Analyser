@@ -47,6 +47,7 @@ def test_full_profile_preserves_the_entire_catalogue_and_instructions(profile):
 
 def test_web_profile_is_exact_and_preserves_schemas():
     expected = {
+        "companion_status",
         "desktop_access",
         "configure",
         "session_start",

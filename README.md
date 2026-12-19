@@ -1081,6 +1081,16 @@ aua config exec --require OPEN_ROUTER_API_KEY -- python runner.py  # Save then l
 | `anthropic` | Commercial | `anthropic` | Claude vision; key via `ANTHROPIC_API_KEY` |
 | `gemini` | Commercial | `gemini` | Gemini vision; key via `GEMINI_API_KEY` |
 
+### Find installed agent models in the background
+
+On local Mac and Linux hosts, AuA checks supported agent CLIs at startup and
+refreshes the private catalog hourly while a local MCP server or daemon is running.
+`aua companions` and MCP `companion_status()` show which models the installed
+clients list for simple labels and for visual questions. A missing or expired
+choice never delays a click. Discovery sends no screen or prompt and does not
+enable inference. Set `AUA_AGENT_DISCOVERY=off` to skip these checks.
+See [model discovery](docs/models.md#local-agent-discovery) for coverage and privacy.
+
 ### Let the current agent see unnamed icons
 
 On MCP `session_start`, `analyze_screen` or an action such as `tap_and_analyze`,

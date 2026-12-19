@@ -496,7 +496,7 @@ def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
 
 def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
     """Give every MCP operation the same no-extra-call phase checkpoint as the CLI."""
-    if tool.name in {"credential_request", "desktop_access"}:
+    if tool.name in {"credential_request", "desktop_access", "companion_status"}:
         return tool
     schema = dict(tool.inputSchema)
     properties = dict(schema.get("properties") or {})
@@ -535,6 +535,18 @@ def _tool_definitions() -> list[types.Tool]:
     tools = [
         *development_tool_definitions(),
         *report_tool_definitions(),
+        types.Tool(
+            name="companion_status",
+            description=(
+                "Local cached model availability. No inference or refresh. "
+                "Use with_icons on the action for immediate visual hints."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {"details": {"type": "boolean"}},
+                "additionalProperties": False,
+            },
+        ),
         types.Tool(
             name="desktop_access",
             description=(
@@ -3869,6 +3881,12 @@ def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
 def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     """Call the engine method for ``name`` and return a JSON-serialisable payload."""
+    if name == "companion_status":
+        from . import companions
+
+        if companions.remote():
+            raise UsageError("Companion discovery is local only.", code="companion_local_only")
+        return companions.status(details=args.get("details", False))
     if name == "desktop_access":
         if os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV):
             raise UsageError("Desktop access is local only.", code="desktop_local_only")
@@ -5622,7 +5640,7 @@ def build_server(
     else:
         instructions = render_mcp_instructions(remote=remote, desktop=desktop)
     if not desktop:
-        definitions = [tool for tool in definitions if tool.name != "desktop_access"]
+        definitions = [t for t in definitions if t.name not in {"desktop_access", "companion_status"}]
     if remote:
         # Served by `aua mcp --http`: the caller is on another machine, so files travel through
         # one-time links, and a dialog on this machine's desktop would reach nobody.
@@ -5688,7 +5706,7 @@ def build_server(
                 engine = switched
                 if on_engine_change is not None:
                     on_engine_change(engine)
-        if name in {"credential_request", "desktop_access"}:
+        if name in {"credential_request", "desktop_access", "companion_status"}:
             import anyio
 
             # GUI input never enters an Engine turn, device journal, coaching, or image path.
@@ -5986,9 +6004,13 @@ def run_stdio(
         async with stdio_server() as (read_stream, write_stream):
             await server.run(read_stream, write_stream, server.create_initialization_options())
 
+    from . import companions
+
+    discovery = companions.start_background()
     try:
         anyio.run(_serve)
     finally:
+        discovery.set()
         engine = engines[-1]
         with contextlib.suppress(Exception):
             from .jobs import manager_for

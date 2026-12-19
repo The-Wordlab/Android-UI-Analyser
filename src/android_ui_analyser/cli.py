@@ -2834,6 +2834,9 @@ def analyze(
             meta=meta,
             no_meta=no_meta,
         )
+        from . import companions
+
+        companions.warm_once()
         nc = no_cache or _opts(ctx).no_cache
         result = _route(
             engine,
@@ -4628,6 +4631,9 @@ def session_start_cmd(
                 "--reinstall/--fresh only apply to --apk",
                 hint="Add `--apk <path>`, or drop the flag.",
             )
+        from . import companions
+
+        companions.warm_once()
         result = _route(
             engine,
             "session_start",
@@ -8270,6 +8276,26 @@ def config_path(ctx: typer.Context) -> None:
 
 
 # --------------------------------------------------------------------------- policy
+
+
+@app.command("companions")
+def companions_cmd(
+    ctx: typer.Context,
+    refresh: bool = typer.Option(False, "--refresh", help="Refresh local CLI metadata now."),
+    details: bool = typer.Option(False, "--details", help="Include the model list and capabilities."),
+) -> None:
+    """Inspect cached local agent choices without opening a device or asking a model."""
+    from . import companions
+
+    if refresh:
+        try:
+            companions.refresh(force=True)
+        except (OSError, ValueError):
+            _echo_json({"status": "unavailable", "choices": {}}, _opts(ctx).fmt())
+            raise typer.Exit(1) from None
+    else:
+        companions.warm_once()
+    _echo_json(companions.status(details=details), _opts(ctx).fmt())
 
 
 policy_app = typer.Typer(

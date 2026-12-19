@@ -13,6 +13,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Local AuA sessions discover installed agent CLIs in the background and refresh
+  their model recommendations hourly. Inspect them with `aua companions` or MCP
+  `companion_status()`. Discovery never sends a prompt or screen. Set
+  `AUA_AGENT_DISCOVERY=off` to disable it.
+
 - MCP `with_icons: true` includes small numbered previews of unnamed controls with
   their current element IDs when the observation already has verified pixels.
   The caller can interpret them without a second model or another screen read.

@@ -15,6 +15,7 @@ class ToolProfile(str, Enum):
 # Keep reusable navigation and memory alongside the basic browser interaction loop.
 WEB_TOOL_NAMES = frozenset(
     {
+        "companion_status",
         "desktop_access",
         "configure",
         "session_start",
@@ -88,7 +89,7 @@ WEB_INSTRUCTIONS = (
 # Keep the verified action loop, replay, memory and recovery. No new tool becomes
 # callable merely by adding it to the full catalogue.
 COMPACT_WEB_TOOLS = frozenset({
-    "desktop_access",
+    "companion_status", "desktop_access",
     "session_start", "session_progress", "session_finish", "session_review",
     "analyze_screen", "inspect", "screenshot", "tap_and_analyze", "input_and_analyze",
     "select_option", "key_and_analyze", "scroll_and_analyze", "scroll_to_and_analyze",
@@ -122,6 +123,7 @@ COMPACT_FIELD_HELP = {
     "observe_fields": "Observation columns, or all.",
     "observe_meta": "Observation metadata keys, or all.",
     "with_image": "Also return a frame or save it at this path.",
+    "with_icons": "Show unnamed icons with IDs if available.",
     "until": "New positive result, e.g. rid:receipt,!text:Loading.",
     "until_timeout": "Arrival budget in ms.",
     "until_poll": "Poll interval in ms.",
