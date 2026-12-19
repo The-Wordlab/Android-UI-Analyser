@@ -369,7 +369,8 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       !(parent && getComputedStyle(parent).cursor === 'pointer');
     const clickable = interactiveTags.has(element.tagName) || interactiveRoles.has(role) ||
       typeof element.onclick === 'function' || element.tabIndex >= 0 || ownPointer;
-    if (!clickable && !scrollable && !text && !accessibleName && !describedBy && !resourceId) continue;
+    const busy = element.getAttribute('aria-busy') === 'true';
+    if (!clickable && !scrollable && !busy && !text && !accessibleName && !describedBy && !resourceId) continue;
     const checkable = inputType === 'checkbox' || inputType === 'radio' || role === 'checkbox' ||
       role === 'radio' || role === 'switch';
     const ariaChecked = element.getAttribute('aria-checked');
@@ -384,6 +385,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       ].filter(Boolean).join(' — ')) || null,
       resource_id: resourceId || null,
       bounds: [rect.left, rect.top, rect.right, rect.bottom], clickable,
+      ...(busy ? {busy: true} : {}),
       ...(rect.right - rect.left < box.width - 1 || rect.bottom - rect.top < box.height - 1
         ? {clipped: true} : {}),
       enabled: !element.disabled && element.getAttribute('aria-disabled') !== 'true',

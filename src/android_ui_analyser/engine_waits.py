@@ -1817,7 +1817,7 @@ def _await_result(
     # recording path and consume the still-pending action into this destination. The CLI
     # opts into this explicitly; MCP/standalone waits retain their passive behaviour.
     confirm_frame = (
-        adopt_action and observe and outcome == "satisfied"
+        adopt_action and observe and outcome in {"satisfied", "settled-unmet"}
         and self.platform.direct_arrival_wait and bool(capture_terms)
     )
     observed = self._observe(
@@ -1840,7 +1840,20 @@ def _await_result(
                 capture_terms, terms, frame, mode=mode, ignore_case=ignore_case,
                 require_visual_absence=require_visual_absence and not frame.meta.providers_used,
             )
-            if not all(row["satisfied"] for row in latest):
+            held = all(row["satisfied"] for row in latest)
+            if outcome == "settled-unmet" and held:
+                # The destination arrived between the last poll and the
+                # readback. Discard stale suggestions from the earlier page.
+                budget = read_budget.current()
+                if budget is None or budget.clock() < budget.deadline:
+                    outcome = "satisfied"
+                    observed.await_outcome = outcome
+                    observed.ok = True
+                    observed.await_terms = latest
+                    observed.detail = "satisfied on the final observation"
+                    observed.unknown_selectors = None
+                    observed.arrival_mismatch = arrival_mismatch = None
+            elif outcome == "satisfied" and not held:
                 outcome = "screen-changed"
                 observed.await_outcome = outcome
                 observed.ok = False

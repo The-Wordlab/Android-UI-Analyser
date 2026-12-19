@@ -1358,7 +1358,7 @@ def _observation_is_loading(self: Engine, observation: AnalyzeResult | None) -> 
 def _has_loading_indicator(elements: Iterable[Element]) -> bool:
     for element in elements:
         kind = (element.type or "").casefold()
-        if kind.endswith("progressbar"):
+        if element.busy or kind.endswith("progressbar"):
             return True
         # A description AUA guessed from an unlabelled icon's pixels is not the app saying it is
         # loading. Live (2026-12-11) the dimmed thumbs-up behind an open drawer was named "loading
@@ -1366,6 +1366,14 @@ def _has_loading_indicator(elements: Iterable[Element]) -> bool:
         description = element.content_desc if element.named_by is None else None
         label = " ".join(value for value in (element.text, description) if value).strip()
         if re.search(r"\b(?:loading|please wait)\b", label, re.IGNORECASE):
+            return True
+        # A save status often replaces text without moving a single pixel
+        # of layout. Only a standalone progress label counts. "Saving failed"
+        # and a heading such as "Saving preferences" are not progress signals.
+        if (not element.clickable or not element.enabled) and re.fullmatch(
+            r"(?:saving|submitting|sending|uploading|processing|syncing)(?:\s*\d+%)?[.\s…]*",
+            label, re.IGNORECASE,
+        ):
             return True
     return False
 

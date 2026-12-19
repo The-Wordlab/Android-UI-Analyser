@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Busy regions and in-progress saves keep a wait open. A confirmation
+  arriving on the final read replaces an earlier mismatch verdict within
+  the wait budget, without repeating the action.
 - A disconnected target during readback is reported as unsafe to retry
   across CLI, daemon and MCP. A failed observation after dispatch reports
   unconfirmed readiness with a sanitized error code.

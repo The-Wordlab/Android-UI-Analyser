@@ -46,6 +46,7 @@ def browser(request, tmp_path_factory):
         <div style="position:absolute;left:300px;top:200px;width:50px;overflow:hidden">
           <select style="width:160px"><option>First</option><option>Second</option></select></div>
         <div style="opacity:0"><span>Invisible descendant</span></div>
+        <div id="in-progress" aria-busy="true" style="position:absolute;top:380px">Draft</div>
         <button id="mixed" aria-label="Review selected samples" style="position:absolute;top:200px">
           Review <span style="opacity:0">Hidden receipt</span><strong>samples</strong>
           <span style="display:inline-block;width:3px;height:3px;overflow:hidden">
@@ -77,6 +78,8 @@ def test_ancestor_clipping_and_transparency_apply_to_presence_and_bounds(browser
     assert find_bounds(snapshot, screen_size=(1280, 800), query="partial", by="rid") == (300, 45, 360, 60)
     partial = next(el for el in normalize(snapshot, (1280, 800)).elements if el.resource_id == "partial")
     assert partial.clipped is True
+    status = next(el for el in normalize(snapshot, (1280, 800)).elements if el.resource_id == "in-progress")
+    assert status.busy is True
     # Only the top edge of the button is visible; its vertically centered label is clipped.
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Partial") is None
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Floating choice") is not None

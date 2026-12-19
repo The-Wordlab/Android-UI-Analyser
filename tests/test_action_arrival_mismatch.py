@@ -363,3 +363,39 @@ def test_launch_only_advertises_derived_ids_after_a_stable_readback(
     if not advertised:
         assert "its ids may not survive until your next call" in (result.note or "")
         assert "`aua analyze`" in (result.note or "")
+
+
+@pytest.mark.parametrize(
+    "title,busy,waiting",
+    [
+        ("Saving…", None, True),
+        ("Submitting", None, True),
+        ("Uploading 50%", None, True),
+        ("Draft", True, True),
+        ("Save failed", None, False),
+        ("Saving preferences", None, False),
+        ("Saving failed", None, False),
+    ],
+)
+def test_busy_signals_prevent_early_mismatches(tmp_path, title, busy, waiting):
+    engine = _engine(tmp_path, FakeDevice())
+    destination = _observation(title=title)
+    destination.elements[0].busy = busy
+    assert engine._observation_is_loading(destination) is waiting
+
+
+def test_arrival_during_final_readback_removes_earlier_wrong_screen_advice(tmp_path, monkeypatch):
+    engine = _engine(tmp_path, FakeDevice(package=PKG))
+    monkeypatch.setattr(engine.platform, "direct_arrival_wait", True)
+    _seed_action_baseline(engine)
+    monkeypatch.setattr(engine, "_sample_action_destination", lambda: _observation(title="Intermediate"))
+    monkeypatch.setattr(
+        engine, "_analyze_post_action", lambda *a, **k: _observation(title="Receipt")
+    )
+    result = engine.await_predicate(
+        "text:Receipt", timeout_ms=1000, poll_ms=1, rich_ui=False, observe=True, adopt_action=True,
+    )
+    assert result.await_outcome == "satisfied"
+    assert result.ok and all(row["satisfied"] for row in result.await_terms)
+    assert result.arrival_mismatch is None
+    assert "unmet" not in result.note

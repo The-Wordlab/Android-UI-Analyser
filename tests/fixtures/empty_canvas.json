@@ -18,6 +18,8 @@
     ],
     "clickable": false,
     "pointer_blocked": null,
+    "clipped": null,
+    "busy": null,
     "enabled": true,
     "focused": false,
     "checkable": false,
