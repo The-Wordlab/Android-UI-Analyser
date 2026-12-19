@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-19
+
 ### Added
 
 - MCP `session_walk` and CLI `aua session walk` follow up to four navigation
@@ -2862,5 +2864,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.63.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.63.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.64.0...HEAD
 [0.64.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.64.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.65.0

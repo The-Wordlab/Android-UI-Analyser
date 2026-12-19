@@ -1,7 +1,7 @@
 {
   "name": "android-ui-analyser",
   "displayName": "AuA",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "description": "Use AuA to inspect, operate and test Android, iOS, Mac and web interfaces.",
   "author": {
     "name": "Eiliya"
