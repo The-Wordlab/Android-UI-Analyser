@@ -549,6 +549,9 @@ class WebPlatform(PlatformAdapter):
     def capture_screenshot(self, runtime: TargetRuntime) -> ScreenImage:
         return runtime.screenshot()
 
+    def wait_for_tree_activity(self, runtime: TargetRuntime, *, timeout_ms: int) -> bool:
+        return isinstance(runtime, WebRuntime) and runtime.wait_for_tree_activity(timeout_ms)
+
     @staticmethod
     def _diagnostic_level(value: object) -> DiagnosticLevel | None:
         return {

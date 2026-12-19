@@ -124,7 +124,7 @@ def _new_controls(
             isinstance(key, str) and key.startswith("el:")
             and (key in added or label in labels_added)
             and not row.get("pointer_blocked") and row.get("source", "hierarchy") == "hierarchy"
-            and not row.get("busy") and not row.get("clipped")
+            and not row.get("busy") and not row.get("clipped") and not row.get("named_by")
             and row.get("clickable") and row.get("enabled", True)
             and row.get("id_reusable", True) and not row.get("password")
             and 0 < len(label) <= 80 and counts[label.casefold()] == 1

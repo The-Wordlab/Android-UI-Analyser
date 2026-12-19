@@ -39,15 +39,15 @@ in `--config PATH`. MCP `session_start` cannot switch an active session.
    Match `logical_name`, state and surface. Goals do not authorize side effects.
 3. Send reusable `el:` IDs back directly. For `id_reusable: false`, pass `selector` fields.
    If `--submit` returns `submitted: false`, use `recommended_call` or `--send rid:<control>`.
-   Never retype. Verify a new outcome in the action with `--until 'text:Saved,!text:Saving'`.
-4. Read `observation_contract` first. Only `ready` confirms arrival. Check `evidence_fresh`
-   and `elements_available`. Reuse fresh IDs,
-   `change` and `new_controls` without another analyze. On `settled-unmet`, check the evidence.
+   Never retype. Verify in one call with `--until 'text:Saved,!text:Saving'`.
+4. Read `observation_contract`. `ready` confirms arrival. `not_checked` has no destination test.
+   Check `evidence_fresh` and `elements_available`. Reuse IDs, `change` and `new_controls`
+   without another analyze. On `settled-unmet`, check evidence.
    On `daemon_outcome_unknown` or disconnect, verify before retry. Never replay a submit.
 5. Pass `--phase-done` (MCP `phase_done`) on the next call. End with MCP `session_finish` or
    `aua session finish` (compact). `--full` for evidence. Incomplete stays active unless
    abandoned with `--allow-incomplete`. Stop only owned targets.
-   Use `review.accounting`, not estimates: `top_level_calls` = caller-visible invocations =
+   Use `review.accounting`, not estimates. `top_level_calls` = caller-visible invocations =
    `lifecycle_calls` + `task_calls`. `journal_events` adds `folded_internal_events` (action-bound wait).
    `reporting_call_included` is false. `top_level_calls_including_reporting_call` adds this call.
 

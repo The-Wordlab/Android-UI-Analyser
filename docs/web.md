@@ -105,6 +105,9 @@ visible text. The terms are combined with AND. Escape a literal comma as `\,`
 (`\\,` in JSON). A negative condition alone cannot confirm a destination.
 
 1. Check `observation_contract.readiness`. Only `ready` confirms the expected outcome.
+   `not_checked` means you gave no destination test. AuA listens for up to 500 ms
+   for late feedback on quiet clicks, within the action budget. Use the returned
+   changes and reusable controls directly when they answer your question.
    The action's `ok` field describes dispatch. For `unmet` or `unconfirmed`, inspect
    the returned status, `change`, `await_terms` and `browser_issues`. Use `browser_logs`
    for details. Verify a disconnected action before attempting another submission.

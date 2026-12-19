@@ -310,6 +310,54 @@ def test_capture_preserves_editors_animations_and_control_geometry(
 
 
 @pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
+def test_plain_taps_wait_for_late_feedback_and_complete_dialog(tmp_path, browser_name):
+    """The page stays perfectly still after submit, then shows a failure or a partial dialog."""
+    from android_ui_analyser.engine import Engine
+    from test_web_platform import _adapter, _config
+
+    path = tmp_path / "feedback.html"
+    path.write_text("""<!doctype html>
+      <button id="submit">Save</button><button id="choose">Choose</button>
+      <p id="result">Ready</p><p>First entry</p><p>Second entry</p><p>Third entry</p>
+      <dialog id="picker"><h2>Destination</h2><button autofocus>Cancel</button></dialog>
+      <script>
+        let saves = 0, opens = 0;
+        submit.onclick = () => {
+          ++saves;
+          setTimeout(() => result.textContent = 'Save failed ' + saves, 365);
+        };
+        choose.onclick = () => {
+          ++opens;
+          picker.showModal();
+          setTimeout(() => {
+            const option = document.createElement('button');
+            option.textContent = 'Choice ' + opens;
+            picker.append(option);
+          }, 325);
+        };
+      </script>""")
+    try:
+        conn = PlaywrightLauncher().launch(path.as_uri(), WebLaunchOptions(browser=browser_name))
+    except DeviceError as exc:
+        if exc.code == "web_driver_missing" or "Executable doesn't exist" in str(exc):
+            pytest.skip(f"Playwright {browser_name} unavailable")
+        raise
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        frame = engine.analyze(source="hierarchy", with_ocr=False, with_image=False)
+        for rid, text in (("submit", "Save failed 1"), ("choose", "Choice 1")):
+            button = next(el for el in frame.elements if el.resource_id == rid)
+            result = engine.tap(button.handle, observe=True, with_image=False)
+            assert result.ok and result.observation and not result.stale_risk
+            frame = result.observation
+            assert any(el.text == text for el in frame.elements)
+            assert result.settle["via"] == "hierarchy"
+        assert conn._call(lambda: conn._page.evaluate("() => [saves, opens]")) == [1, 1]
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
 def test_terminal_click_checks_the_response_body_and_its_own_console_events(tmp_path, browser_name):
     """Headers arrive before the test lets the server complete its body."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

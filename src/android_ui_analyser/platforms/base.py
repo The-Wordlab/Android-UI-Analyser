@@ -253,6 +253,10 @@ class PlatformAdapter(ABC):
         """Allow one just-verified, combined tree/image to supply this action's response."""
         return contextlib.nullcontext()
 
+    def wait_for_tree_activity(self, runtime: TargetRuntime, *, timeout_ms: int) -> bool:
+        """Return whether a passive wakeup is supported. A wakeup is never proof of arrival."""
+        return False
+
     def dump_tree(self, runtime: TargetRuntime, *, compact: bool = False) -> str:
         """Capture the platform-native UI tree from an already connected runtime."""
 

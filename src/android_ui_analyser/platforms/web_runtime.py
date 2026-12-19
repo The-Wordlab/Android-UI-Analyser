@@ -73,6 +73,13 @@ class WebRuntime(TargetRuntime):
         del compressed
         return self._connection.snapshot()
 
+    def wait_for_tree_activity(self, timeout_ms: int) -> bool:
+        wait = getattr(self._connection, "wait_for_tree_activity", None)
+        if not callable(wait):
+            return False
+        wait(timeout_ms)
+        return True
+
     def screenshot(self) -> ScreenImage:
         # All web transports return CSS-sized PNGs. Read their header instead of
         # asking the browser for a viewport that can resize before capture.

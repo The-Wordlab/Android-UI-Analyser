@@ -304,6 +304,25 @@ _FRAME_GEOMETRY_SCRIPT = "(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIP
 }
 """
 
+# Wake on semantic mutations. No page data leaves the observer. The engine
+# always takes a fresh tree, including nested frames and open shadow roots.
+_WAIT_FOR_TREE_ACTIVITY = r"""
+ms => new Promise(resolve => {
+  const observer = new MutationObserver(finish);
+  const timeout = setTimeout(finish, ms);
+  function finish() {
+    observer.disconnect();
+    clearTimeout(timeout);
+    resolve(true);
+  }
+  observer.observe(document, {
+    subtree: true, childList: true, characterData: true,
+    attributeFilter: ['aria-busy', 'aria-hidden', 'aria-expanded', 'aria-checked',
+      'aria-label', 'aria-selected', 'aria-disabled', 'open', 'hidden', 'disabled']
+  });
+})
+"""
+
 _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEOMETRY_SCRIPT + r"""
   const skipped = new Set(['HEAD', 'META', 'LINK', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const interactiveTags = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY']);
@@ -1086,6 +1105,22 @@ class PlaywrightConnection:
             return json.dumps(payload, ensure_ascii=False)
 
         return self._read_page(capture)
+
+    def wait_for_tree_activity(self, timeout_ms: int) -> None:
+        """Wake early on a change and bound the read even on a throttled background tab."""
+        parent = read_budget.current()
+        seconds = timeout_ms / 1000
+        if parent is not None:
+            seconds = min(seconds, parent.remaining())
+        budget = read_budget.ReadBudget(time.monotonic() + seconds, time.monotonic)
+        if parent is not None:
+            budget.cancelled = parent.cancelled
+        with read_budget.activate(budget), suppress(read_budget.ReadDeadlineExceeded):
+            self._read_page(lambda: _read(
+                self._page, "evaluate", _WAIT_FOR_TREE_ACTIVITY, max(1, timeout_ms - 12),
+            ))
+        if parent is not None:
+            parent.check()
 
     def _frame_viewport(
         self, frame: Any, viewports: dict[int, _FrameViewport | None]

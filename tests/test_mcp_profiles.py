@@ -287,6 +287,7 @@ def test_compact_action_leads_with_the_verdict_and_only_unambiguous_new_controls
     rows[3]["enabled"] = False
     rows[4]["id_reusable"] = False
     rows[5]["password"] = True
+    rows.append({"id": "el:7", "content_desc": "Home", "named_by": "guess", "clickable": True})
     meta = {"element_diff": {"added": [r["id"] for r in rows]}}
     data = {
         "ok": True, "action": "tap", "observation": {"elements": rows, "meta": meta},

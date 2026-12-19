@@ -39,6 +39,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Browser actions with no immediate feedback can now wait up to 500 ms for
+  the page to change within the action budget. A delayed picker or save error
+  can arrive with the original click. AuA never repeats that click.
+
 - Opt-in icon naming now spends its budget on distinct icons. Warm cache hits
   skip model setup and a zero budget uses only the cache. AuA skips protected
   regions, rejects conflicting cache matches and excludes model labels from automatic taps.

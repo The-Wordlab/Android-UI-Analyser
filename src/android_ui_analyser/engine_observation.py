@@ -1200,6 +1200,11 @@ def _confirmed_tree_change(
     # timeout from a previous action on the same control.
     busy_ms = min(1000, arrival_extension_for(engine.config))
     busy_deadline = min(deadline - quiet_s - 0.025, time.monotonic() + busy_ms / 1000)
+    # A click can start an asynchronous update without a spinner. Idle pixels in
+    # the old document aren't confirmation. Wait for a wakeup only on runtimes
+    # that provide one. Recheck at least once even if the notification was missed.
+    activity_deadline = min(busy_deadline, time.monotonic() + 0.5)
+    wakeups = 0
     interval = 0.035
     while True:
         first = engine.platform.dump_tree(runtime, compact=compact)
@@ -1207,18 +1212,24 @@ def _confirmed_tree_change(
             first, runtime.window_size(), geometry=runtime.display_geometry()
         ).elements
         if not _has_loading_indicator(nodes):
-            break
+            after = _hierarchy_fingerprint(nodes)
+            added = len(set(after) - set(before))
+            # A modal drops the background controls. New labels, a focused control
+            # and two identical full reads are stronger evidence than the row count.
+            if added and (len(after) >= len(before) or _focused_dialog(nodes)):
+                break
+            remaining_ms = int((activity_deadline - time.monotonic()) * 1000)
+            if remaining_ms < 20 or wakeups >= 8 or not engine.platform.wait_for_tree_activity(
+                runtime, timeout_ms=min(250, remaining_ms),
+            ):
+                return 0
+            wakeups += 1
+            continue
         remaining = busy_deadline - time.monotonic()
         if remaining <= 0:
             return None if busy_ms and _hierarchy_fingerprint(nodes) != before else 0
         engine._job_sleep(min(remaining, interval))
         interval = min(0.1, interval * 1.5)
-    after = _hierarchy_fingerprint(nodes)
-    added = len(set(after) - set(before))
-    # A modal drops the background controls. New labels, a focused control
-    # and two identical full reads are stronger evidence than the row count.
-    if not added or (len(after) < len(before) and not _focused_dialog(nodes)):
-        return 0
     if time.monotonic() + quiet_s >= deadline:
         return 0
     engine._job_sleep(quiet_s)

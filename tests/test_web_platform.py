@@ -704,6 +704,38 @@ def test_progress_does_not_settle_on_static_pixels_or_retry_the_click(tmp_path, 
         engine.close()
 
 
+@pytest.mark.parametrize("effect", ["immediate", "delayed", "noise", "disabled"])
+def test_activity_is_only_a_wakeup_never_proof_of_change(tmp_path, monkeypatch, effect):
+    from android_ui_analyser.engine_observation import _confirmed_tree_change
+
+    class Connection(FakeConnection):
+        wakes = 0
+
+        def wait_for_tree_activity(self, timeout_ms):
+            assert 0 < timeout_ms <= 250
+            self.wakes += 1
+
+        def snapshot(self):
+            page = super().snapshot()
+            if effect == "immediate" or (effect == "delayed" and self.wakes >= 2):
+                return page.replace("Web fixture", "Write failed")
+            return page
+
+    if effect == "disabled":
+        monkeypatch.setenv("AUA_ARRIVAL_EXTENSION_MS", "0")
+    conn = Connection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        before = (":Web fixture", "email:Email", "submit:Continue")
+        changed = _confirmed_tree_change(engine, before, 0, time.monotonic() + 1)
+        assert bool(changed) == (effect in {"immediate", "delayed"})
+        expected = {"immediate": 0, "delayed": 2, "noise": 8, "disabled": 0}
+        assert conn.wakes == expected[effect]
+        assert not conn.calls
+    finally:
+        engine.close()
+
+
 def test_closed_tab_ends_the_content_wait_immediately(tmp_path, monkeypatch):
     from android_ui_analyser.errors import TargetClosedError
 
