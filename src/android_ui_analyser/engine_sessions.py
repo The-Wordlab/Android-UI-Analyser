@@ -1918,6 +1918,7 @@ def _session_state(self: Engine, session_id: str | None = None) -> Any:
     if state is None:
         raise UsageError(
             "no active AuA goal session",
+            code="no_active_session",
             hint='Start one with `aua session start --goal "<goal>"`.',
         )
     self._session_id = state.session_id

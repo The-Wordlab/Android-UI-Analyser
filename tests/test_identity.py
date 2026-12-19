@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from android_ui_analyser import read_budget
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.hierarchy import parse_hierarchy
 from android_ui_analyser.identity import (
@@ -192,6 +193,43 @@ def test_engine_uses_one_platform_neutral_screenshot_for_visual_identity() -> No
     assert len(result.elements) == 1
     assert result.elements[0].stable_key is not None
     assert result.elements[0].stable_key.startswith("px:View:")
+
+
+def test_slow_optional_pixels_leave_time_to_scope_labelled_controls(monkeypatch) -> None:
+    device = FakeDevice(hierarchy_xml=VISUAL_XML, width=200, height=200)
+    engine = Engine(make_config(memory={"enabled": False}), device=device)
+    monkeypatch.setattr(engine.platform, "direct_arrival_wait", True)
+    now = [0.0]
+    parent = read_budget.ReadBudget(1.0, lambda: now[0])
+    attempts = []
+
+    def stall(**kwargs):
+        budget = read_budget.current()
+        attempts.append(budget.deadline)
+        now[0] = budget.deadline
+        budget.check()
+
+    monkeypatch.setattr(engine, "_screenshot", stall)
+    controls = [_element(1), _element(2, text="Continue")]
+    with read_budget.activate(parent):
+        assert engine._attach_visual_identity(device, controls, None, 200, 200) == (controls, None, True)
+        assert read_budget.current() is parent and parent.remaining() > 0
+        engine._attach_visual_identity(device, controls, None, 200, 200)
+    assert len(attempts) == 1
+
+
+def test_analyze_does_not_repeat_a_failed_optional_capture(monkeypatch) -> None:
+    device = FakeDevice(hierarchy_xml=VISUAL_XML, width=200, height=200)
+    engine = Engine(make_config(memory={"enabled": False}), device=device)
+    attempts = []
+
+    def unavailable(**kwargs):
+        attempts.append(1)
+        raise TimeoutError
+
+    monkeypatch.setattr(engine, "_screenshot", unavailable)
+    result = engine.analyze(source="hierarchy", with_ocr=False, with_image=False, record=False)
+    assert len(result.elements) == len(attempts) == 1
 
 
 def test_unchanged_hierarchy_does_not_reuse_a_changed_visual_key() -> None:

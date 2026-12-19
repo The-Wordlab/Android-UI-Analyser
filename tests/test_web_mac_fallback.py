@@ -80,6 +80,7 @@ def inspect(fallback):
 def test_dynamic_content_keeps_only_the_proved_button_and_heading(bound):
     fallback, native = bound
     before = inspect(fallback)
+    assert all(e.window == "sheet" for e in before)
     close, = [e for e in before if e.clickable]
     assert close.text == "Close" and close.bounds == (21, 30, 121, 102)
     assert close.runtime_binding and "runtime_binding" not in close.model_dump()
@@ -89,6 +90,24 @@ def test_dynamic_content_keeps_only_the_proved_button_and_heading(bound):
     native.heading["AXTitle"] = "Another subject"
     assert descriptors(inspect(fallback))[close.id] != original
     assert native.presses == []
+
+
+@pytest.mark.parametrize("switched", [False, True])
+def test_slow_first_web_area_must_still_belong_to_the_selected_window(monkeypatch, switched):
+    native = Access()
+    fallback = ChromeFallback(native)
+    window = native.top
+    bounds = native.box(window)
+    window["AXDocument"] = "about:blank"
+
+    def paint(_seconds):
+        window["AXDocument"] = URL
+        if switched:
+            native.top = dict(window)
+
+    monkeypatch.setattr("android_ui_analyser.platforms.web_mac_fallback.time.sleep", paint)
+    assert fallback.bind(URL, bounds=bounds) is (not switched)
+    assert fallback.bound is (not switched)
 
 
 @pytest.mark.parametrize("change", ["window", "tab", "focus", "route", "duplicate"])

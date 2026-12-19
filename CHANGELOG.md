@@ -11,6 +11,19 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- In signed-in Chrome, verify the original document earlier and try again after
+  the first successful render. A lost debugger can return on the same tab without
+  another click. Browser logs distinguish a return from a replacement tab.
+- Preserve evidence that a dialog appeared if Chrome disconnects before the next
+  live read. AuA marks the current state unverified and keeps the action unsafe
+  to repeat. The local Mac fallback tolerates a briefly blank accessibility tree.
+- Give a newly opened dialog time to load its choices. Avoid taking a second
+  screenshot of an unchanged hierarchy to identify unnamed controls.
+- Release a newly acquired lease after a read or finish finds no target or
+  session. Existing leases and newer owners keep their claims.
+
 ## [0.66.3] - 2026-12-19
 
 ### Fixed

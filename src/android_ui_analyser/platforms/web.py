@@ -535,7 +535,13 @@ class WebPlatform(PlatformAdapter):
                     click_timeout_ms=int(self.options.get("click_timeout_ms", 1_800)),
                 )
             )
-            runtime = WebRuntime(connection, ATTACHED_TARGET_ID, home_url=connection.url)
+            # The first passive read can lose its debugger after launch
+            # succeeds but before this runtime is registered for cleanup.
+            try:
+                runtime = WebRuntime(connection, ATTACHED_TARGET_ID, home_url=connection.url)
+            except BaseException:
+                connection.close()
+                raise
             self._runtimes[ATTACHED_TARGET_ID] = runtime
             return runtime
         target = target_id or self.options.get("url")

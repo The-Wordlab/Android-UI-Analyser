@@ -101,8 +101,11 @@ class Page:
         pass
 
     def goto(self, url, *, wait_until, timeout=None) -> None:
-        assert wait_until == "domcontentloaded"
+        assert wait_until == ("commit" if timeout is None else "domcontentloaded")
         self.url = url
+
+    def wait_for_load_state(self, state, *, timeout):
+        assert state == "domcontentloaded" and timeout > 0
 
     def evaluate(self, script):
         assert "innerWidth" in script and "innerHeight" in script
@@ -444,8 +447,66 @@ def test_detach_in_a_read_recovers_only_the_same_document(extension_session, mon
     assert connection._page_id(replacement) == original_id
     assert connection.viewport_size() == (320, 240)
     assert probes == [page, replacement]
+    log = connection.diagnostics(limit=10, kinds=["browser_reattached"], since_ms=None)
+    assert len(log["events"]) == 1
     assert connection.session_finish("s")["tab_close_confirmed"] is True
     assert replacement.closed
+
+
+def test_observed_dialog_is_evidence_only_after_detach(extension_session):
+    connection, context, page, _, _ = extension_session
+    connection._route_clicked = True
+    connection._last_input = time.monotonic()
+    connection._main_frame_observed(page, {"modal": True, "nodes": [{"text": "Private"}]})
+    page.listeners["frameattached"](object())
+    page.closed = True
+    context.pages = []
+    page.listeners["close"]()
+    context.wait_for_event = lambda *a, **kw: None
+    with pytest.raises(TargetClosedError, match="observed an open dialog") as err:
+        connection.snapshot()
+    assert err.value.code == "web_target_closed"
+    assert "unverified" in err.value.message and "Do not repeat" in err.value.hint
+    assert "another extension" in err.value.hint and err.value.retry_safe is False
+    log = connection.diagnostics(limit=10, kinds=["dialog_observed", "browser_detached"], since_ms=None)
+    assert [item["kind"] for item in log["events"]] == ["dialog_observed", "browser_detached"]
+    assert "Private" not in str(log)
+    assert not connection.session_finish("s")["tab_close_confirmed"]
+
+
+def test_frame_drop_before_input_cannot_authorize_a_replacement_or_native_access(extension_session):
+    connection, context, page, _, _ = extension_session
+    page.listeners["frameattached"](object())
+    page.closed = True
+    context.pages = []
+    page.listeners["close"]()
+    context.wait_for_event = lambda *a, **kw: None
+    connection._desktop = SimpleNamespace(
+        bound=True, active=False, activate=lambda *a, **kw: pytest.fail("no click"),
+    )
+    connection._reconnect = lambda timeout: pytest.fail("no verified route")
+    with pytest.raises(TargetClosedError) as err:
+        connection.snapshot()
+    assert err.value.code == "web_target_closed" and "another extension" in err.value.hint
+    assert not connection._frame_drop
+    event, = connection.diagnostics(limit=1, kinds=["browser_detached"], since_ms=None)["events"]
+    assert event["after_frame"] and not event["click_confirmed"]
+
+
+def test_busy_document_can_be_pinned_on_first_successful_dom_read(extension_session, monkeypatch):
+    connection, context, page, replacement, _ = extension_session
+    connection._identity = None
+    connection._identity_pending = True
+    results = iter([None, page.identity])
+    monkeypatch.setattr(playwright_extension, "document_identity", lambda page: next(results))
+    for _ in range(3):
+        assert connection.viewport_size() == (320, 240)
+    assert connection._identity is None
+    connection._main_frame_observed(page, {"nodes": []})
+    page.closed = True
+    context.pages = [replacement]
+    assert connection.viewport_size() == (320, 240)
+    assert connection._page is replacement
 
 
 @pytest.mark.parametrize("route", ["", "section", "section#tab"])

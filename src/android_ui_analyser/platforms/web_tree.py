@@ -144,6 +144,7 @@ def normalize(
                 Element(
                     id=slot,
                     type=_type_name(node),
+                    window="sheet" if payload.get("modal") is True else None,
                     text=_text(node.get("text")),
                     resource_id=_text(node.get("resource_id")),
                     runtime_binding=(

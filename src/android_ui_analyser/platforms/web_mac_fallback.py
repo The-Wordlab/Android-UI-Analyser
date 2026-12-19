@@ -121,7 +121,18 @@ class ChromeFallback:
                     rect = self._ax.box(window)
                     if rect is None or any(abs(a - b) > 2 for a, b in zip(bounds, rect, strict=True)):
                         return False
-                area = self._find(window, url, time.monotonic() + 0.18)
+                end = time.monotonic() + 0.22
+                # Chrome may expose the initial blank tab briefly while
+                # constructing its first accessibility tree. Never follow
+                # another selected window or accept a stale address.
+                if bounds is not None:
+                    while self._ax.get(window, "AXDocument") in (None, "about:blank"):
+                        _check(end)
+                        self._ax.get(window, "AXChildren")
+                        time.sleep(0.02)
+                        if not self._ax.same(window, self._ax.window()):
+                            return False
+                area = self._find(window, url, end)
             except MacAccessError:
                 return False
             self._window, self._area = window, area
@@ -294,6 +305,7 @@ class ChromeFallback:
             return json.dumps({
                 "format": "aua-web-dom/1", "url": self._url, "title": "",
                 "viewport": {"width": width, "height": height},
+                "modal": bool(bindings) and all(b.frame.dialog is not None for b in bindings),
                 "nodes": [b.node for b in bindings], "via": "macos-accessibility",
             }, ensure_ascii=False)
 

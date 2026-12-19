@@ -337,6 +337,69 @@ def test_cli_transfers_claim_origin_to_the_session_daemon(tmp_path, monkeypatch,
         engine.close()
 
 
+@pytest.mark.parametrize("method,code", [("analyze", "no_target"), ("session_finish", "no_active_session")])
+@pytest.mark.parametrize("preexisting", [True, False])
+def test_missing_session_releases_only_a_new_cli_claim(tmp_path, monkeypatch, method, code, preexisting):
+    from android_ui_analyser.cli import _route
+    from android_ui_analyser.errors import AuaError
+
+    if preexisting:
+        engine_for(tmp_path, "agent-a")._lease_device()
+    engine = engine_for(tmp_path, "agent-a")
+    engine.config.daemon.enabled = True
+
+    class Client:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def call(self, command, **kwargs):
+            return {"ok": False, "error": {"code": code, "message": "No target or session"}}
+
+    monkeypatch.setattr(daemon, "is_running", lambda _: True)
+    monkeypatch.setattr(daemon, "running_version", lambda _: daemon._aua_version())
+    monkeypatch.setattr(daemon, "running_runtime_fingerprint", daemon.runtime_config_fingerprint)
+    monkeypatch.setattr(daemon, "running_policy_fingerprint", daemon.policy_config_fingerprint)
+    monkeypatch.setattr(daemon, "DaemonClient", Client)
+    try:
+        with pytest.raises(AuaError) as err:
+            _route(engine, method)
+        assert err.value.code == code
+        claims = leases.held_by(engine.config.lease.registry_dir, leases.resolve_owner("agent-a"), platform="web")
+        assert bool(claims) == preexisting
+    finally:
+        engine.close()
+
+
+def test_no_target_does_not_reserve_an_unused_runtime(tmp_path, monkeypatch):
+    engine = engine_for(tmp_path, "agent-a")
+
+    def missing(serial):
+        raise DeviceError("Nothing selected", code="no_target")
+
+    monkeypatch.setattr(engine.platform, "connect", missing)
+    try:
+        with pytest.raises(DeviceError, match="Nothing selected"):
+            engine.analyze(no_cache=True)
+        assert not leases.held_by(engine.config.lease.registry_dir, leases.resolve_owner("agent-a"), platform="web")
+    finally:
+        engine.close()
+
+
+def test_stale_cleanup_cannot_release_a_reacquired_claim(tmp_path):
+    engine = engine_for(tmp_path, "agent-a")
+    registry = engine.config.lease.registry_dir
+    try:
+        target = engine._lease_device()
+        generation = leases.read_lease(registry, target, platform="web")["generation"]
+        assert leases.release(registry, target, owner=engine._lease_owner_resolved, platform="web")
+        replacement = engine_for(tmp_path, "agent-a")
+        assert replacement._lease_device() == target
+        engine._release_unused_claim(generation)
+        assert leases.holder(registry, target, platform="web") == "agent-a"
+    finally:
+        engine.close()
+
+
 def test_switching_url_releases_the_agents_browser_for_the_old_one(tmp_path):
     first = engine_for(tmp_path, "agent-a")
     old = first._lease_device()

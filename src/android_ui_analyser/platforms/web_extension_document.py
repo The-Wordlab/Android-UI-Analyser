@@ -110,14 +110,14 @@ def _bounded_probe(seconds: float) -> Iterator[read_budget.ReadBudget]:
 def document_identity(page: Any) -> str | None:
     if not page.url.startswith(("http://", "https://")):
         return None
-    with _bounded_probe(0.3):
-        handle = read(page, "query_selector", "auaDocument=identity")
-        if handle is None:
-            return None
-        try:
-            value = read(handle, "get_attribute", "data-identity")
-        finally:
-            read(handle, "dispose")
+    with _bounded_probe(0.3) as budget:
+        # Return the value directly from the isolated selector. Adopting a
+        # detached carrier into the main world, then reading and disposing
+        # it costs three round trips while the renderer is starting up.
+        value = read(
+            page.locator("auaDocument=identity"), "get_attribute", "data-identity",
+            timeout=max(1, int(budget.remaining() * 1000)),
+        )
         if isinstance(value, str) and re.fullmatch(r"[a-fA-F0-9-]{36}_[0-9]+(?:\.[0-9]+)?", value):
             return value
     return None

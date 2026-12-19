@@ -325,6 +325,14 @@ entry for the original document and its time origin in Playwright's isolated scr
 An identical URL by itself is insufficient. AuA discards old element handles
 and can repeat a passive read on the recovered page.
 
+Use `aua --platform chrome browser logs --kind browser_detached` before
+finishing the session. The event history remains readable if the debugger
+loses the page. A `browser_reattached` event means AuA verified the same
+document. A `browser_reconnecting` event records a cleanup request before
+a replacement attempt. Only `browser_recovered` confirms a new tab reached
+the expected destination. Check `truncated` and `buffer_overflow` before
+drawing conclusions from missing events.
+
 If a frame interrupts a completed navigation and the original document stays
 unavailable, a token-assisted session can open the observed destination in a new
 AuA tab. AuA requires a main-frame route change on its own page, a same-origin
@@ -357,6 +365,20 @@ look up an `el:` handle once more if the driver confirms that the connection
 was restored before any input was attempted.
 For `web_target_closed` or `web_extension_disconnected`, check the original
 tab before starting a new session.
+
+An [embedded frame from another extension](https://github.com/microsoft/playwright/blob/main/packages/extension/README.md#troubleshooting)
+can disconnect the debugger even when a click succeeds. A frame event alone
+cannot identify the cause. If AuA saw a dialog before losing the live view,
+`dialog_observed` records that fact without retaining its text or controls.
+Check the current state in the original tab. Never repeat the click to
+reconstruct the dialog. With the user's permission, a separate browser profile
+can help isolate a conflict without changing their everyday settings.
+
+For an action with `--until`, `ok: true` alone confirms dispatch. A timeout
+with `observation_present: false` leaves arrival unverified. Look for
+`await_outcome: satisfied` and a fresh observation containing a control unique
+to the destination. Use a single uncached read if the action returned no
+screen. A modal can open without changing the address.
 
 When a native modal or a focused ARIA modal opens, the observation includes
 its controls and embedded frames. Background controls return when the modal

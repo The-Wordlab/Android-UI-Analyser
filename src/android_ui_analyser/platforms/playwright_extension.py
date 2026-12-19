@@ -203,8 +203,11 @@ class PlaywrightExtensionConnection(CdpConnection):
     _identity: str | None = None
     _late_identity: str | None = None
     _identity_pending = False
-    _identity_retries = 2
+    _probe_after_render = False
     _desktop: ChromeFallback | None = None
+    _saw_dialog = False
+    _closing = False
+    _frame_before_close = False
     _frame_drop = False
     _last_frame = 0.0
     _last_input = 0.0
@@ -238,10 +241,28 @@ class PlaywrightExtensionConnection(CdpConnection):
             self._context = context
             page.set_default_timeout(self._options.action_timeout_ms)
             page.set_default_navigation_timeout(self._options.navigation_timeout_ms)
-            page.goto(url, wait_until="domcontentloaded")
+            # Bind the original document at commit, before busy scripts
+            # and embedded frames can retire its debugger. Still wait for
+            # DOMContentLoaded, sharing the navigation's original deadline.
+            deadline = time.monotonic() + self._options.navigation_timeout_ms / 1000
+            page.goto(url, wait_until="commit")
             self._home_url = url
             self._on_page(page)
             self._identity_pending = True
+            self._probe_after_render = True
+            self._ensure_active_page()
+            try:
+                page.wait_for_load_state(
+                    "domcontentloaded", timeout=max(1, int((deadline - time.monotonic()) * 1000)),
+                )
+            except Exception:
+                if not page.is_closed() or not self._identity:
+                    raise
+                # Only continue on the exact document. Never replay goto.
+                self._ensure_active_page()
+                self._page.wait_for_load_state(
+                    "domcontentloaded", timeout=max(1, int((deadline - time.monotonic()) * 1000)),
+                )
 
         self._call(navigate)
 
@@ -254,7 +275,7 @@ class PlaywrightExtensionConnection(CdpConnection):
                 # until a live page supplies a replacement. A new document
                 # cannot match it, even at the same address.
                 self._identity_pending = True
-                self._identity_retries = 2
+                self._probe_after_render = True
                 if self._last_input and time.monotonic() - self._last_input < 3.0:
                     self._opening = True
                     if self._route_source and self._route_source != page.url:
@@ -276,14 +297,22 @@ class PlaywrightExtensionConnection(CdpConnection):
         def closed() -> None:
             if self._page is page:
                 now = time.monotonic()
+                self._frame_before_close = self._last_frame > 0 and now - self._last_frame <= 0.10
                 self._frame_drop = (
-                    0 < self._last_input <= self._last_frame
-                    and now - self._last_frame <= 0.10 and now - self._last_input <= 3.0
+                    self._frame_before_close and 0 < self._last_input <= self._last_frame
+                    and now - self._last_input <= 3.0
                 )
+                if not self._closing:
+                    self._add_event(
+                        "browser_detached", "warning",
+                        "Chrome debugger target lost. Tab closure unconfirmed.",
+                        after_frame=self._frame_before_close, click_confirmed=self._route_clicked,
+                    )
 
-        self._frame_drop = False
+        self._frame_drop = self._frame_before_close = False
         self._last_frame = 0.0
         if not recovered:
+            self._saw_dialog = False
             self._route_source = self._route_destination = ""
             self._last_input = 0.0
             self._route_clicked = False
@@ -294,18 +323,21 @@ class PlaywrightExtensionConnection(CdpConnection):
         page = self._page
         if page is None:
             return
+        if self._desktop and self._desktop.active:
+            raise self._limited()
         if self._identity_pending and not page.is_closed():
             # A busy renderer may not yet be able to answer after DOMContentLoaded.
-            # Retry a missing proof on later calls, without delaying every action
-            # on a page where the navigation API is unavailable.
+            # Defer the next attempt to a successful render. Back-to-back
+            # URL and viewport requests can otherwise consume three probes
+            # while the renderer is still too busy to service even one.
             self._identity_pending = False
             identity = document_identity(page)
             if not self._identity_pending and not page.is_closed():
                 if identity:
                     self._identity = identity
-                elif self._identity_retries and page.url.startswith(("http://", "https://")):
-                    self._identity_retries -= 1
-                    self._identity_pending = True
+                    self._probe_after_render = False
+                else:
+                    self._probe_after_render = True
         identity = self._identity
         late = identity is None and _LATE_READ.get()
         if late:
@@ -335,13 +367,18 @@ class PlaywrightExtensionConnection(CdpConnection):
                 self._tap_bindings.clear()
                 self._identity = identity
                 self._identity_pending = False
+                self._probe_after_render = False
                 # Another frame can detach the newly announced handle during
                 # this same action. Preserve its original, bounded time window.
                 self._on_page(replacement, recovered=True)
-            elif self._context.pages and self._desktop:
-                self._desktop.disarm()
-        if self._desktop and self._desktop.active:
-            raise self._limited()
+                self._add_event(
+                    "browser_reattached", "info",
+                    "Verified the original Chrome document on a new debugger handle. No input replayed.",
+                )
+            elif self._context.pages:
+                self._saw_dialog = False
+                if self._desktop:
+                    self._desktop.disarm()
         super()._ensure_active_page()
 
     @staticmethod
@@ -407,6 +444,7 @@ class PlaywrightExtensionConnection(CdpConnection):
         # token-backed extension transport only, disconnecting this client
         # requests cleanup of its tabs. Never accumulate tabs on a lost relay.
         self._retired_tabs = True
+        self._saw_dialog = False
         self._tap_bindings.clear()
         self._identity = self._late_identity = None
         if self._desktop:
@@ -414,6 +452,10 @@ class PlaywrightExtensionConnection(CdpConnection):
         browser = None
         arrived = False
         try:
+            self._add_event(
+                "browser_reconnecting", "info",
+                "Requesting cleanup of the lost tab before opening a verified destination.",
+            )
             self._browser.close()
             timeout = int((deadline - time.monotonic()) * 1000)
             if timeout <= 0:
@@ -447,7 +489,7 @@ class PlaywrightExtensionConnection(CdpConnection):
         self._browser, self._context = browser, context
         self._modal_visible = False
         self._identity_pending = True
-        self._identity_retries = 2
+        self._probe_after_render = True
         self._on_page(page)
         self._add_event(
             "browser_recovered", "info",
@@ -488,8 +530,10 @@ class PlaywrightExtensionConnection(CdpConnection):
         return self._observe(lambda: self._read_page(capture), absent)
 
     def _read_diagnostic_events(self, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        if self._desktop and self._desktop.active:
-            return self._native(lambda desktop: read())
+        # A detached target is exactly when callers need the event history.
+        # These callbacks only access the in-memory ring on a retired page.
+        if not self._closed and self._page is not None and self._page.is_closed():
+            return self._executor.submit(copy_context().run, read).result()
         return super()._read_diagnostic_events(read)
 
     def pages(self) -> dict[str, Any]:
@@ -522,7 +566,7 @@ class PlaywrightExtensionConnection(CdpConnection):
     def _page_retired(self, page: Any) -> bool:
         # A destroyed execution context may reach the driver just before
         # the extension reports closure. Only wait on the error path.
-        if self._identity and not page.is_closed():
+        if (self._identity or self._last_frame) and not page.is_closed():
             budget = read_budget.current()
             timeout = min(40.0, budget.remaining() * 1000) if budget else 40.0
             with contextlib.suppress(Exception):
@@ -548,6 +592,24 @@ class PlaywrightExtensionConnection(CdpConnection):
             if not self._identity or self._closed or error.code != "web_target_closed":
                 raise
             return self._call(operation)
+
+    def _main_frame_observed(self, page: Any, payload: dict[str, Any]) -> None:
+        # A renderer can be busy for all of the initial probes. The first
+        # successful DOM read is a better opportunity to obtain proof, before
+        # child frames load and potentially retire this debugger handle.
+        if self._probe_after_render and page is self._page and not page.is_closed():
+            self._probe_after_render = False
+            identity = document_identity(page)
+            if identity and not page.is_closed() and not self._probe_after_render:
+                self._identity = identity
+                self._identity_pending = False
+        # Preserve evidence only, never stale IDs, labels, or a stale screen.
+        if page is self._page and self._route_clicked and self._identity:
+            if not payload.get("modal"):
+                self._saw_dialog = False
+            elif not self._modal_visible and not self._saw_dialog:
+                self._saw_dialog = True
+                self._add_event("dialog_observed", "info", "Observed an open dialog after the click.")
 
     def snapshot(self) -> str:
         return self._observe(self._browser_snapshot, ChromeFallback.snapshot)
@@ -580,6 +642,9 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A detach during image encoding may still be queued on the driver.
         # Drain it before sending keys or pointer input. Bound-element taps
         # already consult the live DOM and check interception before dispatch.
+        if self._desktop and self._desktop.active:
+            raise self._limited()
+        self._saw_dialog = False
         self._route_source = ""
         self._last_input = 0.0
         if self._desktop and not self._desktop.active:
@@ -602,9 +667,21 @@ class PlaywrightExtensionConnection(CdpConnection):
         )
 
     def _click_target(self, target: Any, position: dict[str, float]) -> None:
+        self._saw_dialog = False
         self._route_source = self._route_destination = ""
         self._route_clicked = False
         self._last_input = 0.0
+        # A busy renderer can consume all the startup probes before the
+        # first usable screen. A live target is a new opportunity to pin the
+        # document, before dispatch, while its identity is still knowable.
+        if (self._identity is None or self._probe_after_render) and not self._page.is_closed():
+            page = self._page
+            identity = document_identity(page)
+            if self._page is not page or page.is_closed() or self._identity_pending:
+                raise self._interrupted_lookup()
+            if identity:
+                self._identity = identity
+                self._probe_after_render = False
         if self._identity and self._close_on_disconnect and self._context.pages == [self._page]:
             with contextlib.suppress(Exception):
                 if (target.owner_frame() is self._page.main_frame
@@ -637,6 +714,7 @@ class PlaywrightExtensionConnection(CdpConnection):
                     "Chrome reconnected but click delivery is unconfirmed.",
                     hint="Do not repeat the click. Check the current page or browser logs first.",
                 ) from None
+            self._route_clicked = True
             # Only dispatch is confirmed here. The normal observation or
             # caller's arrival condition still has to verify the result.
 
@@ -644,12 +722,29 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A debugger detachment can retire Playwright's Page while the Chrome
         # tab survives. Another page at the same URL is not proof of ownership.
         connected = self._browser.is_connected()
-        if connected and self._frame_drop and not self._desktop:
+        frame_hint = (
+            " A restricted frame from another extension can cause this."
+            if self._frame_before_close else ""
+        )
+        if self._saw_dialog and self._route_clicked:
+            return TargetClosedError(
+                "AuA observed an open dialog after the click, then Chrome detached. "
+                "Its current state is unverified.",
+                code="web_target_closed" if connected else "web_extension_disconnected",
+                hint="Do not repeat the click. Verify the original tab before session finish." + frame_hint,
+            )
+        if connected and self._frame_before_close and not self._last_input:
+            return TargetClosedError(
+                "Chrome detached just after an embedded frame appeared.",
+                code="web_target_closed",
+                hint="Check whether the original tab is still available before opening another." + frame_hint,
+            )
+        if connected and self._frame_drop:
             return TargetClosedError(
                 "Chrome detached just after a frame appeared. The original tab may still be open.",
                 code="web_target_closed",
                 hint="The click may have succeeded. Do not repeat it. Verify the original tab "
-                "before session finish. On Mac, the automatic fallback needs Accessibility.",
+                "before session finish. On Mac, the automatic fallback needs Accessibility." + frame_hint,
             )
         return TargetClosedError(
             "the Playwright Extension lost its target"
@@ -671,6 +766,9 @@ class PlaywrightExtensionConnection(CdpConnection):
         return self._page_png()
 
     def close(self) -> None:
+        self._closing = True
+        self._saw_dialog = False
+
         def close_original() -> None:
             if not self._page.is_closed():
                 self._page.close()

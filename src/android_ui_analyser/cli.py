@@ -1935,6 +1935,7 @@ def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
     # process as UI actions, since that runtime owns the captured session baseline.
     # Resolve their caller lease below before selecting the persistent target daemon.
     bootstrap_session = method in {"session_start", "journey_start"} and not runtime_session
+    unused_claim: str | None = None
     if host_only:
         # Host-only flow metadata commands still belong to the calling agent's active goal
         # session. Resolve identity and the explicit serial without claiming/connecting to the
@@ -1946,6 +1947,16 @@ def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
         lease_device = getattr(engine, "_lease_device", None)
         if not lease_serial and callable(lease_device):
             lease_serial = lease_device()
+            if (lease_serial and method in {"analyze", "session_finish"}
+                    and not getattr(engine, "_lease_was_preexisting", True)):
+                # The CLI resolves a lease before daemon routing. The daemon
+                # sees it as preexisting, even when no session ever started.
+                from . import leases
+
+                entry = leases.read_lease(
+                    engine._lease_registry_dir, lease_serial, platform=engine.platform.name,
+                )
+                unused_claim = entry.get("generation") if entry else None
         if lease_serial:
             cfg.device.serial = lease_serial
         if (
@@ -2102,7 +2113,10 @@ def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
                         serial=daemon_serial,
                         detail_id=detail_id if isinstance(detail_id, str) else None,
                     )
-                raise _daemon_error(resp.get("error", {}))
+                error = resp.get("error", {})
+                if unused_claim and error.get("code") in {"no_target", "no_active_session"}:
+                    engine._release_unused_claim(unused_claim)
+                raise _daemon_error(error)
         except AuaError:
             raise
         except Exception as exc:  # pragma: no cover - daemon optional / unreachable

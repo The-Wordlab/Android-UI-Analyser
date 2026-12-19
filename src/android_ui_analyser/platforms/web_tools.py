@@ -1115,6 +1115,9 @@ class PlaywrightConnection:
 
         return self._read_page(read)
 
+    def _main_frame_observed(self, page: Any, payload: dict[str, Any]) -> None:
+        """Hook for an attached browser before inspecting embedded documents."""
+
     def snapshot(self) -> str:
         loading = False
         hydrating = False
@@ -1141,6 +1144,7 @@ class PlaywrightConnection:
                     payload = dict(_read(frame, "evaluate", _DOM_SNAPSHOT_SCRIPT, view.clip))
                     if frame is top.main_frame:
                         main = payload
+                        self._main_frame_observed(top, main)
                     frame_url = self._safe_url(str(frame.url))
                     base = len(merged)
                     for node in payload.get("nodes") or []:
@@ -1175,10 +1179,23 @@ class PlaywrightConnection:
                 "nodes": merged,
             }
             self._tap_bindings = bindings
+            new_modal = not self._modal_visible and bool(main.get("modal"))
             self._modal_visible = bool(main.get("modal"))
+            if self._modal_visible:
+                # Both the DOM and embedding-frame filters exclude the page
+                # underneath. Tell the settle loop a smaller tree is expected.
+                payload["modal"] = True
+                # The dismissal button often renders before any choices.
+                # Coalesce that first partial paint once. A populated dialog
+                # and subsequent reads never wait for the full page to idle.
+                hydrating = new_modal and sum(
+                    1 for node in merged
+                    if node.get("clickable") and node.get("enabled", True)
+                    and not node.get("pointer_blocked") and not node.get("clipped")
+                ) <= 1
             # A same-document route change can arrive while the driver is
             # collecting nodes. Check here so a new render isn't lost.
-            if getattr(self, "_opening", False):
+            if getattr(self, "_opening", False) and not self._modal_visible:
                 loading = _opening_shell(merged)
                 hydrating = len(merged) > 50 and any(
                     "-" in str(item.get("tag", "")) for item in merged

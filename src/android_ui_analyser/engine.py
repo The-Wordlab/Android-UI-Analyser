@@ -528,7 +528,12 @@ class Engine:
         target = self._device.serial if self._device is not None else self._leased_serial()
         self.begin_device_use(target)
         if self._device is None:
-            self._device = self._connect_target(target)
+            try:
+                self._device = self._connect_target(target)
+            except DeviceError as exc:
+                if exc.code == "no_target":
+                    self._release_unused_claim(self._lease_generation_resolved)
+                raise
             self._claim_memory_session()
             # First connect is the one moment we know which device is ours and that an adapter
             # exists: the cheapest place to hand back every *other* device a dead agent left
@@ -713,6 +718,22 @@ class Engine:
                 if runtime is not None:
                     with contextlib.suppress(Exception):
                         runtime.close()
+
+    def _release_unused_claim(self, generation: str | None) -> None:
+        """Return a new claim when a passive read found no target or session."""
+        from . import leases
+
+        serial, owner = self._lease_serial, self._lease_owner_resolved
+        if (not serial or not owner or not generation or self._device is not None
+                or self._lease_was_preexisting or getattr(self, "_session_id", None)):
+            return
+        self.release_device_use()
+        registry = self._lease_registry_dir
+        with leases.device_transaction(registry, serial, platform=self.platform.name):
+            entry = leases.read_lease(registry, serial, platform=self.platform.name)
+            if (entry and entry.get("generation") == generation
+                    and leases.entry_owned_by(entry, owner) and not leases.pending_handoff(entry)):
+                self._release_failed_bootstrap_target(serial)
 
     def _release_failed_bootstrap_target(self, serial: str) -> None:
         """Release only a target this session bootstrap acquired and never acted on."""

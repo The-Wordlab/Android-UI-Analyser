@@ -721,7 +721,23 @@ def _attach_visual_identity(
         return elements, image, False
     if image is None:
         try:
-            image = self._screenshot(max_reuse_ms=80.0)
+            budget = read_budget.current()
+            if (budget is not None and self.platform.direct_arrival_wait
+                    and any(el.text or el.content_desc for el in elements)):
+                # Optional pixels for a few unnamed controls must leave time
+                # to scope *all* handles to the current document and publish
+                # the labelled tree. Keep the full budget for opaque screens.
+                pixels = read_budget.ReadBudget(
+                    budget.deadline - 0.25, budget.clock, cancelled=budget.cancelled,
+                )
+                if budget.remaining() <= 0.30:
+                    return elements, None, True
+                with read_budget.activate(pixels):
+                    image = self._screenshot(max_reuse_ms=80.0)
+            else:
+                image = self._screenshot(max_reuse_ms=80.0)
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.info("visual element identity could not capture a screenshot: %s", exc)
             return elements, None, True
@@ -1214,11 +1230,12 @@ def _analyze_screen(
         tier_used = Tier.vision
         path = PathKind.vision
 
-    # WebView enrichment and vision can add controls after the first hierarchy pass. Reuse
-    # its screenshot when possible and fingerprint only the metadata-empty actionable ones.
-    elements, img, _visual_identity_needed = self._attach_visual_identity(
-        device, elements, img, w, h
-    )
+    # Only enrichment or vision can add controls after the hierarchy pass.
+    # Never capture or fingerprint that same tree twice after a slow read.
+    if use_vision or "webview" in providers_used:
+        elements, img, _visual_identity_needed = self._attach_visual_identity(
+            device, elements, img, w, h
+        )
 
     if record:
         ocr_helped: bool | None = None
