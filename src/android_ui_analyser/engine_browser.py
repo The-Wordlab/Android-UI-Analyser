@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -11,6 +12,17 @@ if TYPE_CHECKING:  # pragma: no cover
 
 def _runtime(self: Engine, capability: str) -> Any:
     return self.platform.runtime_capability(capability, self.device)
+
+
+@contextmanager
+def _changing_context(self: Engine, capability: str) -> Iterator[Any]:
+    """A failed navigation can still have destroyed the old page."""
+    runtime = _runtime(self, capability)
+    try:
+        yield runtime
+    finally:
+        self._invalidate_launch_observation()
+        self._last_analyze_image = None
 
 
 def browser_status(self: Engine) -> dict[str, Any]:
@@ -71,21 +83,25 @@ def browser_storage_export(self: Engine, path: str) -> dict[str, Any]:
 
 
 def browser_storage_import(self: Engine, path: str) -> dict[str, Any]:
-    return _runtime(self, "browser.storage").browser_storage_import(path)
+    with _changing_context(self, "browser.storage") as runtime:
+        return runtime.browser_storage_import(path)
 
 
 def browser_storage_clear(
     self: Engine, kinds: Sequence[str] = ()
 ) -> dict[str, Any]:
-    return _runtime(self, "browser.storage").browser_storage_clear(kinds)
+    with _changing_context(self, "browser.storage") as runtime:
+        return runtime.browser_storage_clear(kinds)
 
 
 def browser_cache_clear(self: Engine) -> dict[str, Any]:
-    return _runtime(self, "browser.storage").browser_cache_clear()
+    with _changing_context(self, "browser.storage") as runtime:
+        return runtime.browser_cache_clear()
 
 
 def browser_reset(self: Engine) -> dict[str, Any]:
-    return _runtime(self, "browser.storage").browser_reset()
+    with _changing_context(self, "browser.storage") as runtime:
+        return runtime.browser_reset()
 
 
 def browser_network_status(self: Engine) -> dict[str, Any]:
@@ -140,24 +156,28 @@ def browser_proxy_set(
     username: str | None = None,
     password: str | None = None,
 ) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_set_proxy(
-        server,
-        bypass=bypass,
-        username=username,
-        password=password,
-    )
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_set_proxy(
+            server,
+            bypass=bypass,
+            username=username,
+            password=password,
+        )
 
 
 def browser_proxy_clear(self: Engine) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_clear_proxy()
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_clear_proxy()
 
 
 def browser_har_start(self: Engine, path: str) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_har_start(path)
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_har_start(path)
 
 
 def browser_har_stop(self: Engine) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_har_stop()
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_har_stop()
 
 
 def browser_har_replay(
@@ -167,13 +187,15 @@ def browser_har_replay(
     url: str | None = None,
     not_found: str = "abort",
 ) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_har_replay(
-        path, url=url, not_found=not_found
-    )
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_har_replay(
+            path, url=url, not_found=not_found
+        )
 
 
 def browser_har_clear(self: Engine) -> dict[str, Any]:
-    return _runtime(self, "browser.network").browser_har_clear()
+    with _changing_context(self, "browser.network") as runtime:
+        return runtime.browser_har_clear()
 
 
 def browser_mock_add(
@@ -205,11 +227,13 @@ def browser_pages(self: Engine) -> dict[str, Any]:
 
 
 def browser_page_select(self: Engine, page_id: str) -> dict[str, Any]:
-    return _runtime(self, "browser.pages").browser_page_select(page_id)
+    with _changing_context(self, "browser.pages") as runtime:
+        return runtime.browser_page_select(page_id)
 
 
 def browser_page_close(self: Engine, page_id: str) -> dict[str, Any]:
-    return _runtime(self, "browser.pages").browser_page_close(page_id)
+    with _changing_context(self, "browser.pages") as runtime:
+        return runtime.browser_page_close(page_id)
 
 
 def browser_trace_start(self: Engine) -> dict[str, Any]:

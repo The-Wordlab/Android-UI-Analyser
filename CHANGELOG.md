@@ -42,6 +42,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Browser context changes discard stale controls and images, even after
+  failed navigation. Compact MCP returns the new page immediately after
+  a storage reset, import, clear or HAR change.
 - A dedicated browser can start from its own saved test state. Tab storage
   is ready before the first page script and scoped to the saved origin.
   New exports use owner-only permissions on POSIX.

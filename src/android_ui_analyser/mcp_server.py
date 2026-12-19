@@ -392,14 +392,14 @@ _PHASE_DONE_PROP = {
 }
 
 
-_CONTEXT_TOOLS = frozenset({"browser_pages", "browser_proxy"})
+_CONTEXT_TOOLS = frozenset({"browser_pages", "browser_proxy", "browser_har", "browser_storage"})
 
 
 def _observe_context_change(engine: Engine, result: dict[str, Any], *, since_ms: int) -> None:
     """A changed browser context invalidates all preceding ids, including on read failure."""
     result["observation_present"] = False
     try:
-        # Keep this read to the new DOM. Never replay a proxy or page change
+        # Keep this read to the new DOM. Never replay a context change
         # because its readback failed (for instance if the last tab closed).
         frame = engine.analyze(
             source="hierarchy", no_cache=True, with_image=False, diagnostics_since_ms=since_ms,
@@ -5762,16 +5762,14 @@ def build_server(
             if name not in _LEASE_FREE_TOOLS:
                 engine.begin_device_use()
             _validate_until(name, args_in)
-            changed_context = name == "browser_proxy" or (
+            changed_context = name in ("browser_proxy", "browser_har") or (
                 name == "browser_pages" and args_in.get("action") in ("select", "close")
+            ) or (
+                name == "browser_storage"
+                and args_in.get("action") in ("import", "clear", "cache_clear", "reset")
             )
             context_started_ms = int(time.time() * 1000) if changed_context else None
-            try:
-                payload = _dispatch(engine, name, args_in)
-            finally:
-                if changed_context:
-                    engine._prefetch.invalidate()
-                    engine._invalidate_cache()
+            payload = _dispatch(engine, name, args_in)
             if (
                 context_started_ms is not None and profile is ToolProfile.compact
                 and isinstance(payload, dict) and payload.get("ok")

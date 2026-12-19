@@ -691,6 +691,30 @@ def test_web_browser_lab_controls_share_the_engine_runtime_path(tmp_path: Path) 
     assert ("trace_start",) in connection.calls
 
 
+@pytest.mark.parametrize("fails", [True, False])
+def test_reset_drops_the_old_page_even_if_navigation_fails(tmp_path, monkeypatch, fails):
+    connection = FakeConnection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, connection))
+    try:
+        engine.analyze(source="hierarchy", with_ocr=False)
+        assert engine._read_cache() is not None
+        if fails:
+            def lost():
+                raise RuntimeError("navigation failed")
+
+            monkeypatch.setattr(connection, "reset", lost)
+            with pytest.raises(RuntimeError, match="navigation failed"):
+                engine.browser_reset()
+        else:
+            assert engine.browser_reset()["ok"]
+        assert engine._read_cache() is None
+        assert engine._last_analyze_result is None
+        assert engine._last_analyze_elements is None
+        assert engine._last_analyze_image is None
+    finally:
+        engine.close()
+
+
 def test_web_diagnostics_are_normalized_for_existing_app_log_features(tmp_path: Path) -> None:
     connection = FakeConnection()
     platform = _adapter(tmp_path, connection)

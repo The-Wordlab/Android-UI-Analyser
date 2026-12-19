@@ -722,6 +722,7 @@ class PlaywrightConnection:
         if old is not None:
             old.close()
         self._page_ids.clear()
+        self._tap_bindings.clear()
         self._context = None
         self._page = None
         if self._options.extension_paths:
@@ -1876,6 +1877,7 @@ class PlaywrightConnection:
         def select() -> dict[str, Any]:
             page = self._lookup_page(page_id)
             page.bring_to_front()
+            self._tap_bindings.clear()
             self._page = page
             return {
                 "ok": True,
@@ -1891,6 +1893,7 @@ class PlaywrightConnection:
             page = self._lookup_page(page_id)
             closed_id = self._page_id(page)
             page.close()
+            self._tap_bindings.clear()
             self._ensure_active_page()
             self._page.bring_to_front()
             return {

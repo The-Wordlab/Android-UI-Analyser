@@ -333,6 +333,53 @@ def test_compact_context_changes_return_new_ids_without_extra_read(monkeypatch):
     anyio.run(run)
 
 
+@pytest.mark.parametrize(("tool", "args", "method"), [
+    ("browser_storage", {"action": "import", "path": "fixture.json"}, "browser_storage_import"),
+    ("browser_storage", {"action": "clear"}, "browser_storage_clear"),
+    ("browser_storage", {"action": "reset"}, "browser_reset"),
+    ("browser_storage", {"action": "cache_clear"}, "browser_cache_clear"),
+    ("browser_har", {"action": "clear"}, "browser_har_clear"),
+])
+def test_compact_context_replacement_returns_the_new_page_once(monkeypatch, tool, args, method):
+    from conftest import FIXTURES
+
+    device = FakeDevice(hierarchy_xml=(FIXTURES / "normal_views.xml").read_text())
+    engine = Engine(make_config(), device=device)
+    calls = []
+
+    def replace(*args):
+        calls.append(method)
+        return {"action": method, "ok": True}
+
+    monkeypatch.setattr(engine, method, replace)
+    server = mcp_server.build_server(engine, tool_profile="web-compact")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            response = await client.call_tool(tool, args)
+            result = json.loads(response.content[0].text)
+            assert result["observation_present"] and result["observation"]["elements"]
+            assert result["observation_contract"]["reusable"]
+            assert calls == [method]
+
+    anyio.run(run)
+
+
+def test_storage_inspection_does_not_read_the_page_again(monkeypatch):
+    engine = _engine()
+    monkeypatch.setattr(engine, "browser_storage", lambda **kw: {"ok": True, "count": 2})
+    monkeypatch.setattr(engine, "analyze", lambda **kw: pytest.fail("unexpected page read"))
+    server = mcp_server.build_server(engine, tool_profile="web-compact")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            response = await client.call_tool("browser_storage", {"action": "show"})
+            result = json.loads(response.content[0].text)
+            assert result["count"] == 2 and "observation" not in result
+
+    anyio.run(run)
+
+
 def test_context_change_scopes_diagnostics_to_the_new_page(monkeypatch):
     from conftest import FIXTURES
 

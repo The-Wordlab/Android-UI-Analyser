@@ -63,6 +63,29 @@ everyone's agents get devices without installing an SDK or running an emulator t
   `credential_request`, and `report_publish` (publish from the agent's machine). Watch a run
   with `screen_record_start`/`stop` or `capture_sheet` and fetch the file instead.
 
+### Testing a website that needs sign-in
+
+The Google sign-in above authorizes the MCP connection. The test website
+has its own login. Use `session_start` with `platform: "web"` and the test
+URL. Keep the same MCP connection for the whole run.
+
+If the test site offers device sign-in, the tester can approve its pairing
+request on their computer. Verify the destination and account before
+approving. Resume in the same isolated remote browser and check for a
+specific signed-in control. If the site requires an interactive challenge
+in that browser, the remote runner needs a separate user-controlled sign-in
+surface. Remote MCP currently has no such view.
+
+Use a dedicated test identity. Keep personal profiles, authentication files
+and tokens out of shared workspaces, agent messages and recordings. Files
+can remain available after `session_finish`, and the session can inspect its
+own browser state. Never set a personal login as the server-wide default.
+
+With the `web-compact` profile, changing pages, proxy settings, HAR mode or
+browser storage returns a fresh observation in the same reply. Use the
+returned IDs. If the read failed, check the page without repeating the
+change. Read-only storage inspection does not trigger a page read.
+
 ## 1. Try it on a private network with a machine token
 
 ```bash
