@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-19
+
 ### Added
 
 - The opt-in `web-compact` MCP profile offers smaller tool and observation payloads
@@ -2670,4 +2672,5 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.61.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.2...HEAD
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.62.0
