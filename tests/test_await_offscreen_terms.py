@@ -117,7 +117,8 @@ def test_android_network_wait_keeps_using_its_proxy(monkeypatch, tmp_path):
     from conftest import FakeDevice, make_config
 
     config = make_config(cache={"dir": str(tmp_path)}, memory={"enabled": False})
-    eng = Engine(config, device=FakeDevice())
+    device = FakeDevice()
+    eng = Engine(config, device=device)
     seen = []
 
     def read(cache_dir, since, serial):
@@ -127,7 +128,10 @@ def test_android_network_wait_keeps_using_its_proxy(monkeypatch, tmp_path):
     monkeypatch.setattr(proxy_mock, "read_flows_since", read)
     try:
         assert eng.platform.name == "android"
-        assert eng.await_predicate("net:POST /v1/chat=200", timeout_ms=200).ok
+        # Check routing and first-poll success independently of cold worker startup.
+        assert eng.await_predicate("net:POST /v1/chat=200", timeout_ms=2_000).ok
         assert len(seen) == 1
+        assert seen[0][0] == config.cache.dir
+        assert seen[0][2] == device.serial
     finally:
         eng.close()
