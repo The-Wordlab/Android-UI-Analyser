@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "android-ui-analyser"
-version = "0.66.2"
+version = "0.66.3"
 description = "AuA gives agents a CLI and MCP server to inspect and test Android, iOS simulator, Mac and web interfaces."
 readme = "README.md"
 requires-python = ">=3.11"
