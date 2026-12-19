@@ -17,7 +17,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from functools import wraps
+from functools import partial, wraps
 from typing import TYPE_CHECKING, Any
 
 from . import read_budget
@@ -212,7 +212,9 @@ def _deadline_wait(method: Callable[..., ActionResult]) -> Callable[..., ActionR
                 )
                 self._pending_wait_clamp = None
                 return self._finalize_observed_action(
-                    self._say_the_wait_was_shortened(result, clamped, ceiling)
+                    self._say_the_wait_was_shortened(
+                        result, clamped, ceiling, adopt_action=bool(kwargs.get("adopt_action")),
+                    )
                 )
 
     return wrapped
@@ -932,7 +934,8 @@ def _sleep_between_polls(self: Engine, interval_ms: float, deadline: float) -> N
 
 
 def _say_the_wait_was_shortened(
-    self: Engine, result: ActionResult, clamped_from: int | None, ceiling: int
+    self: Engine, result: ActionResult, clamped_from: int | None, ceiling: int,
+    *, adopt_action: bool = False,
 ) -> ActionResult:
     """Record a clamp on the response, so 'not yet' cannot be read as 'not there'.
 
@@ -946,7 +949,11 @@ def _say_the_wait_was_shortened(
     result.wait_clamped_from_ms = clamped_from
     result.wait_ceiling_ms = ceiling
     result.wait_ceiling_mode = getattr(self._job_context, "last_wait_ceiling_mode", None)
-    hint = _wait_ceiling_explanation(clamped_from, ceiling)
+    hint = (
+        f"Wait capped from {clamped_from}ms to {ceiling}ms (perf.max_wait_ms)."
+        if adopt_action or (result.action == "await" and result.ok)
+        else _wait_ceiling_explanation(clamped_from, ceiling)
+    )
     result.note = f"{result.note} {hint}".strip() if result.note else hint
     return result
 
@@ -1511,13 +1518,20 @@ def await_predicate(
     negative_ui_terms = any(term.negated for term in ui_terms)
     checks = 0
     self._job_checkpoint()
+    finish = partial(
+        self._await_result, capture_terms=terms, mode=mode, ignore_case=ignore_case,
+        require_visual_absence=bool(
+            budget is not None and rich_ui
+            and self.config.ocr.enabled and self.config.ocr.augment_hierarchy
+        ),
+    )
     results = evaluate()
     while True:
         self._job_checkpoint()
         checks += 1
         if all(t["satisfied"] for t in results):
             if not negative_ui_terms:
-                return self._await_result(
+                return finish(
                     held_outcome,
                     results,
                     started_at,
@@ -1527,7 +1541,6 @@ def await_predicate(
                     observe,
                     adopt_action,
                     hierarchy_only=hierarchy_only,
-                    capture_terms=terms,
                 )
             # A negated accessibility miss is not proof of visual absence. Verify with OCR,
             # but at most every two seconds while a canvas/loading label remains visible.
@@ -1535,7 +1548,7 @@ def await_predicate(
                 rich = evaluate_rich()
                 next_negative_rich_at = time.monotonic() + max(2.0, poll_ms / 250.0)
                 if rich is None or all(term["satisfied"] for term in rich):
-                    return self._await_result(
+                    return finish(
                         held_outcome,
                         rich or results,
                         started_at,
@@ -1545,7 +1558,6 @@ def await_predicate(
                         observe,
                         adopt_action,
                         hierarchy_only=hierarchy_only,
-                        capture_terms=terms,
                     )
                 results = rich
         if (
@@ -1564,7 +1576,7 @@ def await_predicate(
             if rich is not None:
                 results = rich
                 if all(term["satisfied"] for term in rich):
-                    return self._await_result(
+                    return finish(
                         held_outcome,
                         rich,
                         started_at,
@@ -1574,7 +1586,6 @@ def await_predicate(
                         observe,
                         adopt_action,
                         hierarchy_only=hierarchy_only,
-                        capture_terms=terms,
                     )
         if detect_arrival_mismatch:
             destination = self._sample_action_destination()
@@ -1593,7 +1604,7 @@ def await_predicate(
                     ),
                 )
                 if all(term["satisfied"] for term in destination_terms):
-                    return self._await_result(
+                    return finish(
                         "satisfied",
                         destination_terms,
                         started_at,
@@ -1603,7 +1614,6 @@ def await_predicate(
                         observe,
                         adopt_action,
                         hierarchy_only=hierarchy_only,
-                        capture_terms=terms,
                     )
                 unmet_positive = [
                     row["term"]
@@ -1665,7 +1675,7 @@ def await_predicate(
                                 "tool": "await_and_analyze",
                                 "arguments": {"predicate": corrected},
                             }
-                        return self._await_result(
+                        return finish(
                             "settled-unmet",
                             destination_terms,
                             started_at,
@@ -1676,14 +1686,17 @@ def await_predicate(
                             adopt_action,
                             hierarchy_only=hierarchy_only,
                             arrival_mismatch=mismatch,
-                            capture_terms=terms,
                         )
                 else:
                     stable_destination_identity = None
                     stable_destination_checks = 0
         now = origin if hierarchy_only or time.monotonic() >= deadline else snapshot()
-        if now != origin and any(now):
-            return self._await_result(
+        # A same-app route change is often the beginning of a direct
+        # navigation, before its content has rendered. Keep checking the
+        # requested destination inside the original deadline.
+        navigating = adopt_action and self.platform.direct_arrival_wait and now[0] == origin[0]
+        if now != origin and any(now) and not navigating:
+            return finish(
                 "screen-changed",
                 results,
                 started_at,
@@ -1693,10 +1706,9 @@ def await_predicate(
                 observe,
                 adopt_action,
                 hierarchy_only=hierarchy_only,
-                capture_terms=terms,
             )
         if time.monotonic() >= deadline:
-            return self._await_result(
+            return finish(
                 "timeout",
                 budget.terms if budget is not None else results,
                 started_at,
@@ -1706,7 +1718,6 @@ def await_predicate(
                 observe,
                 adopt_action,
                 hierarchy_only=hierarchy_only,
-                capture_terms=terms,
             )
         interval = early_probes[checks - 1] if checks <= len(early_probes) else poll_ms
         self._sleep_between_polls(max(10.0, float(interval)), deadline)
@@ -1752,6 +1763,9 @@ def _await_result(
     hierarchy_only: bool = False,
     arrival_mismatch: dict[str, Any] | None = None,
     capture_terms: list[_AwaitTerm] | None = None,
+    mode: MatchMode = MatchMode.contains,
+    ignore_case: bool = False,
+    require_visual_absence: bool = False,
 ) -> ActionResult:
     elapsed = int((time.monotonic() - started_at) * 1000)
     unmet = [t["term"] for t in terms if not t["satisfied"]]
@@ -1795,6 +1809,10 @@ def _await_result(
     # evidence replaces the action's early loading-shell readback, so it must run the normal
     # recording path and consume the still-pending action into this destination. The CLI
     # opts into this explicitly; MCP/standalone waits retain their passive behaviour.
+    confirm_frame = (
+        adopt_action and observe and outcome == "satisfied"
+        and self.platform.direct_arrival_wait and bool(capture_terms)
+    )
     observed = self._observe(
         result,
         observe,
@@ -1804,7 +1822,25 @@ def _await_result(
         record_screen=adopt_action and outcome != "timeout",
         hierarchy_only=hierarchy_only,
         adopt_action=adopt_action,
+        finalize=not confirm_frame,
     )
+    if confirm_frame:
+        # Never teach a flow that a transient label belongs to the later
+        # screen returned to the agent. This check is entirely in memory.
+        frame = observed.observation
+        if frame is not None and capture_terms:
+            latest = self._await_terms_on_observation(
+                capture_terms, terms, frame, mode=mode, ignore_case=ignore_case,
+                require_visual_absence=require_visual_absence and not frame.meta.providers_used,
+            )
+            if not all(row["satisfied"] for row in latest):
+                outcome = "screen-changed"
+                observed.await_outcome = outcome
+                observed.ok = False
+                observed.await_terms = latest
+                observed.detail = "screen-changed: final observation did not confirm the predicate"
+                observed.note = "The final frame did not confirm the earlier match."
+        observed = self._finalize_observed_action(observed)
     if (
         adopt_action
         and outcome == "satisfied"
@@ -1848,7 +1884,9 @@ def _await_result(
     # clamp would tell a later, unclamped wait that its budget had been cut.
     self._pending_wait_clamp = None
     if clamp is not None:
-        observed = self._say_the_wait_was_shortened(observed, clamp[0], clamp[1])
+        observed = self._say_the_wait_was_shortened(
+            observed, clamp[0], clamp[1], adopt_action=adopt_action,
+        )
     return observed
 
 

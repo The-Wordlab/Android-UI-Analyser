@@ -10,9 +10,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .errors import JobCancelledError
+
+if TYPE_CHECKING:
+    from .providers.base import OcrProvider, TextBox
 
 
 class ReadDeadlineExceeded(TimeoutError):
@@ -28,6 +31,11 @@ class ReadBudget:
     terms: list[dict[str, Any]] = field(default_factory=list)
     polling_deadline: float | None = None
     locale_hint: str | None = None
+    # One completed recognition for this wait only. A matching provider and
+    # identical bytes from a *fresh* capture can reuse it for the final read.
+    ocr_cache: tuple[OcrProvider, bytes, list[TextBox]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def remaining(self) -> float:
         if self.cancelled():

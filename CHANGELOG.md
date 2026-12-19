@@ -26,6 +26,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Direct web actions continue through same-site route changes and recheck
+  their condition on the returned frame before saving it in flow memory.
+  The first bounded visual check can use the configured Apple Vision provider.
+  Only fresh, byte-identical frames share recognition within one wait.
+- Capped action waits no longer advise repeating an already dispatched action.
 - The warm daemon honors explicit capture, screenshot, OCR, logging, memory
   and timing settings from `--config` and profiles. A different configuration
   can no longer silently inherit a previous session's observation settings.

@@ -503,3 +503,81 @@ def test_action_destination_does_not_override_unconfirmed_or_visible_canvas_text
     assert runtime.hierarchy_calls > 0
     if warm:
         assert eng.factory._instances[("ocr", "stub_ocr")].calls > 0
+
+
+def test_direct_session_primes_only_the_lightweight_augmenter(monkeypatch):
+    cfg = make_config(ocr={"enabled": True, "augment_hierarchy": True})
+    eng = Engine(cfg, device=FakeDevice())
+    monkeypatch.setattr(eng.platform, "direct_arrival_wait", True)
+    try:
+        eng.session_start("Verify the editor is visible")
+        assert ("ocr", "apple_vision") in eng.factory._instances
+        assert ("ocr", "rapidocr") not in eng.factory._instances
+    finally:
+        eng.close()
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_visual_verification_recognizes_each_distinct_frame_within_one_wait(monkeypatch, changed):
+    from conftest import make_png
+
+    first = make_png()
+    second = make_png(color=(80, 80, 80)) if changed else first
+    config = make_config(
+        ocr={"enabled": True, "augment_hierarchy": True, "chain": ["stub_ocr"]},
+        memory={"enabled": False},
+    )
+    runtime = FakeDevice(screenshots=[first, second])
+    eng = Engine(config, device=runtime)
+    provider = StubOcr()
+    eng.factory._instances[("ocr", "stub_ocr")] = provider
+    # A rolling frame may still be the one seen before dispatch.
+    cached = SimpleNamespace(
+        latest_age_ms=lambda: 0, latest_frame=lambda: pytest.fail("stale frame"),
+        hint_ready=lambda: False,
+    )
+    monkeypatch.setattr(eng, "_capture", cached)
+    with read_budget.activate(read_budget.ReadBudget(time.monotonic() + 2, time.monotonic)):
+        for _ in range(2):
+            eng.analyze(source="hierarchy", with_ocr=True, with_image=False, record=False)
+    assert provider.calls == (2 if changed else 1)
+    assert runtime.screenshot_calls == 2
+    with read_budget.activate(read_budget.ReadBudget(time.monotonic() + 2, time.monotonic)):
+        eng.analyze(source="hierarchy", with_ocr=True, with_image=False, record=False)
+    assert provider.calls == (3 if changed else 2)
+
+
+@pytest.mark.parametrize("reported,expected", [("Ready", "satisfied"), ("Transient", "screen-changed")])
+def test_direct_arrival_has_to_match_the_returned_frame(monkeypatch, reported, expected):
+    runtime = Runtime()
+    eng = engine(runtime)
+    monkeypatch.setattr(eng.platform, "direct_arrival_wait", True)
+    monkeypatch.setattr(runtime, "find_text", lambda *a, **kw: (1, 1, 10, 10))
+    result = eng.await_predicate(
+        "text:" + reported.lower(), adopt_action=True, observe=True, ignore_case=True,
+        match="exact", rich_ui=False, with_image=False,
+    )
+    assert result.await_outcome == expected
+    assert result.ok == (expected == "satisfied")
+    assert result.await_terms[0]["satisfied"] == result.ok
+    assert result.observation.elements[0].text == "Ready"
+    assert "call again" not in result.note
+
+
+@pytest.mark.parametrize("same_app", [True, False])
+def test_direct_navigation_waits_for_content_after_route_change(monkeypatch, same_app):
+    from android_ui_analyser.schema import AppContext
+
+    runtime = Runtime()
+    eng = engine(runtime)
+    monkeypatch.setattr(eng.platform, "direct_arrival_wait", True)
+    initial = AppContext(app_id="example.app", surface_id="/")
+    changed = AppContext(app_id="example.app" if same_app else "elsewhere.app", surface_id="/detail")
+    contexts = iter([initial, changed])
+    monkeypatch.setattr(runtime, "current_app", lambda: next(contexts, changed))
+    probes = iter([None, (10, 10, 40, 40)])
+    monkeypatch.setattr(runtime, "find_text", lambda *a, **kw: next(probes))
+    result = eng.await_predicate(
+        "text:Ready", adopt_action=True, observe=False, rich_ui=False, timeout_ms=500
+    )
+    assert result.await_outcome == ("satisfied" if same_app else "screen-changed")

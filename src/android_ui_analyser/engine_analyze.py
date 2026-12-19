@@ -246,7 +246,9 @@ def _submit_hierarchy_ocr(self: Engine) -> _PendingOcr | None:
         if provider is None:
             return None
         try:
-            image = self._screenshot(max_reuse_ms=250.0)
+            # A rolling frame can predate the action or its positive UI
+            # predicate. It cannot establish that a visual label disappeared.
+            image = self.platform.adapter_capability("ui.screenshot").capture_screenshot(self.device)
         except ScreenNotDrawnError:
             return None
 
@@ -257,7 +259,12 @@ def _submit_hierarchy_ocr(self: Engine) -> _PendingOcr | None:
 
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-image-ocr")
         started_at = time.perf_counter()
-        future = executor.submit(recognize, provider, image)
+        cached = budget.ocr_cache
+        if cached is not None and cached[0] is provider and cached[1] == image.png_bytes:
+            future: Future[list[TextBox]] = Future()
+            future.set_result(cached[2])
+        else:
+            future = executor.submit(recognize, provider, image)
         return _PendingOcr(image, provider, future, executor, started_at)
     chain = self.factory.build_chain("ocr")
     provider = next(
@@ -304,6 +311,7 @@ def _finish_hierarchy_ocr(
         texts = pending.future.result(timeout=timeout)
         if budget is not None:
             budget.check()
+            budget.ocr_cache = (pending.provider, pending.image.png_bytes, texts)
         return texts, pending.provider.name, pending.image
     except FuturesTimeout:
         timed_out = True
@@ -425,7 +433,8 @@ def _capture_hierarchy_observation(
         elements, package, surface, xml_hash = self._capture_hierarchy(device, w, h)
         return _HierarchyObservation(elements, package, surface, xml_hash, [], [], None, None)
 
-    if with_ocr is True:
+    budget = read_budget.current()
+    if with_ocr is True or (budget is not None and budget.ocr_cache is not None):
         # Caller forced OCR — overlap screenshot OCR with the hierarchy dump.
         pending = self._start_hierarchy_ocr(with_ocr=True)
         try:

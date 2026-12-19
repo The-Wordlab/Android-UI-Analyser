@@ -522,6 +522,18 @@ def _session_start_impl(
                 self._finish_launch_content_observation(launched)
                 observation = launched.observation
         observed = observation or _session_observation(self)
+        # A direct action can go from this hierarchy-only bootstrap straight
+        # to a bounded visual check. Prime just the lightweight augmenter here:
+        # the wait deliberately cannot import providers or build models. No
+        # screenshot, recognition or heavyweight fallback at session start.
+        if (
+            self.platform.direct_arrival_wait
+            and self.config.ocr.enabled
+            and self.config.ocr.augment_hierarchy
+            and "apple_vision" in self.factory.chain_names("ocr")
+        ):
+            with contextlib.suppress(AuaError):
+                self.factory.create("ocr", "apple_vision")
         if package and launch_app and observed.screen.package != package:
             # A launch readback must never combine the requested package with a hierarchy
             # captured from the app we just left. Discard every speculative/cached seam and
