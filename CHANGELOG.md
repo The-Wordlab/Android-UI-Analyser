@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-19
+
 ### Fixed
 
 - Web taps and simple text entry with an explicit arrival condition now wait for
@@ -2653,5 +2655,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.60.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.60.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.0...HEAD
 [0.61.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.1...HEAD
+[0.61.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.1
