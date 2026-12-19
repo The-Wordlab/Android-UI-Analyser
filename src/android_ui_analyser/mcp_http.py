@@ -550,7 +550,13 @@ class _StdioChildApp:
             async with anyio.create_task_group() as group:
 
                 async def to_child() -> None:
-                    async for message in read_stream:
+                    while True:
+                        try:
+                            message = await read_stream.receive()
+                        except (anyio.EndOfStream, anyio.ClosedResourceError):
+                            # The SDK may close both ends on DELETE or idle expiry.
+                            # A child pipe error must still propagate to the caller.
+                            break
                         if isinstance(message, Exception):
                             continue
                         line = message.message.model_dump_json(by_alias=True, exclude_none=True)
@@ -573,7 +579,12 @@ class _StdioChildApp:
                                     file=sys.stderr,
                                 )
                                 continue
-                            await write_stream.send(SessionMessage(message))
+                            try:
+                                await write_stream.send(SessionMessage(message))
+                            except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+                                # The client disconnected with a reply in flight.
+                                group.cancel_scope.cancel()
+                                return
                     group.cancel_scope.cancel()
 
                 group.start_soon(to_child)

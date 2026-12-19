@@ -609,6 +609,49 @@ def test_a_local_session_start_has_no_remote_files(monkeypatch):
 # ------------------------------------------------------------------------- the relay
 
 
+@pytest.mark.parametrize("closed", ["client_input", "client_output", "client_receiver"])
+def test_remote_disconnect_stops_both_directions_and_removes_workspace(tmp_path, closed):
+    child = (
+        "import sys\n"
+        "print('{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}', flush=True)\n"
+        "sys.stdin.read()"
+    )
+    app = mcp_http._StdioChildApp(
+        [sys.executable, "-c", child], workspace_root=tmp_path, exit_grace=2,
+    )
+
+    async def simulate():
+        send, receive = anyio.create_memory_object_stream(1)
+        output, reader = anyio.create_memory_object_stream(1)
+        async with send, receive, output, reader:
+            if closed == "client_input":
+                await receive.aclose()
+            elif closed == "client_output":
+                await output.aclose()
+            else:
+                await reader.aclose()
+            with anyio.fail_after(5):
+                await app.run(receive, output, None)
+
+    anyio.run(simulate)
+    assert not list(tmp_path.iterdir())
+
+
+def test_remote_relay_preserves_unexpected_reader_error(tmp_path):
+    class FailedReader:
+        async def receive(self):
+            raise RuntimeError("test receiver fault")
+
+    app = mcp_http._StdioChildApp(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], workspace_root=tmp_path,
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        anyio.run(app.run, FailedReader(), None, None)
+    assert error.value.subgroup(RuntimeError) is not None
+    assert "test receiver fault" in repr(error.value)
+    assert not list(tmp_path.iterdir())
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

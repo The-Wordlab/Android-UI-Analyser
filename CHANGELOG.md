@@ -44,6 +44,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Remote MCP closes the worker and removes its workspace when the client
+  disconnects with a reply in flight, without reporting a crashed session.
 - Nested buttons with the same label, identity and bounds now expose one
   target. AUA rechecks the live target before clicking. Independent controls,
   disabled wrappers and overlays retain their protections.

@@ -103,6 +103,7 @@ name = "android-ui-analyser"
 version = "0.64.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "httpx" },
     { name = "mcp" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-19-android-ui-analyser-all' and extra == 'extra-19-android-ui-analyser-typesafe') or (extra == 'extra-19-android-ui-analyser-proxy' and extra == 'extra-19-android-ui-analyser-typesafe')" },
@@ -200,6 +201,7 @@ yolo = [
 [package.metadata]
 requires-dist = [
     { name = "android-ui-analyser", extras = ["apple", "rapidocr", "paddle", "tesseract", "easyocr", "audio", "web", "yolo", "omniparser", "proxy", "lxml"], marker = "extra == 'all'" },
+    { name = "anyio", specifier = ">=4.5,!=4.16.0" },
     { name = "easyocr", marker = "extra == 'easyocr'", specifier = ">=1.7" },
     { name = "grpcio", marker = "extra == 'audio'", specifier = ">=1.64" },
     { name = "httpx", specifier = ">=0.27" },
