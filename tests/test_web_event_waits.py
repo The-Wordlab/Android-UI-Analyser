@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from android_ui_analyser.platforms.diagnostics import match_browser_event
-from test_wait_wall_deadline import Adapter, Runtime, engine
+from test_wait_wall_deadline import REAL_WAIT_MS, Adapter, Runtime, engine
 
 DONE = {
     "kind": "request_finished", "method": "POST", "status": 201,
@@ -127,10 +127,17 @@ def test_dropped_events_are_unconfirmed_even_for_a_negative_term():
         eng.close()
 
 
-def test_no_browser_or_proxy_is_needed_for_ordinary_ui_terms():
+@pytest.mark.parametrize("observe", [False, True])
+def test_no_browser_or_proxy_is_needed_for_ordinary_ui_terms(observe):
     runtime = Runtime()
     eng = engine(runtime)
     try:
-        assert eng.await_predicate("text:Ready", timeout_ms=100).ok
+        result = eng.await_predicate(
+            "text:Ready", timeout_ms=REAL_WAIT_MS, observe=observe, hierarchy_only=True,
+        )
+        assert result.ok and result.await_outcome == "satisfied"
+        if observe:
+            assert result.observation is not None
+            assert result.observation.elements[0].text == "Ready"
     finally:
         eng.close()
