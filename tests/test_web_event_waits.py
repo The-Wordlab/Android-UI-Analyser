@@ -88,6 +88,32 @@ def test_one_window_per_poll_includes_events_emitted_before_click_return():
         eng.close()
 
 
+@pytest.mark.parametrize("poll_ms,expected", [(500, 30), (82, 82)])
+def test_direct_event_wait_checks_early_and_honors_custom_poll(monkeypatch, poll_ms, expected):
+    class Later(EventRuntime):
+        def browser_diagnostics(self, **kw):
+            events = super().browser_diagnostics(**kw)
+            if len(self.windows) == 1:
+                events["events"] = []
+            return events
+
+    runtime = Later()
+    eng = engine(runtime, adapter=EventAdapter)
+    eng._last_action_started_epoch_ms = 100
+    waits = []
+    monkeypatch.setattr(eng.platform, "direct_arrival_wait", True)
+    monkeypatch.setattr(eng, "_sleep_between_polls", lambda ms, deadline: waits.append(ms))
+    try:
+        result = eng.await_predicate(
+            "log:Sent,net:POST /drafts=201", adopt_action=True,
+            observe=False, timeout_ms=1000, poll_ms=poll_ms,
+        )
+        assert result.ok and waits == [expected]
+        assert runtime.windows == [100, 100]
+    finally:
+        eng.close()
+
+
 def test_dropped_events_are_unconfirmed_even_for_a_negative_term():
     runtime = EventRuntime()
     runtime.truncated = True

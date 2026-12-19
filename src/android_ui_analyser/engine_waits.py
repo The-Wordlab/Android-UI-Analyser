@@ -1300,10 +1300,14 @@ def await_predicate(
     # A direct action skipped the normal settle. Look for positive UI evidence
     # early, then back off. Fast probes must never make a transient intermediate
     # screen qualify as a stable mismatch sooner than the ordinary poll would.
+    buffered_events = any(term.by in {"net", "log"} for term in terms) and (
+        self.platform.supports("browser.diagnostics")
+    )
+    ui_only = all(term.by in {"text", "rid", "desc"} for term in terms)
     early_probes = (
         (30, 55, 90, 125, 160, 200)
         if adopt_action and self.platform.direct_arrival_wait and poll_ms == 500
-        and all(term.by in {"text", "rid", "desc"} for term in terms)
+        and (ui_only or buffered_events)
         else ()
     )
 
@@ -1323,9 +1327,6 @@ def await_predicate(
     wall_baseline = time.time()
     # A click can write a log line or finish an entire request before the
     # driver returns. The browser's host-clock buffer covers dispatch too.
-    buffered_events = any(term.by in {"net", "log"} for term in terms) and (
-        self.platform.supports("browser.diagnostics")
-    )
     event_start = (
         self._diagnostic_window_start_ms
         if adopt_action and self._diagnostic_window_start_ms is not None
@@ -1373,10 +1374,7 @@ def await_predicate(
             return False
         return window.contains(spec, ignore_case=ignore_case)
 
-    one_frame = (
-        detect_arrival_mismatch and self.platform.direct_arrival_wait
-        and all(term.by in {"text", "rid", "desc"} for term in terms)
-    )
+    one_frame = detect_arrival_mismatch and self.platform.direct_arrival_wait and ui_only
     # A previous confirmation can stay visible while another write is in
     # flight. Only the repeated, already-true UI check needs this guard.
     before = (action_baseline or {}).get("source_frame")
