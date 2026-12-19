@@ -4131,8 +4131,9 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     ctx: typer.Context,
     uri: str = typer.Argument(..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome."),
     desktop_fallback: bool | None = typer.Option(
-        None, "--desktop-fallback/--no-desktop-fallback",
-        help="Chrome automatically uses existing Mac Accessibility permission. Require it or opt out.",
+        None, "--desktop-fallback/--no-desktop-fallback", " /--background",
+        help="Use existing Mac permission by default. --background requests an inactive Chrome "
+        "tab and disables desktop recovery. Requires a running browser and extension token.",
     ),
     app_pkg: str | None = typer.Option(
         None,
@@ -4545,8 +4546,9 @@ def session_start_cmd(
     goal: str = typer.Option(..., "--goal", help="The end-to-end verification goal."),
     url: str | None = typer.Option(None, "--url", help="Initial URL for --platform chrome."),
     desktop_fallback: bool | None = typer.Option(
-        None, "--desktop-fallback/--no-desktop-fallback",
-        help="Chrome automatically uses existing Mac Accessibility permission. Require it or opt out.",
+        None, "--desktop-fallback/--no-desktop-fallback", " /--background",
+        help="Use existing Mac permission by default. --background requests an inactive Chrome "
+        "tab and disables desktop recovery. Requires a running browser and extension token.",
     ),
     contract: Path | None = typer.Option(
         None,

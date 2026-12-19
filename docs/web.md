@@ -294,10 +294,19 @@ for DOMContentLoaded. Check the observation contract or assert a visible result 
 
 Chrome asks you to approve every new connection. To skip that, export the token the extension
 shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AuA runs in (for example your shell
-profile). AuA then connects without asking. The tab stays in the background unless
-Mac recovery is enabled. Never put the
+profile). AuA then connects without asking. Never put the
 token in AuA's config. On macOS AuA hands the connect page to Chrome through Launch Services
 (`open -a "Google Chrome"`), because a Chrome that a terminal starts cannot read its own profile.
+
+To keep working in your selected tab, start with
+`aua --platform chrome open-and-analyze URL --background` (local MCP
+`session_start(platform="chrome", url=..., goal=..., desktop_fallback=false)`).
+Use an already running Chrome 158.0.8127.2 or newer, Playwright Extension 0.5.0
+or newer and an extension token. Otherwise Chrome can take focus or ask for approval.
+The [background mode](https://github.com/microsoft/playwright/blob/main/packages/extension/README.md#working-in-the-background)
+uses the same signed-in profile. The tab remains in the tab strip and Chrome can
+slow down its animations. AuA keeps browser recovery enabled and skips Mac desktop
+control, which requires a selected tab. Set this option only at session start.
 
 `session finish` and daemon shutdown try to close the original tab. Token-assisted sessions
 also request extension cleanup on disconnect, including popups opened from that tab. They use
@@ -319,16 +328,18 @@ and can repeat a passive read on the recovered page.
 If a frame interrupts a completed navigation and the original document stays
 unavailable, a token-assisted session can open the observed destination in a new
 AuA tab. AuA requires a main-frame route change on its own page, a same-origin
-display path, and no competing tab. This recovery makes a fresh page request.
+display path, and no competing tab. AuA disconnects its old extension client to
+request tab cleanup **before** connecting again. It accepts a single fresh blank
+tab and makes a new page request.
 It never repeats the click. It skips unchanged URLs, form and dialog controls,
 non-GET navigations and ambiguous targets. In-memory state such as scroll position
-may be lost. Prefer the new observation and its handles. The extension takes care
-of retired tabs on disconnect, but AuA reports their closure as unconfirmed.
+may be lost. Prefer the new observation and its handles. Chrome handles removal
+asynchronously, so AuA reports the old tab's closure as unconfirmed.
 
 Local Chrome sessions on macOS automatically use existing Accessibility permission.
 AuA keeps its tab visible in this mode. It never prompts for or changes OS permissions.
 Without that permission, Chrome still works through the extension. To keep the
-session browser-only, use `--no-desktop-fallback` (local MCP `desktop_fallback=false`).
+session browser-only, use `--background` or its alias `--no-desktop-fallback`.
 Use `--desktop-fallback` (`desktop_fallback=true`) only to require the permission at startup.
 If a new frame coincides with debugger loss after a click, AuA can return controls
 from the original Chrome window and web area. It checks their identity and address

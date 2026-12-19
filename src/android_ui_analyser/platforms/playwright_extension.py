@@ -86,15 +86,16 @@ def _settle_blank_tab(page: Any) -> None:
 # Launch Services starts can. Playwright passes Chrome flags first and the connect page last.
 _MAC_LAUNCHER = """#!/bin/sh
 background=""
+chrome_background=""
 profile=""
 for arg in "$@"; do
   case "$arg" in
-    --open-in-background) background="-g" ;;
+    --open-in-background) background="-g"; chrome_background="--open-in-background" ;;
     --profile-directory=*) profile="$arg" ;;
   esac
   page="$arg"
 done
-exec /usr/bin/open $background -n -a "Google Chrome" --args "$profile" "$page"
+exec /usr/bin/open $background -n -a "Google Chrome" --args "$profile" $chrome_background "$page"
 """
 
 
@@ -211,6 +212,7 @@ class PlaywrightExtensionConnection(CdpConnection):
     _route_destination = ""
     _route_clicked = False
     _retired_tabs = False
+    _reconnect: Callable[[int], Any] | None = None
 
     def open(self, url: str, *, close_on_disconnect: bool = False) -> None:
         self._close_on_disconnect = close_on_disconnect
@@ -395,40 +397,58 @@ class PlaywrightExtensionConnection(CdpConnection):
         return self._executor.submit(copy_context().run, resume).result()
 
     def _open_destination(self, url: str) -> bool:
-        # Never adopt a tab found by address. Only this call's own fresh
-        # handle is eligible. Token-backed cleanup owns both tabs at finish.
-        page = None
+        reconnect = self._reconnect
+        if reconnect is None:
+            return False
+        deadline = time.monotonic() + min(4000, self._options.action_timeout_ms) / 1000
+        if budget := read_budget.current():
+            deadline = min(deadline, time.monotonic() + budget.remaining() - 0.15)
+        # A detached debugger target can still be a visible tab. For the
+        # token-backed extension transport only, disconnecting this client
+        # requests cleanup of its tabs. Never accumulate tabs on a lost relay.
+        self._retired_tabs = True
+        self._tap_bindings.clear()
+        self._identity = self._late_identity = None
+        if self._desktop:
+            self._desktop.clear_document()
+        browser = None
         arrived = False
         try:
-            page = self._context.new_page()
-            if page.url != "about:blank" or self._context.pages != [page]:
+            self._browser.close()
+            timeout = int((deadline - time.monotonic()) * 1000)
+            if timeout <= 0:
+                return False
+            browser = reconnect(timeout)
+            if len(browser.contexts) != 1:
+                return False
+            context = browser.contexts[0]
+            pages = context.pages
+            if len(pages) != 1 or pages[0].url != "about:blank":
+                return False
+            page = pages[0]
+            _settle_blank_tab(page)
+            if page.url != "about:blank" or context.pages != [page]:
                 return False
             page.set_default_timeout(self._options.action_timeout_ms)
             page.set_default_navigation_timeout(self._options.navigation_timeout_ms)
-            timeout = min(4000, self._options.action_timeout_ms)
-            if budget := read_budget.current():
-                timeout = min(timeout, int(budget.remaining() * 1000) - 150)
-                if timeout <= 0:
-                    return False
+            timeout = int((deadline - time.monotonic()) * 1000)
+            if timeout <= 0:
+                return False
             page.goto(url, wait_until="domcontentloaded", timeout=timeout)
-            if page.url != url or page.is_closed() or self._context.pages != [page]:
+            if page.url != url or page.is_closed() or context.pages != [page]:
                 return False
             arrived = True
         except Exception:
             return False
         finally:
-            if page is not None and not arrived:
+            if browser is not None and not arrived:
                 with contextlib.suppress(Exception):
-                    page.close()
-        self._retired_tabs = True
-        self._tap_bindings.clear()
+                    browser.close()
+        self._browser, self._context = browser, context
         self._modal_visible = False
-        self._identity = self._late_identity = None
         self._identity_pending = True
         self._identity_retries = 2
         self._on_page(page)
-        if self._desktop:
-            self._desktop.clear_document()
         self._add_event(
             "browser_recovered", "info",
             "Restored the verified destination in a new AuA tab. No input was repeated.",
@@ -692,17 +712,20 @@ class PlaywrightExtensionLauncher:
             headers["x-playwright-extension-background"] = "false"
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-web-extension")
 
+        def connect(driver: Any, timeout: int) -> Any:
+            return driver.chromium.connect_over_cdp(
+                extension_endpoint(options.profile),
+                headers=headers,
+                timeout=min(options.attach_timeout_ms, timeout),
+                no_defaults=True,
+            )
+
         def start() -> tuple[Any, Any]:
             playwright = sync_playwright().start()
             try:
                 require_cancellable_driver()
                 register_extension_readers(playwright)
-                browser = playwright.chromium.connect_over_cdp(
-                    extension_endpoint(options.profile),
-                    headers=headers,
-                    timeout=min(options.attach_timeout_ms, _MAX_ATTACH_MS),
-                    no_defaults=True,
-                )
+                browser = connect(playwright, _MAX_ATTACH_MS)
                 return playwright, browser
             except BaseException:
                 playwright.stop()
@@ -723,6 +746,8 @@ class PlaywrightExtensionLauncher:
                 options.url,
             )
             connection._desktop = desktop
+            if headers.get(_CLOSE_ON_DISCONNECT) == "true":
+                connection._reconnect = lambda timeout: connect(playwright, timeout)
             connection.open(
                 options.url,
                 close_on_disconnect=headers.get(_CLOSE_ON_DISCONNECT) == "true",

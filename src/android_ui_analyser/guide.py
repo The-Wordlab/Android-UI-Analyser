@@ -1882,6 +1882,8 @@ def render_markdown(*, brief: bool = False) -> str:
         "read or reset profile storage, change proxy/CORS/network controls, or touch the user's "
         "other tabs. With existing Mac Accessibility permission, AuA can read the same tab "
         "and dismiss a confirmed dialog after debugger loss. Never replay a lost click. "
+        "For an inactive tab in running Chrome with a token, start with `--background` "
+        "(MCP `desktop_fallback=false`). Browser recovery stays enabled without desktop control. "
         "App install/lifecycle and private native databases return "
         "`platform_capability_unsupported`. Details: `docs/web.md`."
     )
@@ -2395,8 +2397,8 @@ MCP `session_start` cannot switch mid-session.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved: `aua --platform chrome open-and-analyze URL` (MCP `platform="chrome"`). Playwright
   Extension (`existing-chrome`) or `existing-cdp`, exclusive, no browser download.
-  Mac fallback is automatic with existing Accessibility permission. Use the returned
-  screen after a disconnect. MCP `--tool-profile web-compact`.
+  Mac fallback is automatic if permitted. To skip it and work in a background tab,
+  use `--background` (MCP `desktop_fallback=false`). MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
   (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 

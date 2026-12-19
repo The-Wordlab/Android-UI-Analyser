@@ -1423,8 +1423,10 @@ The shortcut uses an existing `PLAYWRIGHT_MCP_EXTENSION_TOKEN` when supplied.
 AuA tries to reconnect to the same document. For a confirmed navigation it can
 also reopen the destination in a fresh AuA tab without repeating the click.
 On macOS, if Accessibility is already granted, AuA automatically opens its tab
-in front and can use it to recover after a debugger disconnect. To opt out, add
-`--no-desktop-fallback`. See [extension attachment](docs/web.md#extension-attachment) for limits.
+in front and can use it to recover after a debugger disconnect. To keep your current
+tab selected in running Chrome with an extension token, add `--background` at startup
+(MCP `desktop_fallback=false`). This keeps browser recovery and skips desktop control.
+See [extension attachment](docs/web.md#extension-attachment) for limits.
 
 AuA opens its own tab and requests closure at finish. Leave existing tabs unselected in the approval
 dialog. With a token, AuA requests a fresh ungrouped tab and asks the extension to close it and

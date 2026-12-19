@@ -543,8 +543,9 @@ def _tool_definitions() -> list[types.Tool]:
             "desktop_fallback": {
                 "type": "boolean",
                 "description": (
-                    "Omit for automatic same-tab recovery using existing local Mac Accessibility "
-                    "permission. False disables it. True requires it. Never replays input."
+                    "Omit for automatic Mac Accessibility recovery. False disables desktop access "
+                    "and requests a background tab in running Chrome with an extension token. "
+                    "True requires permission. Never replays input."
                 ),
             },
         }

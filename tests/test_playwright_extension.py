@@ -100,7 +100,7 @@ class Page:
     def set_default_navigation_timeout(self, timeout) -> None:
         pass
 
-    def goto(self, url, *, wait_until) -> None:
+    def goto(self, url, *, wait_until, timeout=None) -> None:
         assert wait_until == "domcontentloaded"
         self.url = url
 
@@ -155,6 +155,39 @@ def test_the_endpoint_names_the_profile_and_on_macos_hands_chrome_to_launch_serv
     assert path == tmp_path / "android-ui-analyser" / "open-chrome"
     assert os.access(path, os.X_OK)
     assert '/usr/bin/open $background -n -a "Google Chrome"' in path.read_text()
+    assert '--args "$profile" $chrome_background "$page"' in path.read_text()
+
+
+def test_token_route_recovery_releases_each_detached_tab_before_connecting(monkeypatch):
+    monkeypatch.setenv(TOKEN_ENV, "test")
+    monkeypatch.setattr(playwright_extension.sys, "platform", "linux")
+    events = []
+
+    def connect(endpoint, **kwargs):
+        events.append("attach")
+        assert kwargs["headers"]["x-playwright-extension-background"] == "true"
+        return SimpleNamespace(
+            contexts=[SimpleNamespace(pages=[Page()])],
+            is_connected=lambda: True, close=lambda: events.append("release"),
+        )
+
+    _fake_playwright(monkeypatch, connect)
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Default", url=URL, desktop_fallback=False)
+    )
+    try:
+        for route in ("gallery", "photos"):
+            page = connection._page
+            connection._route_source = page.url
+            connection._route_destination = page.url = URL + route
+            connection._route_clicked = connection._frame_drop = True
+            page.close()
+            connection._context.pages.clear()
+            assert connection._resume_route()
+            assert connection._page is not page and connection._page.url == URL + route
+        assert events == ["attach", "release", "attach", "release", "attach"]
+    finally:
+        connection.close()
 
 
 def test_the_token_comes_only_from_the_environment(monkeypatch):

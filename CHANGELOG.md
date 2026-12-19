@@ -11,6 +11,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- When Chrome loses an AuA tab during navigation, ask the extension to clean it up
+  before opening a replacement. AuA still tries the original document first and
+  never repeats the click.
+- Keep Chrome's background flag on macOS. Use `--background` at session start
+  (MCP `desktop_fallback=false`) to request an inactive tab in a running signed-in
+  browser with an extension token. Browser recovery stays enabled.
+
 ## [0.66.2] - 2026-12-19
 
 ### Fixed
