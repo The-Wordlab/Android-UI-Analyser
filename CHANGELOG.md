@@ -11,20 +11,27 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
-## [0.66.4] - 2026-12-19
+This release includes the Chrome recovery work from the unpublished 0.66.4 tag.
 
 ### Fixed
 
+- Stop counting a focusable dialog itself as a choice. On the first partial
+  view, read again as soon as the choices appear, within a single bounded
+  wait. Background page updates can no longer exhaust the wait early.
 - In signed-in Chrome, verify the original document earlier and try again after
   the first successful render. A lost debugger can return on the same tab without
   another click. Browser logs distinguish a return from a replacement tab.
 - Preserve evidence that a dialog appeared if Chrome disconnects before the next
   live read. AuA marks the current state unverified and keeps the action unsafe
   to repeat. The local Mac fallback tolerates a briefly blank accessibility tree.
-- Give a newly opened dialog time to load its choices. Avoid taking a second
-  screenshot of an unchanged hierarchy to identify unnamed controls.
+- Avoid taking a second screenshot of an unchanged hierarchy to identify
+  unnamed controls.
 - Release a newly acquired lease after a read or finish finds no target or
   session. Existing leases and newer owners keep their claims.
+
+## [0.66.4] - 2026-12-19
+
+The Firefox dialog check stopped publication. The tag is retained for comparison.
 
 ## [0.66.3] - 2026-12-19
 

@@ -481,8 +481,11 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
     const parent = parentOf(element);
     const ownPointer = style.cursor === 'pointer' &&
       !(parent && getComputedStyle(parent).cursor === 'pointer');
-    const clickable = interactiveTags.has(element.tagName) || interactiveRoles.has(role) ||
-      typeof element.onclick === 'function' || element.tabIndex >= 0 || ownPointer;
+    // A native dialog can be focusable by default. A focusable modal
+    // surface is not an extra choice beside the controls it contains.
+    const dialog = tag === 'dialog' || role === 'dialog' || role === 'alertdialog';
+    const clickable = !dialog && (interactiveTags.has(element.tagName) || interactiveRoles.has(role) ||
+      typeof element.onclick === 'function' || element.tabIndex >= 0 || ownPointer);
     const busy = element.getAttribute('aria-busy') === 'true';
     if (element !== modal && !clickable && !scrollable && !busy && !text &&
         !accessibleName && !describedBy && !resourceId) continue;
@@ -1121,9 +1124,11 @@ class PlaywrightConnection:
     def snapshot(self) -> str:
         loading = False
         hydrating = False
+        was_modal = self._modal_visible
+        partial_dialog = False
 
         def capture() -> str:
-            nonlocal loading, hydrating
+            nonlocal loading, hydrating, partial_dialog
             merged: list[dict[str, Any]] = []
             bindings: list[TapBinding] = []
             top = self._page
@@ -1179,8 +1184,8 @@ class PlaywrightConnection:
                 "nodes": merged,
             }
             self._tap_bindings = bindings
-            new_modal = not self._modal_visible and bool(main.get("modal"))
             self._modal_visible = bool(main.get("modal"))
+            partial_dialog = False
             if self._modal_visible:
                 # Both the DOM and embedding-frame filters exclude the page
                 # underneath. Tell the settle loop a smaller tree is expected.
@@ -1188,7 +1193,7 @@ class PlaywrightConnection:
                 # The dismissal button often renders before any choices.
                 # Coalesce that first partial paint once. A populated dialog
                 # and subsequent reads never wait for the full page to idle.
-                hydrating = new_modal and sum(
+                partial_dialog = not was_modal and sum(
                     1 for node in merged
                     if node.get("clickable") and node.get("enabled", True)
                     and not node.get("pointer_blocked") and not node.get("clipped")
@@ -1203,6 +1208,23 @@ class PlaywrightConnection:
             return json.dumps(payload, ensure_ascii=False)
 
         result = self._read_page(capture)
+        if partial_dialog:
+            # A change in the dialog can supply the missing controls. Wake
+            # on a mutation, then read the live tree. Unrelated mutations
+            # cannot restart the grace period or force unbounded rereads.
+            deadline = time.monotonic() + min(self._options.action_timeout_ms, 450) / 1000
+            if budget := read_budget.current():
+                deadline = min(deadline, time.monotonic() + budget.remaining() - 0.15)
+            for attempt in range(4):
+                left = int((deadline - time.monotonic()) * 1000)
+                if left < 20:
+                    break
+                # If a noisy page woke all three probes, spend only the
+                # remainder on one final sample instead of returning early.
+                self._wait_for_activity(left, quiet=left if attempt == 3 else 0)
+                result = self._read_page(capture)
+                if not partial_dialog:
+                    break
         # Custom elements can publish temporary labels while data arrives.
         # Coalesce the initial render in the page, then take one fresh snapshot.
         if loading or hydrating:

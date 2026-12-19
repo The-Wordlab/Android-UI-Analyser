@@ -85,6 +85,7 @@ def test_modal_excludes_obscured_controls_and_frames_until_dismissed(browser):
                       .wait_for(state="visible", timeout=2500))
         elements = observed(browser)
         assert elements["front"].type == "Dialog"
+        assert not elements["front"].clickable
         assert not {"outside", "behind", "hidden"}.intersection(elements)
         assert "embedded" in elements
         inside = elements["inside"]
@@ -98,6 +99,33 @@ def test_modal_excludes_obscured_controls_and_frames_until_dismissed(browser):
         browser._call(lambda: browser._page.evaluate("document.getElementById('modal-fixture').remove()"))
 
 
+def test_focusable_dialog_waits_for_choices_despite_unrelated_mutations(browser):
+    observed(browser)
+    browser._call(lambda: browser._page.evaluate("""() => {
+        const modal = document.createElement('dialog');
+        modal.id = 'noisy-picker';
+        modal.tabIndex = 0;
+        modal.setAttribute('aria-label', 'Select a destination');
+        modal.innerHTML = '<button autofocus>Close</button>';
+        const counter = document.createElement('p');
+        document.body.append(counter, modal);
+        modal.showModal();
+        let tick = 0;
+        const timer = setInterval(() => counter.textContent = String(++tick), 15);
+        setTimeout(() => {
+            clearInterval(timer);
+            counter.remove();
+            modal.insertAdjacentHTML('beforeend', '<button id="ready-option">Destination</button>');
+        }, 250);
+    }"""))
+    try:
+        elements = observed(browser)
+        assert not elements["noisy-picker"].clickable
+        assert elements["ready-option"].clickable
+    finally:
+        browser._call(lambda: browser._page.evaluate("document.getElementById('noisy-picker').remove()"))
+
+
 def test_shadow_dialog_focus_and_modeless_surfaces(browser):
     browser._call(lambda: browser._page.evaluate("""() => {
         const area = document.createElement('section');
@@ -105,7 +133,7 @@ def test_shadow_dialog_focus_and_modeless_surfaces(browser):
         area.innerHTML = '<button id="opener">Open</button><dialog id="modeless">Help</dialog>';
         const host = document.createElement('div');
         const root = host.attachShadow({mode:'open'});
-        root.innerHTML = '<div role="dialog" aria-modal="true" id="sheet"><input id="query"></div>';
+        root.innerHTML = '<div role="dialog" aria-modal="true" tabindex="0" id="sheet"><input id="query"></div>';
         area.appendChild(host);
         document.body.prepend(area);
         document.getElementById('modeless').show();
@@ -118,6 +146,7 @@ def test_shadow_dialog_focus_and_modeless_surfaces(browser):
         elements = observed(browser)
         assert "opener" not in elements and "modeless" not in elements
         assert elements["sheet"].type == "Dialog" and elements["query"].focused
+        assert not elements["sheet"].clickable
     finally:
         browser._call(lambda: browser._page.evaluate("document.getElementById('dialog-fixture').remove()"))
 

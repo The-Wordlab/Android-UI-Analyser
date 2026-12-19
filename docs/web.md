@@ -382,7 +382,11 @@ screen. A modal can open without changing the address.
 
 When a native modal or a focused ARIA modal opens, the observation includes
 its controls and embedded frames. Background controls return when the modal
-closes. Modeless panels keep surrounding controls visible. In existing Chrome,
+closes. Focusable dialog containers are never offered as choices. When a
+new modal has at most one usable control, AuA watches for late choices for
+up to 450 ms, returning early once it sees more controls. This check occurs
+only on the first observation. Modeless panels keep surrounding controls
+visible. In existing Chrome,
 AuA allows up to 200 ms on the first observation of a new modal for embedded
 content to move its controls, then reads the positions again. This check
 respects the caller's deadline.
