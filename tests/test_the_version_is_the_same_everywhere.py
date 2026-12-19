@@ -102,6 +102,9 @@ def test_both_plugins_share_the_pinned_uvx_mcp_server() -> None:
     assert "command -v uvx" in server["args"][1]
     assert server["args"][1].endswith('exec uvx --quiet --from "$AUA_SPEC" aua mcp')
     assert "@v" in server["env"]["AUA_SPEC"], "the plugin must never follow moving main"
+    extras = server["env"]["AUA_SPEC"].split("[", 1)[1].split("]", 1)[0].split(",")
+    assert "web" in extras, "the plugin must be able to launch a browser session"
+    assert server["env"]["UV_PYTHON"] == ">=3.11,<3.13"  # RapidOCR runtime
 
 
 def test_the_readme_proves_the_registry_listing_is_ours() -> None:

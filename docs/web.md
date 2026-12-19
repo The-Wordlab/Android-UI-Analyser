@@ -23,11 +23,18 @@ system permission prompts.
 
 ## Install and start
 
-Install the optional Python transport and one Playwright browser:
+Run `./install.sh --with-web` to install the global CLI and its Chromium build.
+The Claude and Codex plugin launchers include the web driver. An attached Chrome
+tab needs no browser download. To add dedicated Chromium to a pinned plugin,
+use that plugin's `AUA_SPEC` and `UV_PYTHON` from `.mcp.json` with
+`uvx --python "$UV_PYTHON" --from "$AUA_SPEC" playwright install chromium`.
+
+For a development environment, install the optional Python transport and use
+the same interpreter for its browser download.
 
 ```bash
 uv pip install -e '.[web]'
-playwright install chromium
+python -m playwright install chromium
 ```
 
 The `web` extra installs Playwright 1.66 or later, which `existing-chrome` needs; cancellable

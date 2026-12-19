@@ -144,6 +144,7 @@ fi
 
 export PATH="$HOME/.local/bin:$PATH"   # where uv/pipx drop console scripts
 AUA=""
+AUA_PYTHON=""
 
 install_global() {
   if command -v uv >/dev/null 2>&1; then
@@ -153,7 +154,13 @@ install_global() {
     # changed, so editing the source and re-running installed the OLD code silently.
     # --editable: the console script then imports straight from this clone, so `git pull`
     # updates the CLI and the daemon can never load different bytes than the caller.
-    if uv tool install --force --reinstall --editable "${with[@]}" "$TARGET"; then
+    # RapidOCR declares Python <3.13. Some uv versions accept its wheel
+    # on newer interpreters but then report an incompatible installation.
+    if uv tool install --python '>=3.11,<3.13' --force --reinstall --editable "${with[@]}" "$TARGET"; then
+      local tools
+      if tools="$(uv tool dir)" && [ -n "$tools" ]; then
+        AUA_PYTHON="$tools/android-ui-analyser/bin/python"
+      fi
       uv tool update-shell >/dev/null 2>&1 || true
       AUA="aua"; return 0
     fi
@@ -162,6 +169,10 @@ install_global() {
   if command -v pipx >/dev/null 2>&1; then
     echo "==> Installing the 'aua' CLI globally with pipx..."
     if pipx install --force --editable "$TARGET"; then
+      local venvs
+      if venvs="$(pipx environment --value PIPX_LOCAL_VENVS)" && [ -n "$venvs" ]; then
+        AUA_PYTHON="$venvs/android-ui-analyser/bin/python"
+      fi
       pipx inject android-ui-analyser "${FEATURE_PKGS[@]}" >/dev/null 2>&1 \
         || echo "    (optional OCR/audio dependencies not added — core CLI still works)"
       pipx ensurepath >/dev/null 2>&1 || true
@@ -181,6 +192,7 @@ install_venv() {
   ./.venv/bin/python -m pip install -q --upgrade pip
   ./.venv/bin/python -m pip install -q -e ".[${EXTRA}]" || { echo "ERROR: pip install failed"; exit 1; }
   AUA="$REPO_DIR/.venv/bin/aua"
+  AUA_PYTHON="$REPO_DIR/.venv/bin/python"
 }
 
 install_global || install_venv
@@ -188,21 +200,18 @@ install_global || install_venv
 # Resolve a runnable aua (prefer the global one; fall back to the venv path).
 if ! command -v "$AUA" >/dev/null 2>&1 && [ ! -x "$AUA" ]; then
   AUA="$REPO_DIR/.venv/bin/aua"
+  AUA_PYTHON="$REPO_DIR/.venv/bin/python"
 fi
 
 if [ -n "$WEB_EXTRA_LIST" ]; then
   echo "==> Installing Playwright Chromium for AUA web support..."
-  if command -v uvx >/dev/null 2>&1; then
-    uvx --from playwright playwright install chromium \
-      || echo "    Browser install failed; retry with: uvx --from playwright playwright install chromium"
-  elif [ -x "$REPO_DIR/.venv/bin/playwright" ]; then
-    "$REPO_DIR/.venv/bin/playwright" install chromium \
-      || echo "    Browser install failed; retry with: .venv/bin/playwright install chromium"
-  elif command -v pipx >/dev/null 2>&1; then
-    pipx run --spec playwright playwright install chromium \
-      || echo "    Browser install failed; retry with: pipx run --spec playwright playwright install chromium"
+  # A separate uvx or pipx run can resolve a different Playwright revision,
+  # leaving the newly installed AUA without its browser.
+  if [ -x "$AUA_PYTHON" ]; then
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 "$AUA_PYTHON" -m playwright install chromium \
+      || printf '    Browser install failed. Retry with %q -m playwright install chromium\n' "$AUA_PYTHON"
   else
-    echo "    Playwright is installed, but Chromium still needs: playwright install chromium"
+    echo "    Could not locate AUA's Python. Run python -m playwright install chromium in its environment."
   fi
 fi
 

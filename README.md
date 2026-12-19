@@ -148,7 +148,7 @@ The base package reads the UI hierarchy. To add the OCR and emulator-audio extra
 `--from`:
 
 ```bash
-uvx --from 'aua[apple,rapidocr,audio]' aua --version
+uvx --python '>=3.11,<3.13' --from 'aua[apple,rapidocr,audio]' aua --version
 ```
 
 For automation, pin a release so a later run starts the same code. Either append the version
@@ -156,8 +156,8 @@ For automation, pin a release so a later run starts the same code. Either append
 before 0.48.0 that were never uploaded to PyPI:
 
 ```bash
-uvx --from \
-  'android-ui-analyser[apple,rapidocr,audio] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.64.0' \
+uvx --python '>=3.11,<3.13' --from \
+  'android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.64.0' \
   aua --version
 ```
 
@@ -1957,7 +1957,9 @@ release from PyPI:
 }
 ```
 
-The same server pinned to one release, with the OCR and emulator-audio extras:
+The pinned plugin server includes the web driver, OCR and emulator audio.
+RapidOCR requires Python below 3.13. The Chrome extension uses your installed
+browser. For a dedicated Chromium browser, [install the matching build](docs/web.md#install-and-start).
 
 ```json
 {
@@ -1966,8 +1968,10 @@ The same server pinned to one release, with the OCR and emulator-audio extras:
       "command": "uvx",
       "args": [
         "--quiet",
+        "--python",
+        ">=3.11,<3.13",
         "--from",
-        "android-ui-analyser[apple,rapidocr,audio] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.64.0",
+        "android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.64.0",
         "aua",
         "mcp"
       ]

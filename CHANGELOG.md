@@ -44,6 +44,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The Codex and Claude plugin launchers now include the web driver and
+  use a Python version supported by RapidOCR. `install.sh --with-web`
+  downloads Chromium from the Playwright environment that runs AUA.
 - Remote MCP closes the worker and removes its workspace when the client
   disconnects with a reply in flight, without reporting a crashed session.
 - Nested buttons with the same label, identity and bounds now expose one
