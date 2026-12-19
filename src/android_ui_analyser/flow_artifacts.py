@@ -236,7 +236,7 @@ class FlowArtifactWriter:
     def _write_report(self, result: dict[str, Any], duration_ms: int) -> str:
         status = "PASS" if result.get("ok") else "FAIL"
         lines = [
-            f"# AUA flow report: {self.flow_name}",
+            f"# AuA flow report: {self.flow_name}",
             "",
             f"- Run ID: `{self.run_id}`",
             f"- Result: **{status}**",

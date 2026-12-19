@@ -187,7 +187,7 @@ def _capture_files(
         except Exception as exc:
             raise DeviceError(
                 f"failed to snapshot {package}/{name}: {exc}",
-                hint="The app must be debuggable and remain installed while AUA reads it.",
+                hint="The app must be debuggable and remain installed while AuA reads it.",
                 code="database_snapshot_failed",
             ) from exc
     if not captured[database].startswith(_SQLITE_HEADER):
@@ -683,7 +683,7 @@ def _validate_mutations(statements: Sequence[str], parameters: SqlParameters) ->
             raise UsageError(
                 f"database execute refuses {keyword or 'unknown'} statements",
                 hint="Only data mutations are accepted: INSERT, UPDATE, DELETE, REPLACE, or WITH. "
-                "AUA deliberately refuses schema changes, PRAGMA, ATTACH, and transaction control.",
+                "AuA deliberately refuses schema changes, PRAGMA, ATTACH, and transaction control.",
                 code="database_mutation_refused",
             )
 
@@ -808,7 +808,7 @@ def execute_database(
                 if _schema_digest(connection) != schema_before:
                     raise UsageError(
                         "database execute changed the schema",
-                        hint="AUA only supports data mutations; use an app migration for schema changes.",
+                        hint="AuA only supports data mutations; use an app migration for schema changes.",
                         code="database_schema_changed",
                     )
                 new_foreign_keys = _foreign_key_violations(connection) - foreign_keys_before

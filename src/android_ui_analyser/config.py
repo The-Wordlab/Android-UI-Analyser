@@ -1181,13 +1181,13 @@ def load_config(
 def default_config_yaml() -> str:
     """Commented, license-clean default config for ``aua config init`` (PRD §5, §9)."""
     return """\
-# android-ui-analyser configuration (commercially-licensable defaults).
+# AuA configuration (commercially-licensable defaults).
 # Secrets are NEVER stored here — reference the env-var NAME (api_key_env) instead.
 
 device:
   platform: android        # strategy registered through the aua.platforms entry-point group
   serial: null            # null = auto-detect the only/first device
-  reserved: []            # ids or names AUA never picks by itself, e.g. CI's simulators
+  reserved: []            # ids or names AuA never picks by itself, e.g. CI's simulators
   backend: uiautomator2   # uiautomator2 | accessibility (future)
   compressed_hierarchy: true  # drop non-visible nodes (smaller dumps)
 
@@ -1289,7 +1289,7 @@ models:
   # icon_names: any OpenAI-compatible vision endpoint; reasoning off or it thinks for 30 s about a 96 px crop
   hosted_vision: { model: deepseek/deepseek-v4.1-flash, api_key_env: OPEN_ROUTER_API_KEY,
                    base_url: "https://openrouter.ai/api/v1", timeout_s: 8, reasoning: { enabled: false } }
-  # Base model is local/external. null (or "bundled") uses AUA's small packaged LoRA adapter.
+  # Base model is local/external. null (or "bundled") uses AuA's small packaged LoRA adapter.
   functiongemma: { model_path: null, adapter_path: null, max_tokens: 24,
                    model_sha256: null, adapter_sha256: null, manifest_sha256: null }
   gemma4:       { model_path: null, revision: null, max_tokens: 512, max_mode: shadow }

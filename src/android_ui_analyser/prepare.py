@@ -100,7 +100,7 @@ SEEDING_STRATEGIES: tuple[SeedingStrategy, ...] = (
     ),
     SeedingStrategy(
         key="mock",
-        summary="Serve a recorded or rewritten backend response through the AUA proxy.",
+        summary="Serve a recorded or rewritten backend response through the AuA proxy.",
         calls=("aua proxy start", "aua mock map", "aua mock replay", "aua proxy stop"),
         seconds=10,
         reversible=True,
@@ -170,7 +170,7 @@ def rank_seeding(
         score = 0
         if strategy.reversible:
             score += 3
-            reasons.append("AUA can put it back")
+            reasons.append("AuA can put it back")
         else:
             reasons.append("not reversible; the app's data is gone")
         speed = _speed_points(strategy.seconds)
@@ -258,8 +258,8 @@ def goal_is_once_only(goal: str) -> bool:
 QUESTIONS: tuple[Question, ...] = (
     Question(
         key="build",
-        ask="Which build should AUA install, and what package does it launch?",
-        why="AUA installs and launches it; without the path it can only drive whatever is already on the device.",
+        ask="Which build should AuA install, and what package does it launch?",
+        why="AuA installs and launches it; without the path it can only drive whatever is already on the device.",
         kind="path",
         aliases=("apk path", "where is the build", "install the app", "debug build"),
         durable=True,
@@ -278,7 +278,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         key="precondition",
         ask="What has to be true before the check, in terms the app actually stores?",
-        why="AUA has to put the device into that state; a description of the user's experience is not enough to do it.",
+        why="AuA has to put the device into that state; a description of the user's experience is not enough to do it.",
         aliases=("first open", "first run", "first launch", "fresh install", "precondition"),
         durable=True,
         knowledge_kind="note",
@@ -299,7 +299,7 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         key="setup_flow",
-        ask="A saved AUA flow that gets to the starting screen? Path or name; `none` is fine.",
+        ask="A saved AuA flow that gets to the starting screen? Path or name; `none` is fine.",
         why=(
             "Sign-in and onboarding are long, well-known and identical every run. Replaying a "
             "proven flow is seconds; rediscovering it costs a minute of model time each time."
@@ -312,8 +312,8 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         key="seeding",
-        ask="How should AUA reach that state?",
-        why="Each option fakes something different, and which substitution is acceptable is your call, not AUA's.",
+        ask="How should AuA reach that state?",
+        why="Each option fakes something different, and which substitution is acceptable is your call, not AuA's.",
         kind="choice",
         choices=SEEDING_KEYS,
         aliases=("seed state", "reset state", "mock", "fake state"),
@@ -330,8 +330,8 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         key="success",
-        ask="What must be on screen when it works? Use AUA predicate terms, comma separated.",
-        why="This becomes the contract. AUA will not translate a sentence into an assertion - a guessed oracle is worse than none.",
+        ask="What must be on screen when it works? Use AuA predicate terms, comma separated.",
+        why="This becomes the contract. AuA will not translate a sentence into an assertion - a guessed oracle is worse than none.",
         kind="predicate",
         durable=False,
         example="rid:hubBadge,text:New",
@@ -348,8 +348,8 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         key="restore",
-        ask="Anything AUA should put back afterwards beyond what it changed itself? `none` is a fine answer.",
-        why="AUA already undoes its own device changes; this covers state only you know about.",
+        ask="Anything AuA should put back afterwards beyond what it changed itself? `none` is a fine answer.",
+        why="AuA already undoes its own device changes; this covers state only you know about.",
         required=False,
         durable=False,
         example="none",
@@ -983,7 +983,7 @@ def prepared(
         "run_again": run_again,
         "confirm": (
             "Read `provenance`: every checkpoint is a literal translation of one answer. "
-            "If a checkpoint does not say what you meant, re-answer that question - AUA will not "
+            "If a checkpoint does not say what you meant, re-answer that question - AuA will not "
             "weaken or widen an assertion for you."
         ),
     }

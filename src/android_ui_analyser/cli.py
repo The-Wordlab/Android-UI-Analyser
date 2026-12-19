@@ -676,7 +676,7 @@ def _apply_answers(engine: Engine, answers: tuple[str, ...]) -> None:
 
 
 def _apply_phases_done(engine: Engine, phases_done: tuple[str, ...]) -> None:
-    """Checkpoint proven phase evidence on the caller's next real AUA command."""
+    """Checkpoint proven phase evidence on the caller's next real AuA command."""
     for pair in phases_done:
         phase_id, sep, evidence = pair.partition("=")
         if not sep or not phase_id.strip() or not evidence.strip():
@@ -1356,7 +1356,7 @@ def _same_caller(engine: Engine, previous: dict[str, Any]) -> bool:
     setup, so every one of them appends here. Measured 2026-08-10: an agent's very first
     `analyze` was told it was a "redundant analyze right after wait" — the `wait` belonged to
     a different process, minutes earlier. It reported the warning as misleading and guessed
-    at "prior/shared AUA session state". A lint that accuses you of someone else's command
+    at "prior/shared AuA session state". A lint that accuses you of someone else's command
     teaches you to ignore it.
 
     The owner is the real discriminator; the age check covers entries written before the
@@ -2098,7 +2098,7 @@ def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
             # falling back here would let a second Engine mutate the same screen concurrently.
             if "daemon_mod" in locals() and daemon_mod.process_running(cfg):
                 raise DaemonBusyError(
-                    "the live AUA daemon is still handling another request",
+                    "the live AuA daemon is still handling another request",
                     hint=(
                         "Wait for that call to finish and inspect its result. Do not start "
                         "another daemon or repeat a state-changing action."
@@ -2426,7 +2426,7 @@ app = typer.Typer(
     name="aua",
     cls=GuidingGroup,
     help=(
-        "android-ui-analyser — structured Android UI perception + action for agents.\n\n"
+        "AuA helps agents inspect and test Android, iOS, Mac and web interfaces.\n\n"
         + _GUIDE_POINTER
     ),
     epilog=_GUIDE_POINTER,
@@ -2490,7 +2490,7 @@ def update_cmd(
         None, "--version", help="With --install: the release to install, e.g. 0.33.0."
     ),
 ) -> None:
-    """Check for a newer AUA release, or install one, without pulling main or touching a device.
+    """Check for a newer AuA release, or install one, without pulling main or touching a device.
 
     Exit 0 means this version is current, 10 means an update is available, and 1 means the
     check could not run. The distinct update exit lets an automation branch without parsing text.
@@ -2725,7 +2725,7 @@ def ask(
         ..., help="Question for the configured vision model about the current screen."
     ),
 ) -> None:
-    """Ask about the current screenshot fused with AUA's element graph."""
+    """Ask about the current screenshot fused with AuA's element graph."""
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         _emit(_route(engine, "ask_screen", question=question), fmt)
@@ -4529,21 +4529,21 @@ def session_start_cmd(
         False,
         "--headed",
         help=(
-            "Require a visible emulator for this session; when AUA boots one, "
+            "Require a visible emulator for this session; when AuA boots one, "
             "show its window instead of using headless mode."
         ),
     ),
     audio: bool = typer.Option(
         False,
         "--audio/--no-audio",
-        help=("When AUA boots one, keep host audio enabled so microphone injection is available."),
+        help=("When AuA boots one, keep host audio enabled so microphone injection is available."),
     ),
     animations: bool = typer.Option(
         False,
         "--animations",
         help=(
             "Enable Android animations for this session and restore their prior scales at finish. "
-            "AUA also enables them when the goal explicitly names animation or motion."
+            "AuA also enables them when the goal explicitly names animation or motion."
         ),
     ),
     avd: str | None = typer.Option(None, "--avd", help="AVD name when several are configured."),
@@ -4557,14 +4557,14 @@ def session_start_cmd(
         "--avoid-target",
         help=(
             "A serial this session must not use, such as a target a failed run broke on. "
-            "Repeatable. AUA picks another free target or provisions a new one."
+            "Repeatable. AuA picks another free target or provisions a new one."
         ),
     ),
     needs: str | None = typer.Option(
         None,
         "--needs",
         help=(
-            "Requirements: root, play, proxy, medium-phone, animations. AUA selects/boots a "
+            "Requirements: root, play, proxy, medium-phone, animations. AuA selects/boots a "
             "matching target and owns reversible session setup. medium-phone is a 1080x(1920-2400) "
             "Android screen, the standard for recorded evidence."
         ),
@@ -4575,7 +4575,7 @@ def session_start_cmd(
         "--package",
         help=(
             "Require an available target where this package is installed, then launch and "
-            "observe it before planning. With --apk, AUA installs it on the selected target."
+            "observe it before planning. With --apk, AuA installs it on the selected target."
         ),
     ),
     activity: str | None = typer.Option(
@@ -4750,7 +4750,7 @@ def session_finish_cmd(
         True,
         "--retain-started-target/--stop-started-target",
         help=(
-            "Keep an AUA-started target in the warm pool (default), or stop that exact boot after "
+            "Keep an AuA-started target in the warm pool (default), or stop that exact boot after "
             "cleanup. Reused/pre-existing targets are never stopped."
         ),
     ),
@@ -5258,7 +5258,7 @@ def virtual_target_list_cmd(ctx: typer.Context) -> None:
 
 @virtual_target_app.command("status")
 def virtual_target_status_cmd(ctx: typer.Context) -> None:
-    """Show configured, running, and AUA-owned virtual targets."""
+    """Show configured, running, and AuA-owned virtual targets."""
 
     try:
         _emulator_emit(_opts(ctx).engine().virtual_target_status(), ctx)
@@ -5477,7 +5477,7 @@ def virtual_target_reclaim_cmd(
         help="Retirement timeout; default comes from teardown.emulator_idle_stop_s.",
     ),
 ) -> None:
-    """Re-arm retirement supervision for AUA-owned orphan instances."""
+    """Re-arm retirement supervision for AuA-owned orphan instances."""
 
     opts = _opts(ctx)
     cfg = opts.load()
@@ -5561,7 +5561,7 @@ def emulator_ensure_proxy_cmd(
             payload["started"] = boot
             payload["hint"] = (
                 f"Booted {boot.get('serial')}. Start goal work with "
-                "`aua session start --goal <goal> --needs root,proxy`; AUA selects and leases "
+                "`aua session start --goal <goal> --needs root,proxy`; AuA selects and leases "
                 "automatically. Then run `aua proxy start` without a serial."
             )
         _emulator_emit(payload, ctx)
@@ -5674,7 +5674,7 @@ def emulator_start_cmd(
     Startup progress and ten-second heartbeats go to stderr; the final JSON stays on stdout.
     If a runner yields while this command is active, poll that process instead of retrying it.
     A confirmed unowned proxy black hole inherited from the AVD is cleared before app launch;
-    reachable foreign proxies and AUA-owned proxies are preserved.
+    reachable foreign proxies and AuA-owned proxies are preserved.
 
     Standalone start provisions an emulator. Agents should use ``aua session start`` for goal
     work; it owns pool selection, compatible provisioning, and process-bound leasing.
@@ -5765,7 +5765,7 @@ def emulator_stop_cmd(
     serial: str | None = typer.Option(
         None, "--serial", help="Emulator serial to kill (e.g. emulator-5554)."
     ),
-    avd: str | None = typer.Option(None, "--avd", help="Stop the AVD AUA started by name."),
+    avd: str | None = typer.Option(None, "--avd", help="Stop the AVD AuA started by name."),
     owner: str | None = typer.Option(
         None,
         "--owner",
@@ -6097,9 +6097,9 @@ def shell_cmd(
         help="Maximum seconds to wait (1-120).",
     ),
 ) -> None:
-    """Run one bounded read-only command on AUA's leased target.
+    """Run one bounded read-only command on AuA's leased target.
 
-    Android's remote shell parses the command string, so AUA shell-quotes every argv item before
+    Android's remote shell parses the command string, so AuA shell-quotes every argv item before
     handing it to adb; operators, substitutions, and newlines inside an argument stay literal. A
     conservative allow-list permits package/status and diagnostic reads such as ``pm path``,
     ``getprop``, ``dumpsys package``, ``settings get``, ``pidof`` and ``logcat -d``. Unknown or
@@ -7476,7 +7476,7 @@ def record_stop_cmd(
 
 
 journal_app = typer.Typer(
-    help="What AUA has been doing on this host, read from its own command journal.",
+    help="What AuA has been doing on this host, read from its own command journal.",
     no_args_is_help=True,
 )
 app.add_typer(journal_app, name="journal")
@@ -7492,7 +7492,7 @@ def journal_stats_cmd(
 ) -> None:
     """Calls, failure rate, error codes, slow commands and usage mistakes per surface.
 
-    Web is split by attachment: dedicated (AUA's own Chrome), extension and cdp.
+    Web is split by attachment: dedicated (AuA's own Chrome), extension and cdp.
     """
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
@@ -7852,7 +7852,7 @@ def dashboard_qr_cmd(
         "--output",
         "-o",
         dir_okay=False,
-        help="PNG destination (default: the private AUA cache).",
+        help="PNG destination (default: the private AuA cache).",
     ),
     open_image: bool = typer.Option(
         True,
@@ -8194,7 +8194,7 @@ def config_secret(
     """Open a private Save/Cancel dialog and return JSON status without the secret.
 
     No device or session is required. The dialog opens on this host. Saving .env does not
-    load it into AUA or the shell; the consuming program must load that file as data.
+    load it into AuA or the shell; the consuming program must load that file as data.
     """
     import json
 
@@ -8680,7 +8680,7 @@ def teardown_cmd(
         help="Confirm discard: archive undo evidence without restoring the device.",
     ),
 ) -> None:
-    """Show or undo persistent device changes AUA is still holding on your behalf.
+    """Show or undo persistent device changes AuA is still holding on your behalf.
 
     A proxy, an offline network, a moved clock and disabled animations all outlive the agent
     that set them: they are device-global settings, and an agent is a process that can be
@@ -9689,7 +9689,7 @@ api_map_app = typer.Typer(
     name="map",
     help=(
         "Versioned API maps: per client version, a schema of what it needs back and the flows it "
-        "runs. The agent writes them from the client's source at the release tag; AUA finds tags, "
+        "runs. The agent writes them from the client's source at the release tag; AuA finds tags, "
         "diffs versions, reports what is unmapped and freezes released versions."
     ),
     invoke_without_command=True,
@@ -9805,7 +9805,7 @@ def prepare_start_cmd(
     app_pkg: str = typer.Option(..., "--app", "--package", help="Package under test."),
     context: str | None = typer.Option(None, "--context", help="Feature-flag context scope."),
 ) -> None:
-    """Ask the calling agent only what AUA cannot work out for itself."""
+    """Ask the calling agent only what AuA cannot work out for itself."""
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         import json
@@ -9920,7 +9920,7 @@ def prepare_run_cmd(
         None, "--timeout", help="Give up on the controller after this many seconds."
     ),
 ) -> None:
-    """Run a prepared scenario. AUA drives it when a controller is configured, else you do."""
+    """Run a prepared scenario. AuA drives it when a controller is configured, else you do."""
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         import json
@@ -11741,7 +11741,7 @@ def run_exec_cmd(
     ctx: typer.Context,
     path: Path = typer.Argument(..., help="Run file created by `aua run init`."),
 ) -> None:
-    """Run an existing AUA command once: run exec PATH -- session start --goal ..."""
+    """Run an existing AuA command once: run exec PATH -- session start --goal ..."""
     import json
 
     from .agent_results import normalize_result

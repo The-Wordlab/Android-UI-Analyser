@@ -1,6 +1,6 @@
 # Models and keys
 
-Every hosted model call AUA makes goes through one module, `src/android_ui_analyser/llm_route.py`.
+Every hosted model call AuA makes goes through one module, `src/android_ui_analyser/llm_route.py`.
 A call names its model the way OpenRouter does (`openai/gpt-6-luna`), and the route is chosen from
 the keys that exist:
 

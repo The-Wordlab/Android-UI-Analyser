@@ -3,7 +3,7 @@
 The `web` platform tests websites, web apps and supported browser-based desktop surfaces through
 the same semantic interface as Android and iOS: `analyze`, `has`, waits, stable-id actions,
 screenshots, flows, maps and goal sessions. It uses the rendered DOM and accessibility semantics,
-so application frameworks do not need a dedicated AUA integration. Console/network diagnostics
+so application frameworks do not need a dedicated AuA integration. Console/network diagnostics
 and agent-owned sessions belong to this shared web platform.
 
 Choose a connection for the surface under test:
@@ -11,10 +11,10 @@ Choose a connection for the surface under test:
 | Surface | Connection | Session behavior |
 |---|---|---|
 | HTTP(S) websites, local development apps, SPAs and PWA pages | `isolated`, with `browser: chromium`, `firefox` or `webkit` | Separate leased contexts for concurrent agents; storage/network controls and traces |
-| Your own logged-in Chrome | `existing-chrome` | A tab AUA opens in your Chrome profile |
+| Your own logged-in Chrome | `existing-chrome` | A tab AuA opens in your Chrome profile |
 | An existing Chromium browser or Electron window exposing local CDP | `existing-cdp` | One exact HTTP(S)/file page, preserving the running app |
 
-All three paths return the same AUA elements and action observations. CDP attachment is one
+All three paths return the same AuA elements and action observations. CDP attachment is one
 transport within web support. Other desktop wrappers and embedded WebViews need a compatible
 automation adapter; rendering HTML alone does not make them attachable. Native dialogs, custom
 app URL schemes and guest WebView targets are outside the current CDP contract. On a Mac,
@@ -38,12 +38,12 @@ python -m playwright install chromium
 ```
 
 The `web` extra installs Playwright 1.66 or later, which `existing-chrome` needs; cancellable
-reads alone work from 1.63. AUA supports the reorganized 1.65.2
+reads alone work from 1.63. AuA supports the reorganized 1.65.2
 transport without requiring the older private `Connection._abort` method. The public sync
 wrappers retain version-specific defaults and handle conversion; deadline cancellation drains
 the corresponding protocol replies before returning.
 
-The 1.65.2 compatibility repair was checked with an isolated local fixture through AUA:
+The 1.65.2 compatibility repair was checked with an isolated local fixture through AuA:
 session start, stable-ID increment with confirmed arrival, iframe discovery and bounded wait,
 an absent-predicate timeout, subsequent uncached read, and session cleanup. Screenshots were
 inspected. Regression coverage includes older-version rejection and cancelled reply draining;
@@ -58,7 +58,7 @@ aua --platform web --serial https://example.test/app --format compact analyze
 aua --platform web --serial https://example.test/app tap-and-analyze --rid continue
 ```
 
-As with every AUA global option, `--platform` and `--serial` go before the subcommand. For a
+As with every AuA global option, `--platform` and `--serial` go before the subcommand. For a
 project, configuration is less repetitive:
 
 ```yaml
@@ -83,7 +83,7 @@ platforms:
     # proxy_password_env: AUA_WEB_PROXY_PASSWORD
 ```
 
-`platforms.web.url` is an alternative to `device.serial`. AUA accepts only absolute HTTP(S)
+`platforms.web.url` is an alternative to `device.serial`. AuA accepts only absolute HTTP(S)
 URLs and refuses credentials embedded in a URL. Do not put secret query parameters in the target
 URL: target identities appear in local lease and journal metadata. Use a private Playwright
 `storage_state` file for authentication.
@@ -131,7 +131,7 @@ second client. `AUA_FAST_COMPACT=1` requests the compact response.
 On a page with labelled controls, automatic text recognition waits up to 500 ms by
 default after capturing the image. Adjust `timeouts.hierarchy_ocr_ms` in the top-level
 configuration for slower machines. The vision timeout and any shorter read deadline
-still apply. If recognition stalls, AUA returns the DOM and skips additional hierarchy
+still apply. If recognition stalls, AuA returns the DOM and skips additional hierarchy
 OCR jobs until the worker finishes. It discards late text. When the DOM has no labels
 or you explicitly request OCR, recognition can use the full vision timeout.
 
@@ -161,7 +161,7 @@ platforms:
 ```
 
 Run `aua --config /absolute/path/web.yaml session start --goal "Check the catalog" --headed`.
-Each slot is a separate browser context in its own warm daemon. AUA's normal lease registry
+Each slot is a separate browser context in its own warm daemon. AuA's normal lease registry
 assigns a free slot to the calling agent and keeps later commands on that target. The session
 records its owner and target; finish releases only that lease. Start each agent with a distinct
 agent process, or the usual per-worker `AUA_CACHE__DIR` when workers share an ancestor process.
@@ -176,7 +176,7 @@ stable for a configured URL, even when the page navigates. A URL passed as `--se
 explicit, exclusive target for backward compatibility. Attached modes below are also exclusive;
 they never create a replacement window when the configured target is leased.
 
-When an isolated slot is reclaimed after an abandoned session, AUA creates a fresh runtime before
+When an isolated slot is reclaimed after an abandoned session, AuA creates a fresh runtime before
 the new agent's first observation. The previous agent's storage, network controls and diagnostic
 buffer do not carry over. Attached modes reconnect their transport while preserving the user's
 existing app or browser profile.
@@ -197,7 +197,7 @@ platforms:
     headless: true
 ```
 
-Each directory must contain `manifest.json`. Relative paths resolve from AUA's working
+Each directory must contain `manifest.json`. Relative paths resolve from AuA's working
 directory; absolute paths make daemon launches repeatable. Paths containing commas are refused.
 Run `playwright install chromium`: extensions use Playwright's bundled Chromium with its
 `chromium` channel, which supports extensions in headless mode. Installed Chrome/Edge, custom
@@ -211,9 +211,9 @@ extension ID from `chrome-extension://<id>/worker.js` and use `open-and-analyze
 chrome-extension://<id>/popup.html` (with the actual popup path from the manifest) to inspect
 the popup as a page. This tests its document, not the browser toolbar button. An extension
 without a background worker has no worker row; its content scripts and any tabs it opens are
-still usable through the normal AUA surface.
+still usable through the normal AuA surface.
 
-AUA asks the Playwright driver to create and own a unique temporary persistent profile. No
+AuA asks the Playwright driver to create and own a unique temporary persistent profile. No
 profile-path option is accepted, and the user's browser profile is never opened. Closing the
 context, stopping the daemon, or disconnecting the client removes the owned profile. Normal
 actions retain the extension's login/storage for the warm daemon's lifetime.
@@ -232,9 +232,9 @@ Use the extension mode when a task needs a login or browser state that already e
 normal Chrome profile. Isolated Playwright remains the default and is still the right mode for
 repeatable QA, storage/network controls, and untrusted automation.
 
-AUA attaches through Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+AuA attaches through Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 and needs `android-ui-analyser[web]` (Playwright 1.66 or later; no browser download). Install the
-extension in the Chrome profile AUA should use; `aua browser extension install` opens its Web
+extension in the Chrome profile AuA should use; `aua browser extension install` opens its Web
 Store page. Then configure:
 
 ```yaml
@@ -252,17 +252,17 @@ platforms:
     click_timeout_ms: 1800
 ```
 
-On session start AUA opens `url` in a fresh tab. When prompted to approve the connection,
+On session start AuA opens `url` in a fresh tab. When prompted to approve the connection,
 leave every existing tab and group unselected so the extension supplies one blank tab in an
-**AUA** group. AUA stops if the extension supplies zero tabs, multiple tabs or a nonblank tab.
+**AuA** group. AuA stops if the extension supplies zero tabs, multiple tabs or a nonblank tab.
 Keep the same session and use `aua open-and-analyze <url>` to visit other pages. Initial navigation waits
 for DOMContentLoaded. Check the observation contract or assert a visible result before acting.
 `attach_timeout_ms` is capped at 45 s.
 
 Chrome asks you to approve every new connection. To skip that, export the token the extension
-shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AUA runs in (for example your shell
-profile); AUA then connects without asking and keeps its tab in the background. Never put the
-token in AUA's config. On macOS AUA hands the connect page to Chrome through Launch Services
+shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AuA runs in (for example your shell
+profile); AuA then connects without asking and keeps its tab in the background. Never put the
+token in AuA's config. On macOS AuA hands the connect page to Chrome through Launch Services
 (`open -a "Google Chrome"`), because a Chrome that a terminal starts cannot read its own profile.
 
 `session finish` and daemon shutdown try to close the original tab. Token-assisted sessions
@@ -271,21 +271,21 @@ an ungrouped tab so dragging a personal tab into a group cannot enroll it in cle
 personal work in independent tabs. Interactive approval leaves group cleanup disabled because
 the picker can include existing tabs. If the driver loses the target, finish reports when
 closure is unconfirmed. Check `cleanup[].result.tab_close_confirmed` on the
-`browser_session_restore` entry. Verify the last action before starting another session. AUA never
+`browser_session_restore` entry. Verify the last action before starting another session. AuA never
 replays the action or picks another tab based on its address.
 
 Chrome can briefly report a closed target while the tab remains open. On the
-same connection, AUA allows up to 700 ms of the remaining read budget for
+same connection, AuA allows up to 700 ms of the remaining read budget for
 the extension to return a single matching page. It checks the original
 navigation entry and document time origin in Playwright's isolated script world.
-An identical URL by itself is insufficient. AUA discards old element handles
+An identical URL by itself is insufficient. AuA discards old element handles
 and can repeat a passive read on the recovered page.
 
-If a semantic click loses its reply, AUA also checks for a trusted click on
+If a semantic click loses its reply, AuA also checks for a trusted click on
 the intended control and point. This check is temporary and records no page
 content. Delivery alone cannot confirm a save. Use `until` to verify the result.
 For `web_click_unconfirmed`, inspect `error.observation` when available.
-AUA keeps `retry_safe: false` even when the new screen looks correct. It can
+AuA keeps `retry_safe: false` even when the new screen looks correct. It can
 look up an `el:` handle once more if the driver confirms that the connection
 was restored before any input was attempted.
 For `web_target_closed` or `web_extension_disconnected`, check the original
@@ -294,18 +294,18 @@ tab before starting a new session.
 When a native modal or a focused ARIA modal opens, the observation includes
 its controls and embedded frames. Background controls return when the modal
 closes. Modeless panels keep surrounding controls visible. In existing Chrome,
-AUA allows up to 200 ms on the first observation of a new modal for embedded
+AuA allows up to 200 ms on the first observation of a new modal for embedded
 content to move its controls, then reads the positions again. This check
 respects the caller's deadline.
 
-**Background recording** is off by default for both attached modes. AUA still
+**Background recording** is off by default for both attached modes. AuA still
 checks the live DOM before a click, reads pixels for visual evidence when needed
 and can return a screenshot of the resulting page. To opt in to the rolling
 recorder, set both `capture.enabled: true` and `capture.attached_browser: true`.
 The isolated browser keeps its usual recording defaults. The session evidence
 setting controls exported artifacts separately from the recorder.
 
-On high-resolution displays, AUA captures native pixels from the Chrome
+On high-resolution displays, AuA captures native pixels from the Chrome
 extension and resizes the result locally to the coordinates of the visible
 page. A capture during a window resize can be unavailable. Browser screenshots
 preserve the current caret and animation state, so two screenshots may differ
@@ -313,13 +313,13 @@ while an animation is running.
 
 Attached mode intentionally has a narrower authority boundary:
 
-- AUA drives only the tab it opened. Your other tabs are never touched, and `browser pages`
+- AuA drives only the tab it opened. Your other tabs are never touched, and `browser pages`
   reports only that tab.
-- AUA cannot export/clear storage or cache, read cookies, reset the profile, change
+- AuA cannot export/clear storage or cache, read cookies, reset the profile, change
   offline/throttle/proxy/CORS rules, mock traffic, record HAR, or start a Playwright trace. Those
   calls return `platform_capability_unsupported`. The extension itself also refuses cookie writes
   and permission grants.
-- Goal sessions do not snapshot or restore the personal profile. Maps retain AUA's existing
+- Goal sessions do not snapshot or restore the personal profile. Maps retain AuA's existing
   redacted structural skeleton; dynamic page content and form values are not made durable.
 - Page actions are real user actions. Review any operation that posts, sends, buys, deletes,
   follows, or otherwise changes external state just as you would when driving the UI yourself.
@@ -342,7 +342,7 @@ platforms:
     page_url: file:///absolute/path/to/example-app/index.html
 ```
 
-Use the same `session start`, semantic actions and `session finish` commands. AUA reuses the
+Use the same `session start`, semantic actions and `session finish` commands. AuA reuses the
 running app's window, preload bridge, login and workspace. It does not launch or restart the app,
 open pages, change its viewport, restore storage, or close it at finish. Exactly one matching
 HTTP(S)/file page is required; ambiguous or missing windows return a typed error. Once attached,
@@ -360,13 +360,13 @@ logs, Node requests and child-process output need separate instrumentation.
 
 In isolated mode, Playwright owns browser launch, navigation, input, and the native viewport
 screenshot. Extension and CDP attachment use Playwright against the attached page. Both provide navigation, trusted input, a DOM snapshot and the native
-viewport screenshot. AUA then uses the same layered perception stack as
+viewport screenshot. AuA then uses the same layered perception stack as
 its device adapters:
 
 1. A DOM/ARIA snapshot supplies roles, accessible names and descriptions, visible text, state,
    stable test ids, parent relationships, and viewport-clipped bounds.
-2. AUA normalizes those nodes into its existing response model and stable selector history.
-3. `analyze --source auto` can reuse AUA's configured OCR, detector, and grounding providers on
+2. AuA normalizes those nodes into its existing response model and stable selector history.
+3. `analyze --source auto` can reuse AuA's configured OCR, detector, and grounding providers on
    the Playwright screenshot for canvas, WebGL, image text, or incomplete accessibility markup.
 4. The merged observation feeds the same memory, maps, flows, waits, and session evidence used by
    Android and iOS.
@@ -375,11 +375,11 @@ This split is deliberate: browser-native semantics stay the cheap primary source
 vision remains a fallback rather than replacing exact DOM evidence. Chromium-specific DevTools
 features are not required, so the core contract also works with Firefox and WebKit.
 
-## What AUA sees
+## What AuA sees
 
-- AUA intersects each element with the viewport and its clipping containers. Fully clipped
+- AuA intersects each element with the viewport and its clipping containers. Fully clipped
   descendants and transparent subtrees are omitted from the hierarchy used by `has` and waits.
-- A semantic tap checks which control can receive the pointer. If the center is covered, AUA
+- A semantic tap checks which control can receive the pointer. If the center is covered, AuA
   looks for an exposed point. The hierarchy marks a blocked control with `pointer_blocked`.
   Tapping it returns a failed action so the caller can inspect or dismiss the obstruction. Explicit `--point` taps use the supplied coordinates.
 - `data-testid`, `data-test-id`, `data-test`, then HTML `id` become `resource_id`, so `--rid`
@@ -389,7 +389,7 @@ features are not required, so the core contract also works with Firefox and WebK
 - A container that overflows along one axis only is a scroll target for that axis only. A wide
   `<pre>` or table that scrolls sideways does not catch a `scroll`, `scroll-to` or `swipe` going
   up or down the page; a sideways swipe still scrolls it.
-- AUA traverses open shadow roots. Isolated and CDP sessions also traverse visible iframe
+- AuA traverses open shadow roots. Isolated and CDP sessions also traverse visible iframe
   documents and map their controls through each frame’s content box into page coordinates.
   `browser pages` reports the frame URL/name alongside each tab.
 - Screenshots use the browser viewport at device scale factor 1, so DOM bounds and screenshot
@@ -397,23 +397,23 @@ features are not required, so the core contract also works with Firefox and WebK
 - `screen.package` is the page hostname and `screen.activity` is its path/query, preserving the
   existing output contract without exposing the complete URL as app identity.
 
-AUA intentionally keeps its semantic selector contract rather than exposing CSS/XPath. Test ids,
+AuA intentionally keeps its semantic selector contract rather than exposing CSS/XPath. Test ids,
 accessible names, and visible text make flows portable and force the tested page to remain usable
 through its accessibility surface.
 
 ## Browser lifetime and authentication
 
-The default warm AUA daemon owns the browser context, so successive commands in one session share
+The default warm AuA daemon owns the browser context, so successive commands in one session share
 page state, cookies, session storage, and local storage. The context is isolated and discarded when
 the daemon/runtime closes. If daemon mode is disabled, each standalone CLI invocation starts at the
 configured URL; use one `flow run` call for a multi-step journey.
 
 In an isolated browser, `platforms.web.storage_state` accepts a plain Playwright
-state file or an AUA test browser export. An AUA export also restores the tab's
+state file or an AuA test browser export. An AuA export also restores the tab's
 session storage before the first page script. The configured start URL must
 match the saved scheme, host and port. Its path may differ. The restore runs
 once per new context. Reloading after sign-out leaves cleared tab values alone.
-An explicit `browser storage-import` of an AUA file opens its saved address.
+An explicit `browser storage-import` of an AuA file opens its saved address.
 
 For manual sign-in, use a dedicated visible browser with a test account.
 Disable recording and avoid traces and HAR capture while entering credentials.
@@ -423,14 +423,14 @@ source control and logs. They may grant access to the entire test account.
 Delete them after use. Some sites require a fresh sign-in in a new browser.
 Attached Chrome and CDP tabs do not support storage export.
 
-AUA does not update the seed file. A goal session snapshots cookies, local
-and IndexedDB state, session storage, the current URL and AUA browser controls.
+AuA does not update the seed file. A goal session snapshots cookies, local
+and IndexedDB state, session storage, the current URL and AuA browser controls.
 `session finish` recreates the context from that baseline and clears the HTTP
 cache. A reset also reuses the configured seed. Remove the setting to start
 with a clean context.
 
 Snapshots also preserve the origin-private file system (OPFS) in Chromium and Firefox. Playwright's
-ephemeral WebKit contexts do not support OPFS; AUA omits it there while preserving cookies,
+ephemeral WebKit contexts do not support OPFS; AuA omits it there while preserving cookies,
 local/session storage and IndexedDB. Tests that require OPFS need a browser that provides it.
 
 ## Browser lab controls
@@ -470,7 +470,7 @@ message preceded the driver's return. Requests already in flight cannot
 confirm a new click. A standalone wait can watch an earlier request finish.
 
 For repeated clicks, an old "Saved" label can stay visible during a new
-request. AUA waits through a busy indicator and allows briefly for a disabled
+request. AuA waits through a busy indicator and allows briefly for a disabled
 submit control. If the condition already held and the page stays unchanged,
 `await_outcome` reports the literal match while `observation_contract.readiness`
 is `unconfirmed`. Check the actual request path and expected HTTP status in
@@ -570,12 +570,12 @@ dispatching. The profile does not select the platform or grant capabilities: use
 or a web config, and unsupported adapter operations retain their explicit capability errors.
 
 - Logs include console records, page exceptions, requests, responses, failed requests, and
-  WebSocket opens. They also feed AUA's existing `device.logs`/per-action diagnostic path.
+  WebSocket opens. They also feed AuA's existing `device.logs`/per-action diagnostic path.
 - Storage inspection covers cookies, local/session storage, IndexedDB, CacheStorage, and service
   worker registrations. Values are withheld unless explicitly requested. Exports refuse to
   overwrite a file.
 - CORS handling is scoped to target host globs and an allowed origin. It rewrites only matching
-  responses/preflights; AUA never launches Chrome with global web-security disabled.
+  responses/preflights; AuA never launches Chrome with global web-security disabled.
 - Proxy changes recreate only this isolated browser context and preserve its storage/session
   state. Passwords are accepted through an environment-variable name, never printed in status.
 - Bandwidth limits use Chromium DevTools. Firefox/WebKit support offline and latency controls but
@@ -594,7 +594,7 @@ or a web config, and unsupported adapter operations retain their explicit capabi
 | `app.links` for HTTP(S), URL-aware maps/flows, iframe DOMs, popups/tabs | device shell, recording, clipboard and location |
 | cookies, local/session storage, IndexedDB, CacheStorage, service workers | native database/datastore and feature-flag services |
 | offline, throttle, scoped CORS, context proxy, HAR and request mocks in isolated mode | profile-wide storage/network controls in attached mode |
-| browser traces and shared AUA screenshots/OCR/detection/grounding | physical-device controls and native radio profiles |
+| browser traces and shared AuA screenshots/OCR/detection/grounding | physical-device controls and native radio profiles |
 | Chromium, Firefox, WebKit isolated; existing Chrome/Chromium tab on macOS/Linux | Chromium-only bandwidth shaping when using Firefox/WebKit |
 
 Unsupported operations return `platform_capability_unsupported`; web never imports or falls back to
@@ -611,6 +611,6 @@ when another adapter does not provide them.
 | A control has no stable `rid:` | Add `data-testid` or an HTML `id`; text/ARIA labels still receive semantic stable keys. |
 | A service worker bypasses a mock/HAR rule | Configure `service_workers: block` for deterministic request interception. |
 | Bandwidth throttling is rejected | Use Chromium, or keep only `--latency-ms` on Firefox/WebKit. |
-| `web_extension_unavailable` | Install the Playwright Extension in the configured `chrome_profile` and approve AUA when Chrome asks, or export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. |
-| `web_extension_tab_missing` | When approving AUA, leave existing tabs and groups unselected. The extension must supply one blank tab. |
+| `web_extension_unavailable` | Install the Playwright Extension in the configured `chrome_profile` and approve AuA when Chrome asks, or export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. |
+| `web_extension_tab_missing` | When approving AuA, leave existing tabs and groups unselected. The extension must supply one blank tab. |
 | `web_extension_disconnected` or `web_target_closed` with existing Chrome | A debugger disconnect can leave the tab visible. Finish the current session, check the last action and any remaining tab before starting another. |

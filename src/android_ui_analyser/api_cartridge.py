@@ -71,7 +71,7 @@ def load(path: str | Path, _within: tuple[Path, ...] = ()) -> dict[str, Any]:
         raise UsageError(f"{p} is not valid YAML: {exc}") from exc
     if not isinstance(doc, dict) or doc.get("cartridge") != FORMAT:
         raise UsageError(
-            f"{p} is not an AUA API cartridge",
+            f"{p} is not an AuA API cartridge",
             hint=f"The file must start with `cartridge: {FORMAT}`; see `aua api sample`.",
         )
     steps = doc.get("steps")
@@ -843,7 +843,7 @@ def write_expect(path: str | Path, shapes: dict[str, dict[str, Any]]) -> None:
         if not isinstance(tail, dict) or set(tail) != {"expect"}:
             raise UsageError(
                 f"`expect:` is not the last key in {p}",
-                hint="Move it to the end of the file so AUA can rewrite it.",
+                hint="Move it to the end of the file so AuA can rewrite it.",
             )
         head = text[: match.start()]
         if head.endswith(_EXPECT_HEADER):

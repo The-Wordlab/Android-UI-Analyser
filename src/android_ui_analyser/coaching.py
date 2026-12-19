@@ -369,7 +369,7 @@ def _append(result: Any, advice: dict[str, str]) -> Any:
             result.advice = rows
         return result
     note = getattr(result, "note", None)
-    message = f"AUA efficiency: {advice['message']} Next: {advice['recommended_call']}"
+    message = f"AuA efficiency: {advice['message']} Next: {advice['recommended_call']}"
     if not note or message not in str(note):
         with contextlib.suppress(Exception):
             result.note = f"{note} {message}".strip() if note else message

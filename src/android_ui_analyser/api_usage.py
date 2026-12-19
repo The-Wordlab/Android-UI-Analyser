@@ -41,7 +41,7 @@ from .atomic import atomic_write_text
 from .errors import UsageError
 
 AGENT_BRIEF = (
-    "Each finding is a backend change that the listed client versions may feel. AUA matched "
+    "Each finding is a backend change that the listed client versions may feel. AuA matched "
     "routes, not the fields each client reads, so classify every finding for every listed "
     "client version:\n"
     "- decode_fails: the version's model cannot take the new shape — a non-optional field "

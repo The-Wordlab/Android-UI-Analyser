@@ -314,7 +314,7 @@ def _job_sleep(self: Engine, seconds: float) -> None:
 
 def _job_requires_warm_transport(self: Engine) -> None:
     raise UsageError(
-        "background jobs require a warm AUA daemon or MCP server",
+        "background jobs require a warm AuA daemon or MCP server",
         hint="Enable the daemon and retry, or use the normal foreground wait command.",
     )
 

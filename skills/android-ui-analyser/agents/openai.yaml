@@ -1,6 +1,6 @@
 interface:
-  display_name: "AUA — Android, iOS and web"
-  short_description: "Test Android, iOS simulator and web UIs with AUA"
-  default_prompt: "Use $android-ui-analyser to verify the requested UI behavior on the correct platform."
+  display_name: "AuA"
+  short_description: "Test Android, iOS simulator, Mac and web UIs with AuA"
+  default_prompt: "Use $android-ui-analyser to verify this UI with AuA."
 policy:
   allow_implicit_invocation: true

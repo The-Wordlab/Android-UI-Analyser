@@ -49,16 +49,16 @@ def load_state(
             _origin(url)
         return payload, {}, url
     if payload.get("format") not in (None, "aua-web-storage/1"):
-        raise ConfigError("Unsupported AUA browser storage format.")
+        raise ConfigError("Unsupported AuA browser storage format.")
     state = payload["storage_state"]
     session = payload.get("session_storage", {})
     if not isinstance(state, dict) or not isinstance(session, dict) or not all(
         isinstance(v, str) for v in session.values()
     ):
-        raise ConfigError("Invalid AUA browser storage data.")
+        raise ConfigError("Invalid AuA browser storage data.")
     saved_url = payload.get("url")
     if not isinstance(saved_url, str) or not saved_url:
-        raise ConfigError("The AUA browser storage file has no source URL.")
+        raise ConfigError("The AuA browser storage file has no source URL.")
     origin = _origin(saved_url)
     if startup and origin != _origin(url):
         raise ConfigError("The stored browser session belongs to a different origin.")

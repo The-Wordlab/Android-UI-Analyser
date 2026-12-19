@@ -374,7 +374,7 @@ def test_config_init_writes_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert result.exit_code == 0, result.stderr
     written = Path(result.stdout.strip())
     assert written.is_file()
-    assert "android-ui-analyser configuration" in written.read_text()
+    assert "AuA configuration" in written.read_text()
     # Second run without --force does not overwrite.
     again = runner.invoke(app, ["config", "init"])
     assert again.exit_code == 0

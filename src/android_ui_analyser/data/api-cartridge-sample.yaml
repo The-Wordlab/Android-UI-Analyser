@@ -1,4 +1,4 @@
-# AUA API cartridge: the requests a client app sends to its backend, replayed with no device.
+# AuA API cartridge: the requests a client app sends to its backend, replayed with no device.
 #
 # This sample is a fictional notes app. To write one for your app, read its networking code:
 #   - the API declarations (Retrofit interfaces, URLSession/Alamofire endpoints, fetch calls)

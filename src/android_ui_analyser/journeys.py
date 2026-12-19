@@ -186,7 +186,7 @@ def journey_report(state: SessionState, data: dict[str, Any]) -> dict[str, Any]:
             "instruction": current["instruction"],
             "arguments": {"session_id": state.session_id},
             "reason": (
-                "Execute the instruction using AUA actions, then check the authored assertions."
+                "Execute the instruction using AuA actions, then check the authored assertions."
                 if tool == "journey_check" else
                 "Inspect the current screenshot, then record concrete facts and its fingerprint; "
                 "this is an agent assessment, not an automated assertion."

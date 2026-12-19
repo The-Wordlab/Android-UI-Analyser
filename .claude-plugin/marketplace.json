@@ -1,15 +1,15 @@
 {
   "name": "the-wordlab",
   "owner": {
-    "name": "AUA maintainers"
+    "name": "AuA maintainers"
   },
-  "description": "Claude Code plugin for the `aua` CLI",
+  "description": "AuA for Claude Code",
   "plugins": [
     {
       "name": "android-ui-analyser",
       "source": "./",
-      "displayName": "Android UI Analyser",
-      "description": "Drive and inspect an Android app's UI via the `aua` CLI — act on stable element IDs, not pixels. Hierarchy-first, with OCR/detection/grounding vision fallbacks.",
+      "displayName": "AuA",
+      "description": "Use AuA to inspect, operate and test Android, iOS, Mac and web interfaces.",
       "version": "0.64.0",
       "author": {
         "name": "Eiliya"

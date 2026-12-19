@@ -2,7 +2,7 @@
 
 The optional agent wrapper keeps a CLI goal's configuration and caller context together and
 gives CLI and MCP integrations one response shape. It helps callers distinguish a command
-failure from an empty screen and use observations already returned by AUA.
+failure from an empty screen and use observations already returned by AuA.
 
 Existing CLI commands and MCP responses keep their current behavior unless explicitly opted in.
 
@@ -23,7 +23,7 @@ An incomplete finish remains incomplete under the wrapper.
 
 `run init` only writes private host files. It does not connect, lease, observe or provision a
 target. It freezes the effective configuration and observation defaults, creates an isolated
-AUA cache, and retains the shared lease registry. `session start` is the first executable goal
+AuA cache, and retains the shared lease registry. `session start` is the first executable goal
 command; it selects or provisions the target and supplies the goal session, target and owner.
 
 Put run-wide `--config`, `--profile`, `--owner`, `--platform`, `--serial`, `--needs` and
@@ -32,7 +32,7 @@ Put per-call options after `run exec PATH --`; they cannot replace the saved con
 owner, platform, target or capability requirements (`--needs`), disable leasing, or request
 a non-JSON output format.
 Child commands execute from the directory where the run was initialized, including resolution
-of relative paths in their arguments. Changing ambient AUA configuration overrides does not
+of relative paths in their arguments. Changing ambient AuA configuration overrides does not
 redirect the saved run. Non-configuration values such as `AUA_TOKEN` remain available from
 the current environment and are not saved in the run file.
 
@@ -84,7 +84,7 @@ When visual inspection is needed, open the returned `observation_contract.image_
 `observation.meta.raw_image`; over `aua mcp --http` fetch `observation.meta.raw_image_url`
 instead. MCP results no longer attach the frame as an image block. The wrapper does not read image files, capture
 another screen, maintain a second UI cache, substitute an earlier observation, or retry a
-command. AUA's normal capture, journal and artifact settings still apply.
+command. AuA's normal capture, journal and artifact settings still apply.
 
 The private run file and sibling configuration directory contain configuration and identity,
 not saved process environments or wrapper-cached responses. Provider secrets remain referenced

@@ -252,7 +252,7 @@ class IncompatiblePlatformPluginError(ConfigError):
         super().__init__(
             f"platform plugin {platform!r} declares API version {actual!r}; expected {expected}",
             hint=(
-                "Install a plugin release compatible with this AUA version, or update the "
+                "Install a plugin release compatible with this AuA version, or update the "
                 "adapter's platform_api_version declaration."
             ),
         )

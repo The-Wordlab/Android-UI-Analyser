@@ -9,11 +9,11 @@ path and waits for them to exit. A complete export permits removal of target art
 partial salvage and unverified cleanup keep the originals and undo.
 
 `aua record stop journey.mp4` saves a playable MP4 at `journey.mp4`. The response's
-`detail` continues to name that MP4; `recording` includes the coverage metadata. AUA also
+`detail` continues to name that MP4; `recording` includes the coverage metadata. AuA also
 retains the original native files in `journey.mp4.segments/` and a sidecar report at
 `journey.mp4.recording.json`. One segment is copied byte for byte. Multiple segments use
 optional host `ffmpeg`, discovered on PATH, to concatenate in index order with bitstream
-copy. AUA does not install it. Export uses local files, no shell, and a bounded timeout.
+copy. AuA does not install it. Export uses local files, no shell, and a bounded timeout.
 
 The playable export preserves native timing within each segment, including encoded pauses.
 It joins captured media and **omits inter-segment wall-clock gaps**. Its duration is captured

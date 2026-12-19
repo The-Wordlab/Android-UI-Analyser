@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- The plugins, skills, MCP profiles, Chrome tab groups and CLI now use the
+  display name **AuA**. Existing commands, package names, plugin IDs and
+  configuration paths still work.
+
 ## [0.64.0] - 2026-12-19
 
 ### Changed

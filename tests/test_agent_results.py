@@ -377,7 +377,7 @@ def test_cli_syntax_error_retains_the_diagnostic_instead_of_suggesting_an_empty_
     assert out["ok"] is False
     assert out["error"] == {
         "code": "invalid_response",
-        "message": "AUA did not return JSON output.",
+        "message": "AuA did not return JSON output.",
         "exit_code": 2,
         "diagnostic": stderr,
     }

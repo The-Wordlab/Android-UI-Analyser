@@ -2208,7 +2208,7 @@ class Uiautomator2Device(AndroidRuntimeBase):
                     "screenrecord produced an incomplete MP4 (the moov box is missing)",
                     hint=(
                         f"The remote recording was kept at {remote}. Retry `aua record stop "
-                        "<path>`; AUA did not report or install the corrupt file as evidence."
+                        "<path>`; AuA did not report or install the corrupt file as evidence."
                     ),
                 )
             os.replace(partial, dest)
@@ -2365,7 +2365,7 @@ class Uiautomator2Device(AndroidRuntimeBase):
                 f"aua shell refuses {command!r}: it is unknown or may mutate device state",
                 code="shell_mutation_refused",
                 hint=(
-                    "`aua shell` is read-only by design. Use the structured AUA surface for "
+                    "`aua shell` is read-only by design. Use the structured AuA surface for "
                     "mutations so ownership, confirmation, verification, and cleanup remain "
                     "enforced (for example `aua app`, `aua install`, `aua network`, `aua flags`, "
                     "or an analyzed input action)."
@@ -2908,7 +2908,7 @@ def list_devices() -> list[DeviceInfo]:
         raise DeviceError(
             f"could not list devices: {exc}",
             hint=(
-                "Run `aua doctor`. AUA coordinates Android transport recovery; do not switch or "
+                "Run `aua doctor`. AuA coordinates Android transport recovery; do not switch or "
                 "release an existing lease because inventory is currently unknown."
             ),
         ) from exc

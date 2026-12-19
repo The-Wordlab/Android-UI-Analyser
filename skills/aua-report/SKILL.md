@@ -1,12 +1,12 @@
 ---
 name: aua-report
-description: Turn an AUA run's recording and screenshots into a page people can open (video player with chapters, screenshots that open larger with zoom, steps) and publish it on Drophere, public or limited to an email domain, with an expiry. Use when asked for test evidence, a report page, a pull-request evidence link, or to share what a run showed.
+description: Turn an AuA run's recording and screenshots into a page people can open (video player with chapters, screenshots that open larger with zoom, steps) and publish it on Drophere, public or limited to an email domain, with an expiry. Use when asked for test evidence, a report page, a pull-request evidence link, or to share what a run showed.
 ---
 
 # Evidence reports: a page people can open
 
 A verdict is a claim; a page with the recording and screenshots is what lets a person check it.
-How the page looks is up to you. AUA gives you the parts every report needs: this guide, a video
+How the page looks is up to you. AuA gives you the parts every report needs: this guide, a video
 player that seeks reliably, an image viewer that zooms, and a publish step that sets who can see the
 page before anything is uploaded, then checks the result.
 
@@ -18,7 +18,7 @@ page before anything is uploaded, then checks the result.
   1080 px wide and at most 2400 px tall, like Android Studio's Medium Phone or a Pixel 7. The
   720x1280 emulators that keep test runs fast make a report look cramped. If your session runs on
   another screen, finish it and start a new one for the recording.
-- Record with animations on. Emulators that AUA starts run with animations off so taps settle
+- Record with animations on. Emulators that AuA starts run with animations off so taps settle
   faster; recorded like that, every screen appears in a single frame and the clip plays like a
   slideshow. `--animations` turns them on, and `session finish` puts the old scales back. In a
   session that is already running, use `aua dev anim on` before recording and
@@ -36,7 +36,7 @@ page before anything is uploaded, then checks the result.
   of one frame per second misses short states and puts chapters up to a second off.
 - Leave out raw logs, HAR files, tokens, account, device and advertising ids, and anything
   personal. Quote only the few log lines that prove a point, with identifiers removed.
-- On a shared AUA server (`aua mcp --http`), save media under relative paths, fetch them with
+- On a shared AuA server (`aua mcp --http`), save media under relative paths, fetch them with
   `download_url` after `session_finish`, and build and publish the page on your own machine.
 - `session_finish` returns a `resources` block: duration, tool calls, the target's CPU time and
   memory, and the host's free memory and disk at start and finish. It can go into the report as
@@ -87,7 +87,7 @@ neither a `<video>` nor an `<img>` are left alone.
 
 ## 4. Check the page
 
-Open it in a browser before publishing, for example with AUA on the web platform. MP4 (H.264)
+Open it in a browser before publishing, for example with AuA on the web platform. MP4 (H.264)
 needs installed Chrome (`platforms.web.channel: chrome`); Playwright's own Chromium cannot play
 it. Check that the duration shows, the chapter marks sit on the timeline, tapping a step jumps
 there, a screenshot opens larger when clicked, and nothing spills over at phone width.

@@ -379,8 +379,9 @@ def test_codex_metadata_and_bundle_share_the_canonical_skill(tmp_path: Path) -> 
     parsed = yaml.safe_load(metadata)
     assert parsed["policy"]["allow_implicit_invocation"] is True
     interface = parsed["interface"]
-    for platform in ("Android", "iOS", "web"):
-        assert platform in interface["display_name"]
+    assert interface["display_name"] == "AuA"
+    assert "Call this tool AuA in chat." in guide.render_skill_markdown()
+    for platform in ("Android", "iOS", "Mac", "web"):
         assert platform in interface["short_description"]
     assert 25 <= len(interface["short_description"]) <= 64
     committed = Path(__file__).resolve().parents[1] / "skills/android-ui-analyser/agents/openai.yaml"

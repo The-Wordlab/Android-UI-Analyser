@@ -64,12 +64,12 @@ def controller_state(cfg: Config, *, environ: Mapping[str, str] | None = None) -
     if not controller.enabled:
         state["available"] = False
         state["reason"] = (
-            "controller.enabled is false; set it to run scenarios through AUA's own model"
+            "controller.enabled is false; set it to run scenarios through AuA's own model"
         )
     elif not command:
         state["available"] = False
         state["reason"] = (
-            "no controller found: this AUA was installed without `experiments/`, and "
+            "no controller found: this AuA was installed without `experiments/`, and "
             "controller.command is empty"
         )
     elif not str(env.get(controller.api_key_env, "")).strip():

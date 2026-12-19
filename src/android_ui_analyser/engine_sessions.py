@@ -468,7 +468,7 @@ def _session_start_impl(
                 raise DeviceError(
                     "could not enable Android animations for this session",
                     hint=(
-                        "AUA read the animation scales back and at least one was not 1.0. "
+                        "AuA read the animation scales back and at least one was not 1.0. "
                         "The saved pre-session values will be restored."
                     ),
                 )
@@ -556,7 +556,7 @@ def _session_start_impl(
                     code="launch_observation_mismatch",
                     hint=(
                         "The window may still be attaching. Re-run session start once the "
-                        "requested app is settled; AUA did not create a plan from this frame."
+                        "requested app is settled; AuA did not create a plan from this frame."
                     ),
                 )
     except Exception:
@@ -754,7 +754,7 @@ def _session_start_impl(
             "reason": (
                 "Run this once when finished. It restores only session-owned reversible "
                 "state, releases the device lease, and returns the efficiency review. "
-                "An AUA-started virtual target remains warm until its lease-gated idle timeout; "
+                "An AuA-started virtual target remains warm until its lease-gated idle timeout; "
                 "do not restore the network separately first."
             ),
         },
@@ -1869,7 +1869,7 @@ def _session_state(self: Engine, session_id: str | None = None) -> Any:
             )
     if state is None:
         raise UsageError(
-            "no active AUA goal session",
+            "no active AuA goal session",
             hint='Start one with `aua session start --goal "<goal>"`.',
         )
     self._session_id = state.session_id
@@ -1977,7 +1977,7 @@ def session_candidate_flow(
     if replay and not reset_flow:
         raise UsageError(
             "candidate replay needs an explicit reset flow",
-            hint="Pass --reset-flow NAME; AUA will not guess or mutate setup state.",
+            hint="Pass --reset-flow NAME; AuA will not guess or mutate setup state.",
         )
     state = self._session_state(session_id)
     candidate = self._session_candidate(state, name=name)
@@ -2233,7 +2233,7 @@ def session_finish(
                 "errors": [],
                 "hint": (
                     "The session is still active. Follow goal_progress.next_call, then carry "
-                    "goal_progress.checkpoint on the next AUA call and retry session finish. "
+                    "goal_progress.checkpoint on the next AuA call and retry session finish. "
                     "Use --allow-incomplete only to abandon the unfinished goal explicitly."
                 ),
             }
@@ -2386,7 +2386,7 @@ def session_finish(
                     if not retired:
                         errors.append({
                             "action": "owned_virtual_target_stop",
-                            "message": "the exact AUA-started virtual target was not stopped",
+                            "message": "the exact AuA-started virtual target was not stopped",
                         })
                 except AuaError as exc:
                     errors.append({"action": "owned_virtual_target_stop", "message": exc.message})
@@ -2467,9 +2467,9 @@ def session_finish(
             (
                 "session completed; session-owned state was restored, the lease was released, "
                 + (
-                    "and the exact AUA-started virtual target was stopped"
+                    "and the exact AuA-started virtual target was stopped"
                     if retired_started_target
-                    else "and any AUA-started virtual target was handed to the warm pool"
+                    else "and any AuA-started virtual target was handed to the warm pool"
                 )
                 if progress["done"]
                 else "session terminated, cleanup completed, and the lease was released; "

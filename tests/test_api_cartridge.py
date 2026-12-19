@@ -377,7 +377,7 @@ def test_save_expect_records_shapes_and_keeps_the_file_as_written(tmp_path: Path
     saved = path.read_text(encoding="utf-8")
 
     assert first["expect"].startswith("saved 4 response shapes")
-    assert saved.startswith("# AUA API cartridge")  # comments above the block survive
+    assert saved.startswith("# AuA API cartridge")  # comments above the block survive
     assert yaml.safe_load(saved)["expect"] == yaml.safe_load(text)["expect"]
     # Saving again rewrites the block instead of appending a second one.
     _run(path, NotesBackend(), save_expect=True)
@@ -442,7 +442,7 @@ def test_a_lone_placeholder_keeps_its_type_in_a_json_body(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("doc", "message"),
     [
-        ({"steps": []}, "not an AUA API cartridge"),
+        ({"steps": []}, "not an AuA API cartridge"),
         ({"cartridge": 1, "steps": []}, "has no steps"),
         ({"cartridge": 1, "steps": [{"id": "a", "method": "GET", "path": "x"}]}, "starts with `/`"),
         (

@@ -1865,7 +1865,7 @@ def back_until(
     if unsupported:
         raise UsageError(
             "back-until needs screen evidence, not off-screen evidence",
-            hint="Use text:, rid:, or desc: terms so AUA knows where Back arrived.",
+            hint="Use text:, rid:, or desc: terms so AuA knows where Back arrived.",
         )
     if not known_screen_target and not any(not term.negated for term in terms):
         raise UsageError(

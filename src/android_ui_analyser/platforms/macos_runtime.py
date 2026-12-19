@@ -165,7 +165,7 @@ class MacRuntime(TargetRuntime):
             )
         if _bundle(app) in DENIED_APPS:
             raise DeviceError(
-                f"AUA does not drive {app}",
+                f"AuA does not drive {app}",
                 code="app_not_allowed",
                 hint="Agents never drive terminals or agent apps. Launch or name the app under "
                 "test (`aua app launch <bundle-id>`, or platforms.macos.app).",
@@ -375,7 +375,7 @@ class MacRuntime(TargetRuntime):
             )
         if not self._allow_os_prompts:
             raise DeviceError(
-                f"a macOS permission prompt is open; AUA does not press {label or 'that'!r} "
+                f"a macOS permission prompt is open; AuA does not press {label or 'that'!r} "
                 "on its own",
                 code="os_prompt_needs_user",
                 hint="Ask the user, or set platforms.macos.allow_os_prompts: true to let agents "
@@ -452,7 +452,7 @@ class MacRuntime(TargetRuntime):
         observed = self._current()
         if observed.prompt is not None and _bundle(observed.prompt.owner) in PASSWORD_PROMPT_OWNERS:
             raise DeviceError(
-                "AUA never types into a macOS password prompt",
+                "AuA never types into a macOS password prompt",
                 code="os_password_refused",
                 hint="Ask the user to enter it.",
             )
@@ -490,7 +490,7 @@ class MacRuntime(TargetRuntime):
                 "Mac apps are launched without arguments", code="unsupported_capability"
             )
         if _bundle(app_id) in DENIED_APPS:
-            raise DeviceError(f"AUA does not drive {app_id}", code="app_not_allowed")
+            raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
         selector = ("--bundle-id", app_id) if "." in app_id else (app_id,)
         self._tools.peekaboo("app", "launch", *selector, "--foreground", "--wait-for-window")
         self._app = app_id
@@ -498,13 +498,13 @@ class MacRuntime(TargetRuntime):
 
     def stop_app(self, app_id: str) -> None:
         if _bundle(app_id) in DENIED_APPS:
-            raise DeviceError(f"AUA does not drive {app_id}", code="app_not_allowed")
+            raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
         self._tools.peekaboo("app", "quit", "--app", app_id)
         self._acted()
 
     def clear_app(self, app_id: str) -> str | None:
         raise DeviceError(
-            "AUA does not delete a Mac app's data",
+            "AuA does not delete a Mac app's data",
             code="unsupported_capability",
             hint="Reset the app's own state by hand or with its own reset option.",
         )

@@ -29,7 +29,7 @@ def tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="report_player",
             description=(
-                "Put AUA's video player and image viewer into HTML pages just before </body>; "
+                "Put AuA's video player and image viewer into HTML pages just before </body>; "
                 "running it again replaces the earlier copy. Every <video controls> becomes a "
                 "player that seeks from memory, elements with data-seek become chapters, and every "
                 "<img> opens larger with zoom when clicked. Over aua mcp --http, pages outside "
@@ -84,7 +84,7 @@ def dispatch(name: str, args: dict[str, Any], *, downloads: Path) -> dict[str, A
         return report.add_player(pages)
     if public_url:
         raise UsageError(
-            "report_publish does not run on a shared AUA server",
+            "report_publish does not run on a shared AuA server",
             hint=(
                 "Fetch the page's files with download_url and publish from your machine with "
                 "`aua report publish <folder>` or your own Drophere key."
@@ -110,6 +110,6 @@ def _player_link(workspace: Path, downloads: Path, public_url: str) -> dict[str,
         "inline": (
             "Download the file with the curl command, then put its contents in "
             "<script data-video-player>...</script> just before </body> of each page; "
-            "`aua report player PAGE` does that on a machine with AUA."
+            "`aua report player PAGE` does that on a machine with AuA."
         ),
     }

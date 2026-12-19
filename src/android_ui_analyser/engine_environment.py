@@ -71,7 +71,7 @@ def orientation_set(self: Engine, mode: str) -> ActionResult:
         if not previous or previous.casefold() == "unknown":
             raise UsageError(
                 "no saved orientation to restore",
-                hint="Change orientation through AUA first, then use `orientation set restore`.",
+                hint="Change orientation through AuA first, then use `orientation set restore`.",
             )
         with self._acting():
             runtime.set_orientation(previous)
@@ -208,7 +208,7 @@ def network_offline(self: Engine, *, verify: bool = True, timeout_ms: int = 10_0
             )
     if self._pending_device_change("radio_profile", serial=device.target_id) is not None:
         raise UsageError(
-            "a network profile recorded by AUA is active for this target",
+            "a network profile recorded by AuA is active for this target",
             hint="Run `aua network profile restore` on the original boot. If it is gone, inspect "
                  "`aua teardown status` and explicitly archive its stale undo with `aua teardown discard`.",
         )
@@ -797,7 +797,7 @@ def dev_anim(self: Engine, mode: str) -> dict[str, Any]:
         if not path.is_file():
             raise UsageError(
                 "no saved developer settings to restore",
-                hint="Change developer settings through AUA before asking to restore them.",
+                hint="Change developer settings through AuA before asking to restore them.",
             )
         # One write-ahead snapshot covers every developer knob AUA owns. Restoring only the
         # animation subset would forget the ledger while a prior `dev crashes` remained active.

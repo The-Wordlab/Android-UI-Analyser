@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from . import CHAT_NAME_INSTRUCTION
+
 
 @dataclass(frozen=True)
 class Capability:
@@ -46,7 +48,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "profiling",
         "Record system/Compose traces and capture HPROF or Perfetto JVM heaps on the leased "
-        "target alongside AUA actions; check devtools status/catalogue for prerequisites.",
+        "target alongside AuA actions; check devtools status/catalogue for prerequisites.",
         ("profile", "profiling", "slow", "performance", "jank", "heap", "memory leak", "perfetto", "recomposition"),
         5, "aua profile start --package <package> --output <trace>", "development_tool",
         risk="temporary device/app profiling changes",
@@ -64,7 +66,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "evidence_report",
         "Turn a run's recording and screenshots into a page people can open: read the guide, "
-        "add AUA's seekable video player with chapters and a zooming image viewer to your HTML, "
+        "add AuA's seekable video player with chapters and a zooming image viewer to your HTML, "
         "then publish the folder to Drophere, public or limited to email domains/addresses, with "
         "an expiry and a check.",
         ("report", "evidence page", "share", "publish", "drophere", "video player", "image viewer",
@@ -92,7 +94,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "prepare",
         "Agree what a test must prove with the agent that wrote the feature, then keep the "
-        "scenario: AUA asks only what it cannot know (build, sign-in, the pre-condition in terms "
+        "scenario: AuA asks only what it cannot know (build, sign-in, the pre-condition in terms "
         "the app stores, how to seed it, UI-only or end-to-end, what must be on screen), writes a "
         "contract whose every checkpoint quotes the answer it came from, and runs it on request.",
         (
@@ -287,7 +289,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         risk=(
             "emulator-only; needs audio-enabled AVD + [audio] extra; emulator 36.4.10 allows "
             "one injection attempt per boot; toggle is best-effort and assumes the same control "
-            "stays actively recording until AUA's STOP tap"
+            "stays actively recording until AuA's STOP tap"
         ),
     ),
     Capability(
@@ -453,10 +455,11 @@ def render_mcp_instructions(*, remote: bool = False) -> str:
         "prevents launch. This wrapper is available through the terminal, not an MCP exec tool. "
     )
     return (
+        f"{CHAT_NAME_INSTRUCTION} "
         "For new or just-implemented user-visible behavior with no prepared scenario, call "
         "prepare_start before leasing a device, answer with prepare_answer, then use prepare_run "
-        "for AUA's contract verdict and evidence. Use prepare_list to reuse an existing scenario. "
-        "Start Android, iOS, or web work with session_start(goal). It observes once and ranks a verified "
+        "for AuA's contract verdict and evidence. Use prepare_list to reuse an existing scenario. "
+        "Start Android, iOS, Mac or web work with session_start(goal). It observes once and ranks a verified "
         "goto, matching saved flow, proven deeplink, or manual analyzed action in that order. "
         "Use the returned recommended_call. For multi-phase goals, every result carries "
         "goal_progress; acknowledge a completed checkpoint with phase_done on the next tool "

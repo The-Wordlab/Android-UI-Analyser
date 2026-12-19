@@ -212,7 +212,7 @@ def status(config: Config) -> dict[str, Any]:
         },
         "queue": [_public(item) for item in waiting],
         "hint": (
-            "Limits come from this machine's AUA config (`host:`); `aua host limits` sets them."
+            "Limits come from this machine's AuA config (`host:`); `aua host limits` sets them."
             if limits.enabled
             else "No limits set: every boot starts at once. `aua host limits` sets them."
         ),

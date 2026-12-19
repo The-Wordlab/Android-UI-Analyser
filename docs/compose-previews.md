@@ -6,7 +6,7 @@ needed. It still compiles the target: this is useful before installing and launc
 not a substitute for compilation or a runtime test.
 
 Install the optional tool with `aua devtools setup`, or configure an existing installation as
-described in [the Android CLI reference](android-cli-reference.md). Ordinary AUA device
+described in [the Android CLI reference](android-cli-reference.md). Ordinary AuA device
 automation keeps working when the optional CLI is absent.
 
 ## Discover, render, inspect
@@ -27,7 +27,7 @@ documents an idle shutdown after ten minutes.
 Rendering exports the component tree by default. Its returned `imagePath` and
 `componentTreePath` identify the PNG and JSON files. Visually inspect the PNG when appearance
 matters. Use those returned paths; filenames depend on the selected preview configuration.
-Without `--output`, AUA creates a unique directory under its preview cache. `--no-image` skips
+Without `--output`, AuA creates a unique directory under its preview cache. `--no-image` skips
 the PNG and requires component-tree export; `--no-component-tree` keeps only the image.
 Read the JSON without connecting a device:
 
@@ -68,7 +68,7 @@ The response includes each expected and actual value, matched artifact IDs, and 
 of the component-tree bytes. `verified: true` means those static assertions passed against
 that exact file. It does not establish tap delivery, navigation, networking, full accessibility
 semantics, or the size of an expanded runtime touch target. For those, install the build and
-run an AUA session on a real device or emulator.
+run an AuA session on a real device or emulator.
 
 An unsatisfied check prints its evidence and exits with code 8. Invalid input or an unsupported
 check property exits with code 2. A command exit alone does not establish runtime behavior.

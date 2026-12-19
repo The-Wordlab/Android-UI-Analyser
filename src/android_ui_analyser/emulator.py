@@ -836,7 +836,7 @@ def allocate_console_port(
                 f"emulator port {port} already in use",
                 hint="Omit --port to auto-allocate, or pick a free even port "
                 f"(used: {', '.join(str(p) for p in sorted(used)) or 'none'}). "
-                "AUA also checks instance records, live leases, and shared startup "
+                "AuA also checks instance records, live leases, and shared startup "
                 f"reservations in {_reservation_dir()} (outside AUA_CACHE__DIR)."
                 + _leased_port_reason(port, leased.get(port)),
             )
@@ -1372,7 +1372,7 @@ def _audio_endpoint_args(extra_args: list[str] | None) -> list[str]:
     if "-no-audio" in args or "-grpc-use-jwt" in args:
         raise UsageError(
             "--audio conflicts with -no-audio or -grpc-use-jwt",
-            hint="AUA microphone injection uses the emulator's authenticated token endpoint.",
+            hint="AuA microphone injection uses the emulator's authenticated token endpoint.",
         )
     if "-grpc" not in args:
         # Choose an available host port. A concurrent bind is still possible after closing
@@ -2679,7 +2679,7 @@ def _virtual_instance(
         raise DeviceError(
             "Android virtual-target startup returned no owned instance token",
             code="platform_capability_invalid",
-            hint="Update AUA; rollback cannot safely stop this boot by serial alone.",
+            hint="Update AuA; rollback cannot safely stop this boot by serial alone.",
         )
     known = {
         "ok",

@@ -654,7 +654,7 @@ def _qr_svg(value: str) -> bytes:
     except ModuleNotFoundError as exc:
         raise UsageError(
             "dashboard QR support is not installed",
-            hint="Refresh AUA with `uv tool install --force --editable .` from the repository.",
+            hint="Refresh AuA with `uv tool install --force --editable .` from the repository.",
         ) from exc
 
     code = qrcode.QRCode(
@@ -675,7 +675,7 @@ def _qr_png(value: str) -> bytes:
     except ModuleNotFoundError as exc:
         raise UsageError(
             "dashboard QR support is not installed",
-            hint="Refresh AUA with `uv tool install --force --editable .` from the repository.",
+            hint="Refresh AuA with `uv tool install --force --editable .` from the repository.",
         ) from exc
 
     code = qrcode.QRCode(
@@ -771,7 +771,7 @@ def service_status(
         "status": "port_occupied" if occupied else "not_running",
         "port": int(port),
         "hint": (
-            f"Port {port} is occupied by a process that is not the AUA dashboard."
+            f"Port {port} is occupied by a process that is not the AuA dashboard."
             if occupied
             else "Start it with `aua dashboard start`."
         ),
@@ -861,7 +861,7 @@ def start_service(
     if current.get("status") == "port_occupied":
         raise UsageError(
             f"dashboard port {port} is already owned by another process",
-            hint=f"Stop that process or choose one dedicated port with `--port`; AUA will not move away from {port} automatically.",
+            hint=f"Stop that process or choose one dedicated port with `--port`; AuA will not move away from {port} automatically.",
         )
 
     cache.mkdir(parents=True, exist_ok=True)
@@ -2015,9 +2015,9 @@ if (new URLSearchParams(window.location.search).has('token')) {
     </div>
     <div id="frame-shell" class="frame-shell">
       <img id="frame" alt="device frame" src=""/>
-      <div id="element-overlay" class="element-overlay clickable-only" aria-label="AUA element bounds"></div>
+      <div id="element-overlay" class="element-overlay clickable-only" aria-label="AuA element bounds"></div>
     </div>
-    <div id="inspection-status" class="inspection-status">Analyze to inspect AUA's raw response and element IDs.</div>
+    <div id="inspection-status" class="inspection-status">Analyze to inspect AuA's raw response and element IDs.</div>
     <div id="inspection-output" class="inspection-output hidden">
       <div class="inspection-toolbar">
         <span id="inspection-count" class="inspection-count">0 elements</span>
@@ -2027,11 +2027,11 @@ if (new URLSearchParams(window.location.search).has('token')) {
         </div>
       </div>
       <details id="inspection-raw-details" class="inspection-raw" open>
-        <summary>Raw AUA response</summary>
+        <summary>Raw AuA response</summary>
         <div class="inspection-json-tools">
           <div class="inspection-json-search">
             <input id="inspection-json-search" class="db-input" type="search"
-                   placeholder="Search id, text, stable key…" aria-label="Search raw AUA response"
+                   placeholder="Search id, text, stable key…" aria-label="Search raw AuA response"
                    autocomplete="off" spellcheck="false"/>
             <span id="inspection-json-search-count">0</span>
           </div>
@@ -2175,7 +2175,7 @@ if (new URLSearchParams(window.location.search).has('token')) {
       <span id="px-touched" class="pill hidden">0 manipulated</span>
     </div>
     <p class="proxy-note" id="px-note">
-      Live HTTP exchanges through the AUA proxy, which rules are armed, and which of them
+      Live HTTP exchanges through the AuA proxy, which rules are armed, and which of them
       actually fired. Click a request to inspect it and arm a rule from what you just saw:
       <strong>stub</strong> answers from the rule and the server never sees it,
       <strong>rewrite</strong> lets it through and patches the real response. Rules apply to
@@ -2317,7 +2317,7 @@ if (new URLSearchParams(window.location.search).has('token')) {
       <div class="model-master">
         <div class="model-master-copy">
           <strong id="model-intercept-label">Agent interception off</strong>
-          <span>OFF discards in-flight results and restores deterministic AUA</span>
+          <span>OFF discards in-flight results and restores deterministic AuA</span>
         </div>
         <input id="model-intercept" class="model-switch" type="checkbox"
                aria-label="Intercept policy-eligible agent decisions with local models"/>
@@ -2608,7 +2608,7 @@ async function inspectionPost(action, payload) {
   const data = await response.json();
   if (!response.ok || !data.ok) {
     const error = data.error || {};
-    const message = typeof error === 'string' ? error : (error.message || 'AUA inspection failed');
+    const message = typeof error === 'string' ? error : (error.message || 'AuA inspection failed');
     throw Object.assign(new Error(message), {payload: data});
   }
   return data;
@@ -2738,7 +2738,7 @@ function focusInspectionJson(elementId) {
     inspectionRaw.focus({preventScroll: true});
     inspectionStatus.className = 'inspection-status';
     inspectionStatus.textContent =
-      'Located #' + id + ' in the raw AUA response · click the outlined control body to tap it.';
+      'Located #' + id + ' in the raw AuA response · click the outlined control body to tap it.';
   }
 }
 
@@ -2784,14 +2784,14 @@ function renderInspection(data, tappedId) {
     const label = inspectionElementLabel(element);
     const stableKey = String(element.stable_key || '');
     box.title = '#' + element.id + (stableKey ? ' · ' + stableKey : '') + ' · ' + label +
-      (element.clickable ? ' · clickable' : ' · AUA will resolve the acting control');
+      (element.clickable ? ' · clickable' : ' · AuA will resolve the acting control');
     box.setAttribute('aria-label', 'Tap and analyze element ' + element.id + ': ' + label);
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = 'element-label';
-    badge.title = 'Locate #' + element.id + ' in the raw AUA response' +
+    badge.title = 'Locate #' + element.id + ' in the raw AuA response' +
       (stableKey ? ' · ' + stableKey : '');
-    badge.setAttribute('aria-label', 'Locate element ' + element.id + ' in raw AUA response');
+    badge.setAttribute('aria-label', 'Locate element ' + element.id + ' in raw AuA response');
     const idBadge = document.createElement('span');
     idBadge.className = 'element-id';
     idBadge.textContent = String(element.id);
@@ -2819,7 +2819,7 @@ function renderInspection(data, tappedId) {
   inspectionCount.textContent = elements.length + ' elements · ' + clickable + ' interactive';
   inspectionStatus.className = 'inspection-status';
   inspectionStatus.textContent = tappedId == null
-    ? 'Analysis ready · click any outlined item to run tap-and-analyze with its AUA id.'
+    ? 'Analysis ready · click any outlined item to run tap-and-analyze with its AuA id.'
     : 'Tapped #' + tappedId + ' · overlays and raw JSON now describe the fresh result screen.';
   screenAnalyze.textContent = 'Analyze again';
 }
@@ -2882,7 +2882,7 @@ function resumeLiveFrame() {
   inspectionOutput.classList.add('hidden');
   inspectionJsonSearch.value = '';
   inspectionStatus.className = 'inspection-status';
-  inspectionStatus.textContent = 'Live frame resumed. Analyze to inspect AUA element IDs.';
+  inspectionStatus.textContent = 'Live frame resumed. Analyze to inspect AuA element IDs.';
   screenAnalyze.textContent = 'Analyze';
   lastSrc = '';
   frame.src = '/api/frame.jpg' + qSerial({t: Date.now()});
@@ -3105,7 +3105,7 @@ function renderExchange(panel, exchange, note) {
     responsePayload.className = 'response-payload';
     responsePayload.textContent = responseText;
     highlightJson(responsePayload);
-    responseSection.append(payloadHead('AUA response', responseText), responsePayload);
+    responseSection.append(payloadHead('AuA response', responseText), responsePayload);
     panel.append(requestSection, responseSection);
     if (note) {
       const noteElement = document.createElement('div');
@@ -4693,8 +4693,8 @@ function openDatabaseConfirmation(action, backupId) {
   document.getElementById('db-confirm-title').textContent =
     action === 'execute' ? 'Execute database mutation?' : 'Restore database backup?';
   document.getElementById('db-confirm-message').textContent = action === 'execute' ?
-    'AUA will create an automatic restore point, run the SQL in one transaction, verify schema, foreign keys, and integrity, then replace the app database.' :
-    'AUA will preserve the current database as a new safety backup before installing this restore point.';
+    'AuA will create an automatic restore point, run the SQL in one transaction, verify schema, foreign keys, and integrity, then replace the app database.' :
+    'AuA will preserve the current database as a new safety backup before installing this restore point.';
   document.getElementById('db-confirm-phrase').textContent = phrase;
   dbConfirmInput.value = '';
   dbConfirmSubmit.disabled = true;
@@ -5589,11 +5589,11 @@ class _DashboardState:
     @staticmethod
     def _inspection_error(result: dict[str, Any] | None) -> None:
         if result is None:
-            raise UsageError("the dashboard could not start the AUA inspection host")
+            raise UsageError("the dashboard could not start the AuA inspection host")
         error = result.get("error")
         if result.get("ok") is False and isinstance(error, dict):
             raise UsageError(
-                str(error.get("message") or "AUA inspection failed"),
+                str(error.get("message") or "AuA inspection failed"),
                 code=str(error.get("code") or "dashboard_inspection"),
                 hint=str(error.get("hint")) if error.get("hint") else None,
             )

@@ -25,6 +25,19 @@ SEMVER = re.compile(
 )
 
 
+def test_installed_plugins_and_registry_share_the_display_name() -> None:
+    def manifest(name: str) -> dict:
+        return json.loads((REPO / name).read_text(encoding="utf-8"))
+
+    codex = manifest(".codex-plugin/plugin.json")["interface"]
+    assert codex["displayName"] == "AuA"
+    assert all("AuA" in prompt for prompt in codex["defaultPrompt"])
+    assert manifest(".claude-plugin/plugin.json")["displayName"] == "AuA"
+    assert manifest(".claude-plugin/marketplace.json")["plugins"][0]["displayName"] == "AuA"
+    assert manifest("server.json")["title"] == "AuA"
+    assert (REPO / "README.md").read_text().splitlines()[0] == "# AuA"
+
+
 def _published_versions() -> dict[str, str]:
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     claude_plugin = json.loads(

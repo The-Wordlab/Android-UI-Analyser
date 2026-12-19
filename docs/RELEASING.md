@@ -41,7 +41,7 @@ Eight release surfaces, and they must agree:
 | `.claude-plugin/plugin.json` → `version` | the installed Claude Code plugin |
 | `.claude-plugin/marketplace.json` → `plugins[].version` | what `/plugin update` compares against |
 | `.codex-plugin/plugin.json` → `version` | the installed Codex plugin |
-| `.mcp.json` → pinned `@vX.Y.Z` source (`env.AUA_SPEC`) | the exact AUA release both plugins start through `uvx` |
+| `.mcp.json` → pinned `@vX.Y.Z` source (`env.AUA_SPEC`) | the exact AuA release both plugins start through `uvx` |
 | `server.json` → `version` and `packages[0].version` | the MCP Registry listing: the PyPI release an MCP client starts from it |
 | `README.md` → pinned install examples | the exact release users copy into `uvx` and clone commands |
 

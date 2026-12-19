@@ -429,7 +429,7 @@ class JobManager:
             if state.worker_pid != os.getpid() or self._active_id != job_id:
                 raise UsageError(
                     "this process no longer owns the running job",
-                    hint="Reconnect to the original AUA daemon, or inspect it until it becomes interrupted.",
+                    hint="Reconnect to the original AuA daemon, or inspect it until it becomes interrupted.",
                 )
             state.status = "cancel_requested"
             _event(state, "cancel_requested", "caller requested cancellation")

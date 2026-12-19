@@ -1,15 +1,15 @@
 # Agent-executed journeys
 
 A journey combines ordered natural-language instructions with explicit proof. The calling
-agent reads a step, uses normal AUA actions to carry it out, then asks AUA to check assertions
-or records a visual assessment tied to the observation it actually inspected. AUA does not
+agent reads a step, uses normal AuA actions to carry it out, then asks AuA to check assertions
+or records a visual assessment tied to the observation it actually inspected. AuA does not
 silently start another model or treat the instruction text as evidence that the task happened.
 
 Google's [Journeys guidance](https://developer.android.com/tools/agents/android-cli/journeys)
-describes this agent-driven testing approach. AUA makes the distinction between deterministic
+describes this agent-driven testing approach. AuA makes the distinction between deterministic
 checks and agent judgement explicit, and uses its existing sessions, leases, device undo
 ledger and artifact handling for the run. Journeys themselves do not require Android CLI:
-they can use any AUA platform with the required inspection/action capabilities.
+they can use any AuA platform with the required inspection/action capabilities.
 
 ## Author a journey
 
@@ -37,15 +37,15 @@ steps:
 
 Each step needs a unique ID, an instruction, and exactly one proof type:
 
-- `assertions`: AUA's existing flow `assert` and `assert_order` grammar. All assertions must
+- `assertions`: AuA's existing flow `assert` and `assert_order` grammar. All assertions must
   pass on one fresh frame. Actions such as `tap` are rejected in an assertion list.
 - `review`: A question for the external agent to judge using the screen. Its answer is
   labelled `agent_assessment` and is never promoted to automated verification.
 
 Constraints are passed back to the agent on every status response; they are instructions,
 not an automatic permission-enforcement or action-planning system. Side effects still need
-the same authorization as ordinary AUA use. App-specific journeys belong in the app project
-or the user's local configuration, not in AUA's public repository.
+the same authorization as ordinary AuA use. App-specific journeys belong in the app project
+or the user's local configuration, not in AuA's public repository.
 
 ## Run the journey
 
@@ -57,7 +57,7 @@ aua journey start /path/to/catalog-journey.yaml --apk /path/to/app-debug.apk
 Validation checks the entire document and assertion grammar without touching a device.
 Starting uses the existing session bootstrap, including target leasing, optional emulator
 provisioning and app launch. It returns the initial observation and the exact current step.
-The authored step order replaces inferred goal phases; AUA does not execute the natural
+The authored step order replaces inferred goal phases; AuA does not execute the natural
 language instruction automatically.
 
 Add `--artifacts-dir /path/to/evidence` to retain the session's full evidence bundle,
@@ -65,7 +65,7 @@ Add `--artifacts-dir /path/to/evidence` to retain the session's full evidence bu
 available target without starting another one. `--app` overrides the package in the YAML.
 
 For parallel agents sharing one parent process, give each worker its own explicit cache
-environment setting and keep it on every AUA invocation:
+environment setting and keep it on every AuA invocation:
 
 ```bash
 AUA_CACHE__DIR=/tmp/aua-catalog-worker aua journey start /path/to/catalog-journey.yaml
@@ -96,7 +96,7 @@ returns the failed checks and observation, keeps that step active, and records t
 It does not retry or run the instruction again. Two ordered assertion steps cannot be
 completed using an unchanged observation fingerprint.
 
-For a visual review, inspect the image from an AUA observation, retain its
+For a visual review, inspect the image from an AuA observation, retain its
 `observation_contract.fingerprint` (or `observation.meta.fingerprint` in full JSON), and record
 concrete facts:
 
@@ -105,7 +105,7 @@ aua journey record --fingerprint '<fingerprint-from-the-observation>' \
   --evidence 'The item title and Continue button have clear spacing; both labels are readable.'
 ```
 
-Use `--failed` to record a failed visual review. A fingerprint that differs from the current AUA
+Use `--failed` to record a failed visual review. A fingerprint that differs from the current AuA
 observation, a stale frame, or a frame from another target is rejected. Recording reads the
 saved evidence without acquiring a target or taking a replacement screenshot behind the agent's
 back. Manual evidence cannot complete a step that requires assertions. Failed reviews leave
@@ -119,7 +119,7 @@ structured evidence. Invalid requests, including a mismatched fingerprint, retur
 aua journey finish --stop-started-target
 ```
 
-Finish reuses session cleanup and can stop the exact virtual target AUA started. It refuses
+Finish reuses session cleanup and can stop the exact virtual target AuA started. It refuses
 to finish an incomplete journey unless `--allow-incomplete` explicitly abandons it. The
 result distinguishes:
 

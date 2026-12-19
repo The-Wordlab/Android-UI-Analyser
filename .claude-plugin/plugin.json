@@ -1,8 +1,8 @@
 {
   "name": "android-ui-analyser",
-  "displayName": "Android UI Analyser",
+  "displayName": "AuA",
   "version": "0.64.0",
-  "description": "Drive and inspect an Android app's UI via the `aua` CLI — act on stable element IDs, not pixels. Hierarchy-first, with OCR/detection/grounding vision fallbacks.",
+  "description": "Use AuA to inspect, operate and test Android, iOS, Mac and web interfaces.",
   "author": {
     "name": "Eiliya"
   },

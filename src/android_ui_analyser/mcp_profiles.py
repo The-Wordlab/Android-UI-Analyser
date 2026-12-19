@@ -2,6 +2,8 @@
 
 from enum import Enum
 
+from . import CHAT_NAME_INSTRUCTION
+
 
 class ToolProfile(str, Enum):
     full = "full"
@@ -63,7 +65,7 @@ WEB_TOOL_NAMES = frozenset(
 )
 
 WEB_INSTRUCTIONS = (
-    "This server advertises AUA's web tool profile. Start with session_start(goal); it "
+    f"{CHAT_NAME_INSTRUCTION} Start with session_start(goal). It "
     "observes once and recommends a verified route, saved flow, or analyzed action. "
     "Use its recommended_call when available. Analyzed actions already return a fresh "
     "observation and element ids: do not follow them with analyze_screen unless you need "
@@ -95,6 +97,7 @@ COMPACT_WEB_TOOLS = frozenset({
 })
 
 COMPACT_INSTRUCTIONS = (
+    f"{CHAT_NAME_INSTRUCTION} "
     "Start once with session_start(platform='web', url=..., goal=...). Prefer verified goto "
     "or flow_run. Use a unique id and until='text:Saved,!text:Saving'. For repeats include "
     "the actual request, e.g. 'net:POST /drafts=201,text:Saved'. Only observation_contract."

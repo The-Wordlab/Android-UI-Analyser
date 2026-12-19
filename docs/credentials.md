@@ -1,9 +1,9 @@
 # Enter API keys privately and continue automatically
 
-Use AUA's credential dialog when an agent needs an API key or another secret stored in a
+Use AuA's credential dialog when an agent needs an API key or another secret stored in a
 project's `.env` file. The agent supplies the variable name and destination; the user types
 the value directly into a masked field and clicks **Save**. The response never contains the
-value. Credential entry itself needs no Android device, AUA session, model, or remote API call.
+value. Credential entry itself needs no Android device, AuA session, model, or remote API call.
 
 ## Save and run in one command
 
@@ -14,7 +14,7 @@ aua config exec --env-file /absolute/project/.env --require OPEN_ROUTER_API_KEY 
   -- python /absolute/project/qa_runner.py --scenario smoke
 ```
 
-Replace the example runner and arguments with your existing program. AUA checks the required
+Replace the example runner and arguments with your existing program. AuA checks the required
 variable, opens the private dialog only if it is missing, then launches the program **once**
 after **Save**. The program receives the value through its environment; neither the agent
 nor the user needs to copy it into another command. On later runs, a configured value skips
@@ -37,7 +37,7 @@ aua config exec --env-file /absolute/project/.env \
 ```
 
 Always put `--` before the child command. Its arguments, including further `--` separators,
-are preserved. This also wraps an existing AUA agent run:
+are preserved. This also wraps an existing AuA agent run:
 
 ```bash
 aua config exec --env-file /absolute/project/.env --require GEMINI_API_KEY \
@@ -96,7 +96,7 @@ example for a consumer that uses that spelling; this operation does not select a
 enable an experimental harness, or configure a model. The same command works for names such
 as `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `EXAMPLE_SERVICE_TOKEN`.
 
-If that variable already has a nonempty value in the destination, AUA returns
+If that variable already has a nonempty value in the destination, AuA returns
 `status: "already_set"` without opening a dialog. This checks presence, not provider validity.
 To replace it, explicitly request another dialog:
 
@@ -112,7 +112,7 @@ fallback that asks the user to put the key into chat.
 
 ## Use from an MCP agent
 
-An agent connected to AUA can call:
+An agent connected to AuA can call:
 
 ```json
 {
@@ -125,7 +125,7 @@ An agent connected to AUA can call:
 
 The tool name is `credential_request`. There is deliberately no `value`, `api_key`, stdin,
 or clipboard argument. The tool returns the same status JSON as the CLI and bypasses device
-sessions, device journals, and screenshots. It does not attach an AUA observation or image.
+sessions, device journals, and screenshots. It does not attach an AuA observation or image.
 When the user cancels or the operation fails, the MCP response has `isError: true`.
 
 `credential_request` only saves the value. An agent that needs to launch an external program
@@ -164,7 +164,7 @@ Do not pass secret values in the command list.
 ## Load a file manually when embedding an SDK
 
 The `.env` file is configuration **data**. Saving it does not change an agent's environment,
-a parent shell, the MCP server, or an already running AUA daemon. The continuation wrapper
+a parent shell, the MCP server, or an already running AuA daemon. The continuation wrapper
 loads it for its child. A program embedding an SDK directly must instead load the exact file
 before using the key. Do not print, inspect through an agent tool, or shell
 `source` the file: literal characters such as `$`, quotes, and backticks belong to the value.
@@ -180,7 +180,7 @@ load_dotenv("/absolute/project/.env", interpolate=False, override=False)
 
 `override=False` preserves any variable already present in that process. If you deliberately
 rotated the key, restart the consumer with the new configuration or explicitly replace that
-one variable. Restart an existing AUA daemon only when that daemon actually uses the changed
+one variable. Restart an existing AuA daemon only when that daemon actually uses the changed
 provider configuration and its current work can be stopped.
 
 For a child process that should receive a specific saved variable, keep the loading and
@@ -207,13 +207,13 @@ literal values and disables variable expansion.
 
 ## File behavior
 
-AUA preserves unrelated entries and comments, and saves the selected variable using an
+AuA preserves unrelated entries and comments, and saves the selected variable using an
 atomic replacement. It protects the destination against unsafe filesystem targets and
 conflicting changes rather than overwriting a file that changed while the dialog was open.
 On POSIX systems the saved file has owner-only permissions. Keep it ignored by version control;
 the dialog does not change your `.gitignore` or upload the file anywhere.
 
-The dialog keeps values out of AUA's agent-facing results and command arguments. The `.env`
+The dialog keeps values out of AuA's agent-facing results and command arguments. The `.env`
 file remains readable by the local user and their programs; it is not an encrypted secret
 store. Never ask an agent to read it back to confirm success—use the returned status.
 
@@ -221,5 +221,5 @@ A sibling lock file, such as `.env.aua-lock`, stays in place after saving. This 
 the operating system holds the active lock and releases it automatically when the save
 finishes or its process dies. Existing leftover lock files from earlier versions are reused;
 do not delete the lock file to recover. If a request reports `credential_save_busy`, another
-save is active—wait for it to finish. Finish any saves running an older AUA version before
+save is active—wait for it to finish. Finish any saves running an older AuA version before
 upgrading, because old writers do not participate in the new OS-held lock.

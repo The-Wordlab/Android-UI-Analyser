@@ -97,7 +97,7 @@ on both success and failure; the requested screenshot/evidence file is retained.
   key on iOS: `aua key-and-analyze back` performs the system back gesture (a swipe in from the left edge).
 - **Typing.** ASCII goes through the HID keyboard. Anything else (accents, emoji, other scripts)
   is placed on the simulator pasteboard and pasted, so `input-and-analyze` accepts any text.
-- **Tapping.** AUA selects AXe's physical touch-down/up tap style. This avoids the simulator
+- **Tapping.** AuA selects AXe's physical touch-down/up tap style. This avoids the simulator
   tap path that can acknowledge a tap without delivering it on Xcode 27. AXe must support
   `tap --tap-style physical` (verified with AXe 1.8.0); use `brew upgrade axe` if an older
   installation rejects the option. A successful tool exit still needs a fresh observation
@@ -168,7 +168,7 @@ number values are accepted; unrelated keys are preserved. The original preferenc
 before writing and restored by session cleanup, including after repeated writes. This does not
 grant access to arbitrary server-side or remote-config flags: the app must use these values.
 
-Offline simulation and physical iPhones remain unsupported by this adapter. AUA does not change
+Offline simulation and physical iPhones remain unsupported by this adapter. AuA does not change
 the Mac's network to simulate a disconnected iPhone.
 
 ## Compound wait performance

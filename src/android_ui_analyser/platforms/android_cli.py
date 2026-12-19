@@ -251,7 +251,7 @@ class AndroidCliTools:
                     result["upgrade_hint"] = "aua devtools run update --yes"
             if not result["compatible"]:
                 result["reason"] = (
-                    "AUA requires Google Android CLI 1.1.16717390 or later; the legacy SDK android command is not supported."
+                    "AuA requires Google Android CLI 1.1.16717390 or later; the legacy SDK android command is not supported."
                 )
         except ConfigError as exc:
             result["reason"] = exc.message
@@ -370,8 +370,8 @@ class AndroidCliTools:
         reserved = _RESERVED_OPTIONS.intersection(options)
         if reserved:
             raise UsageError(
-                f"AUA owns these options: {', '.join(sorted(reserved))}",
-                hint="Select the leased target through AUA; profiling sessions are assigned by AUA.",
+                f"AuA owns these options: {', '.join(sorted(reserved))}",
+                hint="Select the leased target through AuA; profiling sessions are assigned by AuA.",
             )
         unknown = set(options) - set(spec["options"])
         if unknown:
@@ -475,7 +475,7 @@ class AndroidCliTools:
         session = options.pop("session", None)
         spec = self.validate(operation, arguments, options, project_dir, timeout_s)
         if spec["route"]:
-            raise UsageError(f"{operation} must use AUA's owned virtual-target route")
+            raise UsageError(f"{operation} must use AuA's owned virtual-target route")
         if spec["scope"] == "target" and not target_id:
             raise UsageError(f"{operation} requires an explicit leased target")
         if spec["scope"] == "host" and target_id is not None:
@@ -484,7 +484,7 @@ class AndroidCliTools:
             if not isinstance(session, str) or not re.fullmatch(
                 r"aua-[A-Za-z0-9_-]{8,96}", session
             ):
-                raise UsageError("Profiling requires an AUA-owned explicit session ID")
+                raise UsageError("Profiling requires an AuA-owned explicit session ID")
         elif session is not None:
             raise UsageError("This operation does not accept a managed profiling session")
         binary = self._require_binary()
@@ -794,8 +794,8 @@ class AndroidCliTools:
                 raise ConfigError(
                     "A different Android CLI UI helper is already installed on this target",
                     code="android_cli_helper_conflict",
-                    hint="Explicitly upgrade or remove that helper before using AUA layout/input; "
-                    "AUA will not overwrite a preexisting helper APK.",
+                    hint="Explicitly upgrade or remove that helper before using AuA layout/input; "
+                    "AuA will not overwrite a preexisting helper APK.",
                 )
         return {
             "remove_installed_helper": not installed,

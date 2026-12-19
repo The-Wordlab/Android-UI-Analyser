@@ -451,7 +451,7 @@ def _read_payload(device: Device, package: str, name: str) -> bytes:
     except Exception as exc:
         raise DeviceError(
             f"could not read {package}/{_remote_path(name)}: {exc}",
-            hint="The app must be debuggable and remain installed while AUA reads it.",
+            hint="The app must be debuggable and remain installed while AuA reads it.",
             code="datastore_access",
         ) from exc
 
@@ -462,7 +462,7 @@ def _parse_payload(payload: bytes, package: str, name: str) -> PreferenceMap:
     except ValueError as exc:
         raise DeviceError(
             f"{package}/{_remote_path(name)} is not a readable DataStore preferences file: {exc}",
-            hint="AUA will not overwrite a file it cannot parse; inspect it by hand, or let the "
+            hint="AuA will not overwrite a file it cannot parse; inspect it by hand, or let the "
             "app rewrite it. Note that the app's corruption handler empties such a file on its "
             "next read.",
             code="datastore_corrupt",

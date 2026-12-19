@@ -159,7 +159,7 @@ def handback(
         payload["publishing"] = (
             "Read the files in evidence.review_before_publishing before sharing this bundle: "
             "device and network records can carry tokens, account addresses and identifiers. "
-            "AUA has not read them for you."
+            "AuA has not read them for you."
         )
     else:
         payload["publishing"] = (

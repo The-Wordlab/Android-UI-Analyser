@@ -263,9 +263,9 @@ def import_zip(path: str | Path, root: Path | None = None) -> dict[str, Any]:
         try:
             data = json.loads(zf.read(_FILE))
         except (KeyError, ValueError) as exc:
-            raise UsageError(f"{source} is not an exported AUA API session") from exc
+            raise UsageError(f"{source} is not an exported AuA API session") from exc
         if not isinstance(data, dict) or data.get("format") != FORMAT:
-            raise UsageError(f"{source} is not an exported AUA API session")
+            raise UsageError(f"{source} is not an exported AuA API session")
         name = _check_name(str(data.get("name")))
         prune(root)
         folder = _root(root) / name

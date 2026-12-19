@@ -379,7 +379,7 @@ def enable(serial: str) -> dict[str, Any]:
                 "Android will not bind a sideloaded accessibility service unless adbd can run "
                 "as root, which rules out retail phones and Play-image AVDs. Use a Google APIs "
                 "emulator (`aua emulator recommend-proxy`), or switch 'AUA Helper' on by hand "
-                "under Settings > Accessibility. AUA keeps using its polling path until then."
+                "under Settings > Accessibility. AuA keeps using its polling path until then."
             ),
         )
 
@@ -391,7 +391,7 @@ def enable(serial: str) -> dict[str, Any]:
                 "Android refuses to bind a sideloaded accessibility service that only `adb "
                 "shell settings` enabled. Use a rootable Google APIs emulator, or enable "
                 "'AUA Helper' by hand under Settings > Accessibility (one time, it persists). "
-                "AUA keeps using its polling path until then."
+                "AuA keeps using its polling path until then."
             ),
         )
 
@@ -442,7 +442,7 @@ def enable(serial: str) -> dict[str, Any]:
                 code="helper_not_bound",
                 hint=(
                     "Check `adb -s <serial> shell dumpsys accessibility` for a Crashed "
-                    "services entry. AUA keeps working on its polling path regardless."
+                    "services entry. AuA keeps working on its polling path regardless."
                 ),
             )
     return {"enabled": True, "bound": True, "preserved": current}
@@ -763,7 +763,7 @@ def open_channel(serial: str, *, timeout: float = 5.0) -> HelperChannel:
     if int(info.get("protocol", 0)) != PROTOCOL:
         channel.close()
         raise HelperUnavailableError(
-            f"helper on {serial} speaks protocol {info.get('protocol')}, this AUA needs {PROTOCOL}",
+            f"helper on {serial} speaks protocol {info.get('protocol')}, this AuA needs {PROTOCOL}",
             code="helper_protocol_mismatch",
             hint="Run `aua helper install --reinstall` to refresh the on-device helper.",
         )

@@ -251,7 +251,7 @@ def development_tool(
             result["recommended_call"] = {
                 "cli": f"aua devtools run {next_operation}",
                 "mcp": {"tool": "development_tool", "arguments": {"operation": next_operation}},
-                "reason": "Continue the same owned diagnostic session through AUA.",
+                "reason": "Continue the same owned diagnostic session through AuA.",
                 "executes": False,
             }
     if observe:

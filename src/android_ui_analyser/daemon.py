@@ -689,7 +689,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             return _result_err(
                 "daemon_runtime_mismatch",
                 "the warm daemon uses a different target runtime configuration",
-                hint="AUA will replace it automatically; retry this command once.",
+                hint="AuA will replace it automatically; retry this command once.",
             )
         _adopt_client_owner(
             engine,
@@ -2403,7 +2403,7 @@ if __name__ == "__main__":
 
     from .config import load_config
 
-    parser = argparse.ArgumentParser(description="android-ui-analyser daemon")
+    parser = argparse.ArgumentParser(description="AuA daemon")
     parser.add_argument("--socket", required=True, help="unix socket path")
     parser.add_argument("--serial", default=None, help="device serial")
     parser.add_argument("--platform", default=LEGACY_PLATFORM, help="platform adapter name")

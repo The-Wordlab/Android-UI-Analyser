@@ -275,7 +275,7 @@ def _default_http_client() -> Any:
 
 
 def _page(message: str) -> str:
-    return f"<!doctype html><title>AUA sign-in</title><p>{html.escape(message)}</p>"
+    return f"<!doctype html><title>AuA sign-in</title><p>{html.escape(message)}</p>"
 
 
 def auth_routes(provider: GoogleAuthProvider) -> list[Any]:

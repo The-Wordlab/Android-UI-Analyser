@@ -802,7 +802,7 @@ def _policy_suggestion(candidate: Any) -> dict[str, Any]:
         "mcp": call,
         "reason": (
             "The optional local policy selected this guard-approved current-frame call. "
-            "AUA has not executed it and has not replaced the deterministic recommendation."
+            "AuA has not executed it and has not replaced the deterministic recommendation."
         ),
         "executes": True,
     }
@@ -1418,7 +1418,7 @@ def session_autopilot(
             )
             if call_key in seen_calls:
                 terminal_reason = "repeated_action"
-                detail = "The local policy repeated a prior action, so AUA handed off without replay."
+                detail = "The local policy repeated a prior action, so AuA handed off without replay."
                 trace.append(
                     {
                         "step": step_number,
@@ -1501,7 +1501,7 @@ def session_autopilot(
                 terminal_reason = "outcome_unknown"
                 detail = (
                     "The selected action lacks a fresh trustworthy folded observation; "
-                    "AUA will not repeat it."
+                    "AuA will not repeat it."
                 )
                 if observed is not None:
                     current_observation = observed
@@ -1510,7 +1510,7 @@ def session_autopilot(
             if after_fingerprint == before_fingerprint:
                 terminal_reason = "no_progress"
                 detail = (
-                    "The selected action did not change the observed frame, so AUA stopped."
+                    "The selected action did not change the observed frame, so AuA stopped."
                 )
                 break
             if chosen_objective:
@@ -1520,7 +1520,7 @@ def session_autopilot(
                     terminal_reason = "waypoint_unverified"
                     detail = (
                         "The frame changed, but its passive title does not exactly prove "
-                        f"arrival at {chosen_objective!r}; AUA handed off without marking it complete."
+                        f"arrival at {chosen_objective!r}; AuA handed off without marking it complete."
                     )
                     break
                 completed_waypoints.append(chosen_objective)

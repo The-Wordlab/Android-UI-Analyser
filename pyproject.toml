@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "android-ui-analyser"
 version = "0.64.0"
-description = "Give AI agents eyes on Android, iOS-simulator and web UIs: structured elements with stable IDs, not pixels. CLI + MCP server."
+description = "AuA gives agents a CLI and MCP server to inspect and test Android, iOS simulator, Mac and web interfaces."
 readme = "README.md"
 requires-python = ">=3.11"
 # The code is MIT. The bundled FunctionGemma adapter is not: NOTICE names its directory and terms.

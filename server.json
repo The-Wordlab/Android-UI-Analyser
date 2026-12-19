@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.The-Wordlab/aua",
-  "title": "AUA (Android UI Analyser)",
-  "description": "See and operate Android, iOS-simulator and web UIs by stable element ID, not pixels.",
+  "title": "AuA",
+  "description": "Inspect and test Android, iOS simulator, Mac and web interfaces by stable element ID.",
   "version": "0.64.0",
   "websiteUrl": "https://the-wordlab.github.io/Android-UI-Analyser/",
   "repository": {

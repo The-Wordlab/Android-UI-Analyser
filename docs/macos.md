@@ -1,6 +1,6 @@
 # Mac apps (`--platform macos`)
 
-AUA drives the apps on this Mac through [Peekaboo](https://github.com/openclaw/Peekaboo), the way
+AuA drives the apps on this Mac through [Peekaboo](https://github.com/openclaw/Peekaboo), the way
 it drives Android through adb and iOS simulators through AXe. Peekaboo reads each window through
 the macOS Accessibility API and acts in the background: it presses elements directly and sends
 events to the app's process, so the cursor does not move and your front app stays in front.
@@ -13,14 +13,14 @@ aua --platform macos doctor             # Peekaboo, Screen Recording, Accessibil
 aua --platform macos doctor --fix       # opens the Settings pane of each missing permission
 ```
 
-macOS grants Screen Recording and Accessibility to the app that runs AUA: your terminal or agent
-host, not AUA itself. Turn both on there, then restart that app. macOS asks again for Screen
+macOS grants Screen Recording and Accessibility to the app that runs AuA: your terminal or agent
+host, not AuA itself. Turn both on there, then restart that app. macOS asks again for Screen
 Recording about once a month.
 
 ## Use
 
 There is one target, `mac`. The app under test is the one you launch, or `platforms.macos.app`
-(a bundle id or name). AUA never falls back to whatever app is in front.
+(a bundle id or name). AuA never falls back to whatever app is in front.
 
 ```bash
 aua --platform macos app launch com.apple.TextEdit     # it stays the app under test
@@ -57,7 +57,7 @@ the prompt instead of the app, with `window: system` on its elements. The rules:
   is logged.
 - A prompt that names a terminal or an agent app (Claude, Codex, ChatGPT, Terminal, iTerm,
   Ghostty, cmux, Warp) always goes to the user, so one agent cannot widen its own access.
-- AUA never types into a password prompt.
+- AuA never types into a password prompt.
 
 ## Fallback for the web platform
 

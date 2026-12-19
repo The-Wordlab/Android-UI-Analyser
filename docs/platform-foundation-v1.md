@@ -3,7 +3,7 @@
 Status: implemented and verified, based on `713223a`. Codex and Claude Fable 5.1 architecture,
 safety, and corrective reviews completed on 2026-09-05.
 
-This milestone gives AUA's existing platform strategy a versioned, enforceable boundary. Its
+This milestone gives AuA's existing platform strategy a versioned, enforceable boundary. Its
 definition of done is deliberately stronger than "an adapter class exists": an independently
 packaged, non-Android adapter must be able to implement an attached target and optional virtual
 target without changing the Engine, CLI, MCP server, daemon, dashboard, teardown, or shared
@@ -50,7 +50,7 @@ renamed after the fact.
 Recovery deliberately stores a configuration fingerprint, not plugin credentials or a serialized
 adapter. Therefore a target ID must be routable within the selected platform configuration.
 Process-death recovery recreates the adapter from that same configuration; if it has changed or is
-unavailable, AUA leaves the undo pending and tells the operator to restore with the original
+unavailable, AuA leaves the undo pending and tells the operator to restore with the original
 configuration and its original local identity key. Empty option mappings need no key. A missing
 or changed boot identity also leaves target-bound undos pending; a reboot is not evidence that
 persisted settings, permissions, or files disappeared.
@@ -79,7 +79,7 @@ persisted settings, permissions, or files disappeared.
    structural surface. Shared code resolves a capability before invoking an optional operation.
 4. `TargetRef(platform, target_id)` identifies target state everywhere, including detached
    processes and crash recovery. `AppRef(platform, app_id)` separates learned platform UI state.
-5. `DisplayGeometry` defines the transform between native automation coordinates and AUA's
+5. `DisplayGeometry` defines the transform between native automation coordinates and AuA's
    canonical screenshot-pixel space. Elements, OCR/detection boxes, annotations, screenshots, and
    input all use that one canonical space.
 6. CLI and MCP are transport adapters over one Engine operation. They do not independently invoke
@@ -190,7 +190,7 @@ can still use attached targets and receives a typed refusal if provisioning is r
 
 Result: passed for the published attached-target profile. Optional provisioning and process
 recovery have separate typed-fake integration tests, not one installed-wheel end-to-end scenario.
-This does not require parity with Android-only services or remove Android dependencies from AUA.
+This does not require parity with Android-only services or remove Android dependencies from AuA.
 
 The fake adapter is packaged and loaded through the `aua.platforms` entry point, supplies its own
 configuration and native runtime, and passes the published conformance profiles with zero shared
@@ -286,7 +286,7 @@ prevents plugin configuration exceptions and nested credential values from leaki
 Review `origin/main...refactor/platform-foundation-v1` and any explicitly identified corrective
 working-tree diff as an architecture and safety review; do not add
 iOS code. Treat a finding as blocking when it shows that a separately packaged adapter must change
-shared AUA source for its declared capabilities, a non-Android path can reach Android tooling, or a
+shared AuA source for its declared capabilities, a non-Android path can reach Android tooling, or a
 persistent mutation/recovery path can act on the wrong target/configuration or lose its undo.
 
 Check these claims against source and tests:
@@ -308,7 +308,7 @@ Check these claims against source and tests:
 ## Deferred work
 
 - An iOS adapter or any XCUITest, WebDriverAgent, Appium, or `simctl` integration.
-- Renaming AUA, its distribution, or established public fields and commands.
+- Renaming AuA, its distribution, or established public fields and commands.
 - Requiring feature parity for Android-only optional services.
 - Splitting the unconditional uiautomator2 dependency until second-platform packaging and installer
   compatibility are designed together.

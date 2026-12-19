@@ -180,7 +180,7 @@ def test_a_force_stop_aua_reported_is_told_even_when_its_screen_is_not_shown() -
     story = judge_story(FRAMES, actions)
     told = [entry["action"] for entry in story] + [
         stop["action"] for entry in story for stop in entry.get("app_force_stopped", [])]
-    assert "force-stop the app -- AUA reported it force-stopped the app" in told
+    assert "force-stop the app -- AuA reported it force-stopped the app" in told
 
 
 def test_a_force_stop_with_no_screen_is_evidence_not_a_step_not_shown() -> None:
@@ -191,7 +191,7 @@ def test_a_force_stop_with_no_screen_is_evidence_not_a_step_not_shown() -> None:
                   "app_stopped": True}
     story = judge_story([FRAMES[0], FRAMES[1], FRAMES[5]], actions)
     assert story[2]["app_force_stopped"] == [
-        {"step": actions[2]["step"], "action": "force-stop the app -- AUA reported it force-stopped the app"}]
+        {"step": actions[2]["step"], "action": "force-stop the app -- AuA reported it force-stopped the app"}]
     assert all(item["step"] != actions[2]["step"] for item in story[2].get("steps_not_shown", []))
 
 
@@ -208,7 +208,7 @@ def test_an_action_aua_reported_failed_says_so_where_its_screen_is_missing() -> 
     actions[2] = {**actions[2], "failed_with": "device"}
     story = judge_story([FRAMES[0], FRAMES[2], FRAMES[5]], actions)
     assert story[2]["steps_not_shown"][0] == {
-        "step": 2, "action": "scroll down -- AUA reported this action failed (device)"}
+        "step": 2, "action": "scroll down -- AuA reported this action failed (device)"}
 
 
 def _capture(title: str, row: str, *, fp: str, arrival: str) -> dict:

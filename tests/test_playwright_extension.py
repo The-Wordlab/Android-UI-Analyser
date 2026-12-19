@@ -154,7 +154,8 @@ def test_the_token_comes_only_from_the_environment(monkeypatch):
     monkeypatch.delenv(TOKEN_ENV, raising=False)
     headers = extension_headers()
     assert "x-playwright-extension-token" not in headers
-    assert headers["x-playwright-extension-tab-group-title"] == "AUA"
+    assert headers["x-playwright-extension-tab-group-title"] == "AuA"
+    assert headers["x-playwright-extension-client-name"] == "AuA"
     assert "x-playwright-extension-close-tabs-on-disconnect" not in headers
 
     monkeypatch.setenv(TOKEN_ENV, "secret")

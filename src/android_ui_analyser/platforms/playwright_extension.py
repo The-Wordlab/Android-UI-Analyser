@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 from urllib.parse import quote
 
-from .. import read_budget
+from .. import DISPLAY_NAME, read_budget
 from ..errors import DeviceError, TargetChangedBeforeInput, TargetClosedError
 from .macos_tools import macos_fallback_hint
 from .web_bounded_reads import read, require_cancellable_driver
@@ -80,7 +80,7 @@ def extension_endpoint(profile: str) -> str:
 
 def extension_headers() -> dict[str, str]:
     headers = {
-        "x-playwright-extension-client-name": "AUA",
+        "x-playwright-extension-client-name": DISPLAY_NAME,
         "x-playwright-extension-background": "true",
     }
     token = os.environ.get(TOKEN_ENV)
@@ -93,7 +93,7 @@ def extension_headers() -> dict[str, str]:
         headers[_CLOSE_ON_DISCONNECT] = "true"
     else:
         # The manual picker can include user tabs. Never bulk-close its selection.
-        headers["x-playwright-extension-tab-group-title"] = "AUA"
+        headers["x-playwright-extension-tab-group-title"] = DISPLAY_NAME
     return headers
 
 
@@ -124,7 +124,7 @@ class PlaywrightExtensionConnection(CdpConnection):
                 raise DeviceError(
                     "the Playwright Extension did not supply a single blank tab",
                     code="web_extension_tab_missing",
-                    hint="Leave all existing tabs and groups unselected when approving AUA.",
+                    hint="Leave all existing tabs and groups unselected when approving AuA.",
                 )
             page = pages[0]
             # Retain this exact handle for cleanup even when navigation times out.
@@ -363,8 +363,8 @@ class PlaywrightExtensionLauncher:
                 "Chrome did not connect through the Playwright Extension",
                 code="web_extension_unavailable",
                 hint=(
-                    f"{INSTALL_HINT} Approve AUA on the page it opens, or export {TOKEN_ENV} "
-                    "(the extension shows it) to connect without asking. AUA used Chrome "
+                    f"{INSTALL_HINT} Approve AuA on the page it opens, or export {TOKEN_ENV} "
+                    "(the extension shows it) to connect without asking. AuA used Chrome "
                     f"profile {options.profile!r}; set platforms.web.chrome_profile to the "
                     "folder chrome://version shows under Profile Path." + macos_fallback_hint()
                 ),

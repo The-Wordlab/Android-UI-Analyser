@@ -35,7 +35,7 @@ _MAC_DIALOG = '''on run argv
     set waitSeconds to (item 3 of argv) as integer
     try
         activate
-        set answer to display dialog ("Enter " & envName & return & return & "Save to:" & return & destination) with title "AUA — Save credential" default answer "" buttons {"Cancel", "Save"} default button "Save" cancel button "Cancel" with hidden answer giving up after waitSeconds
+        set answer to display dialog ("Enter " & envName & return & return & "Save to:" & return & destination) with title "AuA — Save credential" default answer "" buttons {"Cancel", "Save"} default button "Save" cancel button "Cancel" with hidden answer giving up after waitSeconds
         if gave up of answer then return "timeout:"
         return "saved:" & text returned of answer
     on error number -128
@@ -51,7 +51,7 @@ try:
 except Exception:
     print("unavailable:")
     raise SystemExit(0)
-root.title("AUA — Save credential")
+root.title("AuA — Save credential")
 root.resizable(False, False)
 name, destination, timeout = sys.argv[1:]
 frame = tk.Frame(root, padx=20, pady=18)

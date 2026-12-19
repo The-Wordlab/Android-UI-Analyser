@@ -762,7 +762,7 @@ def _observe(
                         # The prose must say the wait already happened, or the caller's
                         # obvious next move is the very wait that just expired.
                         caveat = (
-                            f"{arrival_unready[1]} AUA already waited {content_wait_ms}ms "
+                            f"{arrival_unready[1]} AuA already waited {content_wait_ms}ms "
                             "beyond the settle for content; none arrived."
                         )
             # A private poll or OCR pass can already have read the final
@@ -884,7 +884,7 @@ def _observe(
                 )
             elif arrival_unready:
                 waited = (
-                    f" AUA already held this call {content_wait_ms}ms waiting for it."
+                    f" AuA already held this call {content_wait_ms}ms waiting for it."
                     if content_wait_ms
                     else ""
                 )
@@ -959,13 +959,13 @@ def _observe(
                     log_note = "The crash/error log block is attached in `crash_evidence`."
                 elif evidence.get("available"):
                     log_note = (
-                        "AUA checked the action's diagnostic-log window but found no "
+                        "AuA checked the action's diagnostic-log window but found no "
                         "fatal, ANR, or error-priority lines; the checked window is in "
                         "`crash_evidence`."
                     )
                 else:
                     log_note = (
-                        "AUA could not read this platform's diagnostic logs; the structured "
+                        "AuA could not read this platform's diagnostic logs; the structured "
                         "reason is in `crash_evidence`."
                     )
                 result.note = (
@@ -1107,7 +1107,7 @@ def _stale_observation_risk(
         )
     if ready.get("semantic_confirmation") is False:
         return (
-            "post-action screen stabilized, but AUA observed no semantic destination beyond "
+            "post-action screen stabilized, but AuA observed no semantic destination beyond "
             "layout/node movement. The action may have a visual-only effect — do not repeat a "
             "mutating action from this readback alone."
         )

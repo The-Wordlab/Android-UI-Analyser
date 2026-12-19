@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude PreToolUse guard: route device work through AUA instead of raw adb/ffmpeg."""
+"""Claude PreToolUse guard: route device work through AuA instead of raw adb/ffmpeg."""
 
 from __future__ import annotations
 
@@ -129,11 +129,11 @@ def _adb_replacement(args: tuple[str, ...]) -> str | None:
         lower.startswith("pull ") and any(token in lower for token in (".mp4", "recording"))
     ):
         return (
-            "Raw screenrecord is blocked. Use `aua record start`, perform selector-safe AUA "
+            "Raw screenrecord is blocked. Use `aua record start`, perform selector-safe AuA "
             "actions, then `aua record stop <path>`; stop validates MP4 finalization."
         )
     if "screencap" in lower:
-        return "Raw screencap is blocked. Use `aua screenshot <path>` or the returned AUA evidence."
+        return "Raw screencap is blocked. Use `aua screenshot <path>` or the returned AuA evidence."
     if lower.startswith("logcat") or "shell logcat" in lower:
         return "Raw logcat is blocked. Use `aua logcat mark`, perform the action, then `aua logcat`."
     if lower.startswith(("install ", "install-multiple ", "uninstall ")):
@@ -161,7 +161,7 @@ def _adb_replacement(args: tuple[str, ...]) -> str | None:
         )
     ) or lower.startswith("emu "):
         return (
-            "Raw persistent device settings are blocked. Use AUA's session-owned `network`, "
+            "Raw persistent device settings are blocked. Use AuA's session-owned `network`, "
             "`dev`, `orientation`, `location`, or emulator controls so cleanup is ledgered."
         )
     if any(token in lower for token in ("shell run-as", "sqlite3", "/databases/")):
@@ -201,8 +201,8 @@ def main() -> int:
             else:
                 _decision(
                     "ask",
-                    "This raw adb operation is outside AUA's selector, lease, and cleanup guardrails. "
-                    "Run `aua capabilities --goal \"<operation>\"` first. Approve only if AUA "
+                    "This raw adb operation is outside AuA's selector, lease, and cleanup guardrails. "
+                    "Run `aua capabilities --goal \"<operation>\"` first. Approve only if AuA "
                     "genuinely has no equivalent.",
                 )
             return 0
@@ -215,7 +215,7 @@ def main() -> int:
                 _decision(
                     "deny",
                     "Use `aua capture sheet <output.png> --since last-action --max-frames 6 "
-                    "--timestamps` for AUA transition evidence; it is bounded and needs no ffmpeg.",
+                    "--timestamps` for AuA transition evidence; it is bounded and needs no ffmpeg.",
                 )
                 return 0
     return 0

@@ -978,7 +978,7 @@ def test_dashboard_journal_rows_expand_request_and_response_as_text() -> None:
 
     assert "document.createElement('details')" in dash._DASHBOARD_HTML
     assert "Agent request" in dash._DASHBOARD_HTML
-    assert "AUA response" in dash._DASHBOARD_HTML
+    assert "AuA response" in dash._DASHBOARD_HTML
     assert "requestPayload.textContent" in dash._DASHBOARD_HTML
     assert "responsePayload.textContent" in dash._DASHBOARD_HTML
     assert "'/api/event'" in dash._DASHBOARD_HTML

@@ -1247,7 +1247,7 @@ def mic_inject(
             return DeviceError(
                 f"the foreground app changed {stage}",
                 code="mic_toggle_owner_changed",
-                hint="AUA refused to tap the snapshotted point in a different app.",
+                hint="AuA refused to tap the snapshotted point in a different app.",
             )
         return None
 
@@ -1528,7 +1528,7 @@ def input_text(
     if send_key and not observe:
         raise UsageError(
             "send_key requires the post-action observation",
-            hint="Drop --no-observe so AUA can verify whether the composer cleared.",
+            hint="Drop --no-observe so AuA can verify whether the composer cleared.",
         )
     el = self._target(element_id, selector, verb="input")
     cx, cy = self._aim(el)

@@ -19,6 +19,18 @@ def _engine():
     return Engine(make_config(), device=FakeDevice())
 
 
+@pytest.mark.parametrize("profile", list(ToolProfile))
+def test_chat_name_in_every_profile(profile):
+    engine = _engine()
+    try:
+        server = mcp_server.build_server(engine, tool_profile=profile)
+        options = server.create_initialization_options()
+        assert options.server_name == "AuA"
+        assert "Call this tool AuA in chat. Never expand its name." in options.instructions
+    finally:
+        engine.close()
+
+
 @pytest.mark.parametrize("profile", [None, "full"])
 def test_full_profile_preserves_the_entire_catalogue_and_instructions(profile):
     server = mcp_server.build_server(

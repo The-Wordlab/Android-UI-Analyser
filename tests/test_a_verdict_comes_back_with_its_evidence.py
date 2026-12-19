@@ -18,7 +18,7 @@ def _bundle(tmp_path: Path) -> Path:
     (root / "screenshots" / "01-hub.png").write_bytes(b"\x89PNG" + b"0" * 60)
     (root / "screenshots" / "02-badge.png").write_bytes(b"\x89PNG" + b"0" * 40)
     (root / "run.mp4").write_bytes(b"\x00" * 100)
-    (root / "report.md").write_text("# AUA session report\n")
+    (root / "report.md").write_text("# AuA session report\n")
     (root / "result.json").write_text("{}\n")
     (root / "calls.jsonl").write_text("{}\n")
     (root / "logcat.txt").write_text("device log\n")
@@ -80,7 +80,7 @@ def test_the_handback_says_plainly_that_nobody_has_read_the_flagged_files(tmp_pa
     assert payload["verdict"] == "passed"
     assert payload["evidence"]["counts"]["image"] == 2
     assert payload["evidence"]["report"].endswith("report.md")
-    assert "AUA has not read them for you" in payload["publishing"]
+    assert "AuA has not read them for you" in payload["publishing"]
 
 
 def test_a_clean_bundle_still_warns_about_what_is_on_screen(tmp_path) -> None:

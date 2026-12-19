@@ -345,7 +345,7 @@ def merge_prefs_xml(xml: str | None, values: Mapping[str, Any]) -> str:
         except ElementTree.ParseError as exc:
             raise UsageError(
                 f"the existing shared_prefs XML does not parse: {exc}",
-                hint="Refusing to overwrite a file AUA cannot read back; inspect it by hand.",
+                hint="Refusing to overwrite a file AuA cannot read back; inspect it by hand.",
                 code="prefs_unreadable",
             ) from exc
         if root.tag != "map":
@@ -464,7 +464,7 @@ def restore_prefs(device: PrefsWriter, backup_path: str | Path) -> str:
     except (OSError, json.JSONDecodeError) as exc:
         raise UsageError(
             f"the shared_prefs restore point is unreadable: {path}",
-            hint="Inspect the app's own prefs by hand; AUA will not guess at their contents.",
+            hint="Inspect the app's own prefs by hand; AuA will not guess at their contents.",
             code="prefs_backup_unreadable",
         ) from exc
     package = str(raw.get("package") or "")

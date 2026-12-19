@@ -190,7 +190,7 @@ def _command_context(arguments: list[str]) -> tuple[dict[str, Any], list[str], d
 def _validate_call(context: RunContext, arguments: list[str]) -> str:
     root, names, params = _command_context(arguments)
     if not names:
-        raise UsageError("run exec needs an AUA command after --", code="run_context_usage")
+        raise UsageError("run exec needs an AuA command after --", code="run_context_usage")
     for key in ("config", "profile", "owner", "serial", "platform"):
         if root.get(key) is not None:
             raise UsageError(

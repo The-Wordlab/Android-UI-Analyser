@@ -1239,7 +1239,7 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "A flow step writing the app's own shared_prefs — which backend a build talks to, "
         "whether onboarding counts as seen. `app clear` would reset it, but nothing runs "
         "`app clear` on the way out, so the next agent inherits a differently configured app "
-        "and no way to tell that AUA is why.",
+        "and no way to tell that AuA is why.",
     ),
     "device_agent_service": Mutation(
         "device_agent_service",
@@ -1260,7 +1260,7 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "automatic_device_agent_package",
         "device_agent.py:enable",
         "remove_device_agent",
-        "Auto-setup may install AUA's helper package as part of enabling it; teardown removes "
+        "Auto-setup may install AuA's helper package as part of enabling it; teardown removes "
         "that package only when this run found it absent.",
     ),
     "host_proxy_process": Mutation(
@@ -1291,7 +1291,7 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "clipboard_value",
         "platforms/android_device.py:set_clipboard",
         None,
-        "Clipboard writes are explicit or transient input plumbing. AUA deliberately never "
+        "Clipboard writes are explicit or transient input plumbing. AuA deliberately never "
         "persists the previous clipboard because it may contain unrelated private text; the "
         "transient input path clears its value immediately.",
     ),
@@ -1315,7 +1315,7 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "platforms/android.py:install_app_bundle",
         None,
         "Installing or replacing the caller-selected build is explicit durable intent. A safe "
-        "rollback would require preserving the previous signed bundle and app data, which AUA "
+        "rollback would require preserving the previous signed bundle and app data, which AuA "
         "does not possess.",
     ),
     "app_bundle_uninstall": Mutation(
@@ -1329,21 +1329,21 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "app_bundle_uninstall",
         "platforms/ios.py:uninstall_app",
         None,
-        "Explicit confirmed uninstall removes the app and its data; AUA has no prior bundle "
+        "Explicit confirmed uninstall removes the app and its data; AuA has no prior bundle "
         "or data with which to reconstruct it.",
     ),
     "explicit_device_agent_install": Mutation(
         "explicit_device_agent_install",
         "device_agent.py:install",
         None,
-        "`aua helper install` explicitly stages AUA's helper for later use; automatic installs "
+        "`aua helper install` explicitly stages AuA's helper for later use; automatic installs "
         "take the separately catalogued remove_device_agent undo path.",
     ),
     "explicit_device_agent_remove": Mutation(
         "explicit_device_agent_remove",
         "device_agent.py:remove",
         None,
-        "`aua helper remove` explicitly uninstalls AUA's own helper package; teardown cannot "
+        "`aua helper remove` explicitly uninstalls AuA's own helper package; teardown cannot "
         "reconstruct the exact prior APK.",
     ),
     "system_ca": Mutation(

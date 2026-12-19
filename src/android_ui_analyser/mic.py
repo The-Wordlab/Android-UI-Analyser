@@ -247,7 +247,7 @@ class MicDeliveredReleaseError(MicDeliveryUncertainError):
         super().__init__(
             message
             or (
-                "the microphone audio was delivered, but AUA could not finish the target "
+                "the microphone audio was delivered, but AuA could not finish the target "
                 "control gesture cleanly"
             ),
             hint=hint
@@ -281,7 +281,7 @@ class MicToggleStartUncertainError(MicDeliveryUncertainError):
             ),
             hint=hint
             or (
-                "AUA did not inject audio and will not send a blind second tap. Recording may "
+                "AuA did not inject audio and will not send a blind second tap. Recording may "
                 "be active: protect nearby speech, inspect error.result.observation, and stop "
                 "it only after the visible control state is clear."
             ),
@@ -306,7 +306,7 @@ class MicToggleStopUncertainError(MicDeliveryUncertainError):
         super().__init__(
             message
             or (
-                "toggle START was confirmed, but AUA could not safely confirm STOP; "
+                "toggle START was confirmed, but AuA could not safely confirm STOP; "
                 "recording state is unknown"
             ),
             hint=hint
@@ -735,7 +735,7 @@ def _attempt_guard_path(endpoint: EmulatorEndpoint) -> Path | None:
             "cannot identify this emulator boot for safe microphone injection",
             code="mic_guard_unavailable",
             hint=(
-                "AUA fails closed on this emulator build. Restart only the emulator and make "
+                "AuA fails closed on this emulator build. Restart only the emulator and make "
                 "sure its pid_*.ini runtime record is readable."
             ),
         )
@@ -767,7 +767,7 @@ def claim_injection_attempt(prepared: PreparedInjection) -> PreparedInjection:
     except FileExistsError as exc:
         version = prepared.endpoint.emulator_version or "unknown"
         raise DeviceError(
-            f"AUA limits Android Emulator {version} to one microphone injection "
+            f"AuA limits Android Emulator {version} to one microphone injection "
             f"attempt during the same emulator boot",
             code="mic_repeat_unsafe",
             hint=(
@@ -780,7 +780,7 @@ def claim_injection_attempt(prepared: PreparedInjection) -> PreparedInjection:
             "could not persist the emulator microphone safety guard",
             code="mic_guard_unavailable",
             hint=(
-                "AUA fails closed on this emulator build. Check emulator runtime-directory permissions, "
+                "AuA fails closed on this emulator build. Check emulator runtime-directory permissions, "
                 "then restart only the emulator before trying once."
             ),
         ) from exc
@@ -798,7 +798,7 @@ def claim_injection_attempt(prepared: PreparedInjection) -> PreparedInjection:
             "could not persist the emulator microphone safety guard",
             code="mic_guard_unavailable",
             hint=(
-                "AUA fails closed on this emulator build. Check emulator runtime-directory permissions, "
+                "AuA fails closed on this emulator build. Check emulator runtime-directory permissions, "
                 "then restart only the emulator before trying once."
             ),
         ) from exc
@@ -852,7 +852,7 @@ def preflight(
             "microphone endpoint preflight failed before app setup",
             code=code,
             hint=(
-                "No microphone input was sent. Start an AUA audio-enabled virtual target "
+                "No microphone input was sent. Start an AuA audio-enabled virtual target "
                 "with `aua virtual-target start --audio`; retain an existing lease until "
                 "its work and cleanup are complete."
             ),
@@ -947,7 +947,7 @@ def inject_prepared(prepared: PreparedInjection) -> WavInfo:
             raise DeviceError(
                 "the emulator rejected authentication for its audio endpoint",
                 code="mic_endpoint_auth_failed",
-                hint="Restart the emulator so AUA can discover a fresh control token, then retry.",
+                hint="Restart the emulator so AuA can discover a fresh control token, then retry.",
             ) from exc
         if status == "DEADLINE_EXCEEDED":
             raise DeviceError(

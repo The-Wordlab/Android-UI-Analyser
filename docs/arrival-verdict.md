@@ -21,7 +21,7 @@ analyze; analyze; analyze                     <- polling: n calls to learn one f
 tap --until 'rid:resultCard,!text:Loading'    <- one call, waits on evidence
 ```
 
-AUA already has the third **when the caller can name the destination**. This design is for when
+AuA already has the third **when the caller can name the destination**. This design is for when
 it cannot — you tap a login control you have never tapped before, and there is no label to wait
 on. The content-wait is what replaces the guess: the action itself holds on, bounded, and
 returns either the rendered destination or a verdict that says exactly what is still missing.
@@ -38,7 +38,7 @@ content. Both are right, because they are different instruments:
   the cap with "another function call is cheaper than a blocked session", which the repo's own
   arithmetic contradicts (an LLM re-invoke costs 6–39s of think time); the hint now gives the
   real reason. The cap is anti-*stall*, not economics.
-- **`perf.arrival_extension_ms` bounds a wait AUA sizes**, spent only when the classification
+- **`perf.arrival_extension_ms` bounds a wait AuA sizes**, spent only when the classification
   proves the answer in hand is wrong (an unready destination), waiting on *specific missing
   evidence* — content that provably was not there — and exiting on the first sign of it. It is
   exempt from the ceiling for the same reason launch's 5s content poll and provisioning waits
@@ -476,7 +476,7 @@ drops it on the healthy path — a miss has no `ActionResult` to hang it on.
 ## Why these three belong together
 
 They are one story: **the caller's picture of the screen can be wrong for reasons that are not
-its fault, and AUA usually already knows.** Each fix delivers information the tool has already
+its fault, and AuA usually already knows.** Each fix delivers information the tool has already
 computed, so all three are close to free:
 
 | | already computed | delivered |

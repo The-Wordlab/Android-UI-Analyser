@@ -1062,7 +1062,7 @@ def phase_progress(state: SessionState, *, compact: bool = False) -> dict[str, A
                 "proof_required": True,
                 "minimum_relevant_terms": _required_proof_matches(current),
                 "note": (
-                    "Acknowledge this phase on the next AUA call with phase-specific observable "
+                    "Acknowledge this phase on the next AuA call with phase-specific observable "
                     "facts, or reuse the current result's observation_contract.evidence_id when "
                     "that exact frame satisfies the checkpoint. Unrelated evidence is rejected."
                 ),
@@ -1922,7 +1922,7 @@ def complete_environment_phase(
             state,
             phase_id=current.id,
             evidence=(
-                "AUA verified current network status: "
+                "AuA verified current network status: "
                 f"active_network={network_state.get('active_network')}, "
                 f"active_transports={transport_text}, "
                 f"internet_validated={network_state.get('internet_validated')}, "
@@ -1946,7 +1946,7 @@ def complete_environment_phase(
             cache_dir,
             state,
             phase_id=current.id,
-            evidence="AUA verified no active default network and offline=true",
+            evidence="AuA verified no active default network and offline=true",
             _proof=PhaseProof(
                 source="verified_event",
                 matched_terms=["offline"],
@@ -3367,7 +3367,7 @@ def plan_goal_session(
             cli="aua network offline --verify",
             mcp={"tool": "network_offline", "arguments": {"verify": True}},
             reason=(
-                "The goal requires a proven offline state. AUA saves the current controls so "
+                "The goal requires a proven offline state. AuA saves the current controls so "
                 "session finish can restore them."
             ),
         )

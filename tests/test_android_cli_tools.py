@@ -89,7 +89,7 @@ def test_host_operation_needs_no_target_and_preserves_literal_arguments(tools, t
 
 @pytest.mark.parametrize("option", ["device", "session", "sdk"])
 def test_callers_cannot_override_a_lease_or_owned_profile(tools, option):
-    with pytest.raises(UsageError, match="AUA owns"):
+    with pytest.raises(UsageError, match="AuA owns"):
         tools.validate("layout", [], {option: "different"}, None, 2)
 
 

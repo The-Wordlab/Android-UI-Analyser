@@ -144,7 +144,7 @@ def test_a_driven_run_returns_the_verdict_with_its_evidence(tmp_path) -> None:
     assert result["evidence"]["report"].endswith("verdict.md")
     # The raw device calls came back, flagged rather than dropped.
     assert "aua/calls.jsonl" in result["evidence"]["review_before_publishing"]
-    assert "AUA has not read them for you" in result["publishing"]
+    assert "AuA has not read them for you" in result["publishing"]
 
 
 def test_a_controller_that_never_judged_is_blocked_not_failed(tmp_path) -> None:

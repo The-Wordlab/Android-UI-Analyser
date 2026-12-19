@@ -167,7 +167,7 @@ class MacPlatform(PlatformAdapter):
             check: dict[str, Any] = {"ok": granted, "detail": "granted" if granted else "missing"}
             if not granted:
                 check["hint"] = (
-                    f"Turn on {name} for the app that runs AUA (your terminal or agent host): "
+                    f"Turn on {name} for the app that runs AuA (your terminal or agent host): "
                     f"`open '{_PERMISSION_PANES[name]}'`, then restart that app."
                 )
             checks[name.lower().replace(" ", "_")] = check

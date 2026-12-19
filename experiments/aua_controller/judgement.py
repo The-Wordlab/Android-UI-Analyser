@@ -1292,13 +1292,13 @@ def _story_action(action: dict[str, Any] | None, tool: str | None, chosen_on: An
     if action is not None and action.get("failed_with"):
         told = _story_action({key: value for key, value in action.items() if key != "failed_with"},
                              tool, chosen_on)
-        return f"{told} -- AUA reported this action failed ({action['failed_with']})"
+        return f"{told} -- AuA reported this action failed ({action['failed_with']})"
     if action is not None and action.get("app_stopped"):
         # A force-stop leaves no screen of its own, so it is usually in steps_not_shown; without
         # this the judge read a real cold restart as unproven.
         told = _story_action({key: value for key, value in action.items() if key != "app_stopped"},
                              tool, chosen_on)
-        return f"{told} -- AUA reported it force-stopped the app"
+        return f"{told} -- AuA reported it force-stopped the app"
     if action is None:
         return _STORY_VERBS.get(str(tool), "open the app") if tool else "open the app"
     name = str(action.get("tool") or tool or "")

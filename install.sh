@@ -204,14 +204,14 @@ if ! command -v "$AUA" >/dev/null 2>&1 && [ ! -x "$AUA" ]; then
 fi
 
 if [ -n "$WEB_EXTRA_LIST" ]; then
-  echo "==> Installing Playwright Chromium for AUA web support..."
+  echo "==> Installing Playwright Chromium for AuA web support..."
   # A separate uvx or pipx run can resolve a different Playwright revision,
   # leaving the newly installed AUA without its browser.
   if [ -x "$AUA_PYTHON" ]; then
     PLAYWRIGHT_SKIP_BROWSER_GC=1 "$AUA_PYTHON" -m playwright install chromium \
       || printf '    Browser install failed. Retry with %q -m playwright install chromium\n' "$AUA_PYTHON"
   else
-    echo "    Could not locate AUA's Python. Run python -m playwright install chromium in its environment."
+    echo "    Could not locate AuA's Python. Run python -m playwright install chromium in its environment."
   fi
 fi
 

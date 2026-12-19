@@ -9,11 +9,11 @@ not need to do anything to keep it off.
 The LoRA adapter now ships **inside the wheel**, so enabling it no longer means staging an adapter
 or pinning hashes by hand. You still supply the base model yourself — see step 2.
 
-**What it does not change:** the model never authors an action. AUA deterministically builds
+**What it does not change:** the model never authors an action. AuA deterministically builds
 complete, current-frame tap calls, removes the unsafe, unauthorized, destructive, stale, ambiguous,
 and redundant ones, and shows the model only opaque integer IDs over a privacy-screened projection.
-AUA keeps the authoritative call map and revalidates before executing. The model chooses among
-choices AUA already considers safe; it cannot widen that set.
+AuA keeps the authoritative call map and revalidates before executing. The model chooses among
+choices AuA already considers safe; it cannot widen that set.
 
 ---
 
@@ -66,7 +66,7 @@ run the command above unattended. That is a fact about the mirror, not permissio
 Gemma-licensed either way, and agreeing to those terms is a decision for the person, not the agent.
 
 **Steps 1 and 2 are both ordinary shell commands, so an agent can do them.** Step 1 assumes a clone
-of this repo; someone who installed AUA as a tool rather than from source installs the extra the way
+of this repo; someone who installed AuA as a tool rather than from source installs the extra the way
 their installer expects instead.
 
 ## 3. Turn it on
@@ -143,7 +143,7 @@ screen matched is reported in `skipped_waypoints`, never in `completed_waypoints
 
 The guard refuses model output it cannot resolve to an offered candidate ID, so an unusable model
 never executes anything — but a model that fails four times in five is a broken provider, not a
-fallback, and each of those attempts costs seconds. AUA counts valid and invalid selection attempts
+fallback, and each of those attempts costs seconds. AuA counts valid and invalid selection attempts
 per provider over a rolling window of the last 20:
 
 * the rate rides along in the decision trace (`recent_invalid_rate`) and in `aua policy status`

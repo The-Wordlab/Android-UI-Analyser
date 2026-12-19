@@ -71,7 +71,7 @@ session before starting; stopping or cancelling removes only that session's reco
 command retains its undo until restoration succeeds. Trace and heap identities are separate.
 
 Native UI tooling also needs an undo: completing a layout or input command can leave its
-instrumentation service holding the UI automation connection. AUA records the helper's baseline
+instrumentation service holding the UI automation connection. AuA records the helper's baseline
 and boot identity before invoking the tool, pauses background readers, and restores that baseline
 before resuming ordinary observations. An Android helper absent at the start is removed; a
 matching preexisting installation is preserved. Recovery checks the selected adapter options and
@@ -79,12 +79,12 @@ target boot before touching the helper. A pending helper undo can therefore reco
 connection even when the process that launched it disappeared.
 
 `instance_token` identifies the target boot. A changed or unreadable token does not prove that
-persisted settings, app permissions, or files disappeared. AUA retains their undos and reports
+persisted settings, app permissions, or files disappeared. AuA retains their undos and reports
 that deliberate recovery is required, without replaying onto an unproven boot. This also applies
 to target-facing services such as helper removal. Host-only residue can still be cleaned.
 Missing backup files and unreadable ledgers are failures, never successful empty cleanup.
 
-When unattended session cleanup confirms that its exact AUA-started virtual-target boot stopped,
+When unattended session cleanup confirms that its exact AuA-started virtual-target boot stopped,
 it also retires the registered teardown watchdog before releasing the target lease. Both operations
 stay inside the exclusive device transaction so a successor's guard cannot be terminated. Process
 identity must match the watchdog module, platform and target; unverifiable termination is a cleanup
@@ -96,7 +96,7 @@ polling a target that this session has explicitly stopped.
 
 `aua teardown status` reports each blocked target or corrupt ledger file separately. A malformed
 file does not hide the remaining targets or stop their cleanup. Repair an unreadable file from a
-backup at the reported `ledger_path`; AUA cannot infer its original target or undo arguments.
+backup at the reported `ledger_path`; AuA cannot infer its original target or undo arguments.
 
 If the original boot still exists, restore its configuration (including referenced environment
 values and `.platform-options-hmac-key`) and use `aua teardown run --serial-target <id>`.
@@ -173,21 +173,21 @@ That is a weak signal — an agent can legitimately sit in a 120s wait — so th
 long (900s) to be safe. It now also requires **no live lease**, which is a strong signal precisely
 because a dead owner's lease expires instantly. That is what makes
 `teardown.emulator_idle_stop_s: 120` a reasonable thing to configure; the default is 1200 seconds
-so manual use of a windowed emulator is not mistaken for AUA activity. It reaps the device's ledger before stopping it, because the host-side
+so manual use of a windowed emulator is not mistaken for AuA activity. It reaps the device's ledger before stopping it, because the host-side
 residue outlives the emulator.
 
-An emulator AUA did not start is never touched.
+An emulator AuA did not start is never touched.
 
 #### Warm handoff between goal sessions
 
 Back-to-back goal sessions do not turn emulator boot into per-scenario setup. The normal
 session boundary restores every owned mutation and releases the process-bound lease, but leaves a
-healthy AUA-started emulator online and unleased. A later `session start` can then select that warm
+healthy AuA-started emulator online and unleased. A later `session start` can then select that warm
 target; its fresh app install provides scenario isolation without requiring an emulator reboot.
 
 The lease-gated idle watchdog above owns retirement. If no next session arrives before
 `teardown.emulator_idle_stop_s`, it reaps the ledger and stops the emulator. A live lease always
-blocks retirement, and AUA never retires an emulator it did not start. Agents do not request, keep,
+blocks retirement, and AuA never retires an emulator it did not start. Agents do not request, keep,
 or stop warm targets themselves.
 
 `session finish` reports this as `owned_emulator_handoff` with the serial and configured idle
@@ -198,7 +198,7 @@ process-exit cleanup remain immediate ownership boundaries.
 
 Unattended harnesses that must leave no target open use
 `session finish --stop-started-target` (MCP `retain_started_target=false`). After reversible cleanup,
-AUA stops the exact opaque instance token recorded by that session inside the lease transaction and
+AuA stops the exact opaque instance token recorded by that session inside the lease transaction and
 then releases ownership. A reused or pre-existing target has no session-owned boot token and is never
 stopped by this option. Failure to confirm the exact stop keeps cleanup unsuccessful instead of
 reporting a clean finish with a hidden process.

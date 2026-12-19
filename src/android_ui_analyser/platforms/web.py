@@ -487,7 +487,7 @@ class WebPlatform(PlatformAdapter):
                 raise DeviceError(
                     "no page to open in Chrome",
                     code="no_target",
-                    hint="Set platforms.web.url; AUA opens that page in a new tab of your Chrome.",
+                    hint="Set platforms.web.url; AuA opens that page in a new tab of your Chrome.",
                 )
             self.prepare_host()
             connection = self._extension_launcher.launch(
@@ -507,7 +507,7 @@ class WebPlatform(PlatformAdapter):
             raise DeviceError(
                 "no web URL configured",
                 code="no_target",
-                hint="Pass `--serial https://…` or set platforms.web.url in AUA config.",
+                hint="Pass `--serial https://…` or set platforms.web.url in AuA config.",
             )
         identity = str(target)
         if identity.startswith("browser:"):

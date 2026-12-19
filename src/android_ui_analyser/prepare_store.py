@@ -135,7 +135,7 @@ class PrepareStore:
             raise UsageError(f"scenario `{name}` is not readable JSON") from exc
         if value.get("schema_version") != SCENARIO_SCHEMA_VERSION:
             raise UsageError(
-                f"scenario `{name}` was written by a different AUA "
+                f"scenario `{name}` was written by a different AuA "
                 f"(schema {value.get('schema_version')}); re-prepare it"
             )
         return value

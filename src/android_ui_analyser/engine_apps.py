@@ -251,7 +251,7 @@ def _close_foreign_crash_dialog(self: Engine, observation: AnalyzeResult, packag
     if crashed is None or crashed == package or crashed.startswith(package + ":"):
         return None
     self.device.click(*close.center)
-    return f"A system crash dialog for {crashed} covered the launch; AUA closed it."
+    return f"A system crash dialog for {crashed} covered the launch; AuA closed it."
 
 
 def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
@@ -297,7 +297,7 @@ def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
                     ),
                     code="launch_observation_mismatch",
                     hint=(
-                        "Inspect one fresh hierarchy before acting; AUA did not attribute an "
+                        "Inspect one fresh hierarchy before acting; AuA did not attribute an "
                         "unowned hierarchy to the launched app."
                     ),
                 )
@@ -324,7 +324,7 @@ def _await_launch_hierarchy(self: Engine, package: str) -> AnalyzeResult:
                 ),
                 code="launch_observation_mismatch",
                 hint=(
-                    "Inspect one fresh hierarchy before acting; AUA did not return a mixed-"
+                    "Inspect one fresh hierarchy before acting; AuA did not return a mixed-"
                     "package launch observation."
                 ),
             )
@@ -783,7 +783,7 @@ def prefs_write(
             "file": snapshot.file,
             "backup_path": str(backup),
         },
-        detail=f"{snapshot.package} shared_prefs/{snapshot.file} rewritten by AUA",
+        detail=f"{snapshot.package} shared_prefs/{snapshot.file} rewritten by AuA",
     )
     return prefs.write_prefs(device, snapshot, dict(values), relaunch=relaunch)
 
@@ -988,7 +988,7 @@ def app(
                     ),
                     code="launch_observation_mismatch",
                     hint=(
-                        "Inspect one fresh hierarchy before acting; AUA did not attribute an "
+                        "Inspect one fresh hierarchy before acting; AuA did not attribute an "
                         "unowned hierarchy to the launched app."
                     ),
                 )
@@ -1017,7 +1017,7 @@ def app(
                 fresh, recovered_entry = recovered
                 launched.detail = f"{package}/{recovered_entry}"
                 launch_note = (
-                    "The default launch window did not attach; AUA recovered through the "
+                    "The default launch window did not attach; AuA recovered through the "
                     f"only other declared entry ({recovered_entry}) within this call."
                 )
             self._adopt_recovered_launch_observation(launched, fresh)
@@ -1524,7 +1524,7 @@ def datastore_set(
                 "backup_id": backup["backup_id"],
                 "cache_dir": cache_dir,
             },
-            detail=f"{package} datastore/{datastore}.preferences_pb rewritten by AUA",
+            detail=f"{package} datastore/{datastore}.preferences_pb rewritten by AuA",
         )
     return app_datastore.set_datastore(
         device,

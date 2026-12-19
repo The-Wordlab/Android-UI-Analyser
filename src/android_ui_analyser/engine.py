@@ -840,7 +840,7 @@ class Engine:
                     f"no available target has required app {required_app}{detail}",
                     code="required_app_not_installed",
                     hint=(
-                        "Supply `--apk <bundle>` so AUA can provision and install it, or attach "
+                        "Supply `--apk <bundle>` so AuA can provision and install it, or attach "
                         "an unleased target where it is already installed."
                     ),
                 )
@@ -904,7 +904,7 @@ class Engine:
                         f"{required_app} is not installed on provisioned target {serial}",
                         code="required_app_not_installed",
                         hint=(
-                            "Supply `--apk <bundle>` so AUA can install the app while "
+                            "Supply `--apk <bundle>` so AuA can install the app while "
                             "provisioning. The unusable emulator was stopped."
                         ),
                     )

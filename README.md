@@ -1,21 +1,17 @@
-# android-ui-analyser (`aua`)
+# AuA
 
-> **The android in the name is your AI agent, not the platform.** Read it as "a UI analyser for
-> androids": the robot is the one looking, and what it looks at can be Android, an iOS simulator,
-> a Mac app, or the web.
+AuA helps agents test Android apps, iOS simulators, Mac apps and websites. Use the
+`aua` command or the MCP server to find a control, act on it and verify the result in one call.
 
-`aua` is a configurable CLI that gives an AI agent structured "what's on screen and where" for
-Android, iOS-simulator, and web UI testing. It reads the native accessibility/view hierarchy or
-browser DOM first, returning elements with tracked IDs, types, text, and bounding boxes.
-Image-based detection, OCR, and optional grounding cover screens with incomplete accessibility
-data. The agent sends a published ID to `aua tap-and-analyze <id>` or
-`aua input-and-analyze <id> "hello"`; AUA resolves the element on the current screen and computes
-the coordinates.
+AuA reads the accessibility tree or browser DOM first. It returns controls with stable IDs,
+labels and bounds. If the screen lacks accessibility data, AuA can also use images and OCR.
+For example, `aua tap-and-analyze <id>` checks the current control, taps it and returns the
+updated screen.
 
 **[See it working](https://the-wordlab.github.io/Android-UI-Analyser/):** recordings of an agent
 checking one feature on Android and iOS, finding a crash, and proving the fix.
 
-Try it without installing AUA. With [`uv`](https://docs.astral.sh/uv/getting-started/installation/)
+Try it without installing AuA. With [`uv`](https://docs.astral.sh/uv/getting-started/installation/)
 and `adb` on your computer and an Android device or emulator attached:
 
 ```bash
@@ -24,20 +20,20 @@ uvx aua --format compact analyze   # the current screen as elements with stable 
 ```
 
 > **New here?** Start with [Installation help](#installation-help). Claude Code and Codex users
-> can install one plugin that supplies the AUA skill and starts the matching released MCP server;
-> no clone or permanent AUA install is required.
+> can install one plugin that supplies the AuA skill and starts the matching released MCP server;
+> no clone or permanent AuA install is required.
 
 ---
 
 ## Installation help
 
-Choose the path that matches how you want to use AUA:
+Choose the path that matches how you want to use AuA:
 
-| You want to… | Recommended path | Is AUA permanently installed? |
+| You want to… | Recommended path | Is AuA permanently installed? |
 |---|---|---|
-| Use AUA from **Claude Code** | [Install the Claude Code plugin](#claude-code-plugin) | No |
-| Use AUA from **Codex** | [Install the Codex plugin](#codex-plugin) | No |
-| Run any `aua` command without installing it, or pin AUA in automation | [Run it with `uvx`](#run-the-cli-without-installing-aua) | No |
+| Use AuA from **Claude Code** | [Install the Claude Code plugin](#claude-code-plugin) | No |
+| Use AuA from **Codex** | [Install the Codex plugin](#codex-plugin) | No |
+| Run any `aua` command without installing it, or pin AuA in automation | [Run it with `uvx`](#run-the-cli-without-installing-aua) | No |
 | Use the `aua` command everywhere or contribute | [Clone and bootstrap](#install-the-cli-permanently) | Yes |
 
 The plugin paths are the easiest option for agents: each bundles the operating skill and starts
@@ -51,7 +47,7 @@ installation needs Python; the target-specific transport is needed only for the 
 | Requirement | Version | Why / how to get it |
 |---|---|---|
 | **Python** | **3.11 or newer** | Runs the CLI. Check with `python3 --version`. |
-| **uv** | any recent | Runs AUA without a permanent install (`uvx`) and powers the Claude/Codex plugins. ([install](https://docs.astral.sh/uv/getting-started/installation/)) |
+| **uv** | any recent | Runs AuA without a permanent install (`uvx`) and powers the Claude/Codex plugins. ([install](https://docs.astral.sh/uv/getting-started/installation/)) |
 | **Android platform-tools (`adb`)** | any recent | Android only: discovers devices and lets `uiautomator2` drive them. ([install](#installing-adb-platform-tools)) |
 | **An Android device or emulator** | Android 7.0 (API 24) or newer | Android only: a running AVD or USB-attached phone. ([setup](#connect-a-device-or-emulator)) |
 
@@ -67,7 +63,7 @@ Optional, only for specific features:
 - A **GPU** (CUDA / Apple Metal) — speeds up the `yolo`/`omniparser` detectors and local grounding, but everything also runs on CPU.
 - **API keys** (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`) — only if you opt into a commercial grounding provider (off by default).
 - **Apple silicon + a separately downloaded MLX FunctionGemma base** — only if you opt into
-  the local guarded next-call policy. The base is not bundled or downloaded by AUA.
+  the local guarded next-call policy. The base is not bundled or downloaded by AuA.
 
 ### Installing `adb` (platform-tools)
 
@@ -94,7 +90,7 @@ Run these commands inside Claude Code:
 /plugin install android-ui-analyser@the-wordlab
 ```
 
-Open a new Claude Code session after installation. The plugin supplies the generated AUA skill,
+Open a new Claude Code session after installation. The plugin supplies the generated AuA skill,
 the selector-safety hook, and the MCP server configuration automatically.
 
 ### Codex plugin
@@ -106,12 +102,12 @@ codex plugin marketplace add The-Wordlab/Android-UI-Analyser
 codex plugin add android-ui-analyser@the-wordlab
 ```
 
-Open a new Codex session after installation. The plugin supplies the same generated AUA skill and
+Open a new Codex session after installation. The plugin supplies the same generated AuA skill and
 pinned MCP server as the Claude Code plugin. See OpenAI's
 [marketplace CLI documentation](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli)
 for the underlying repository-marketplace flow.
 
-### Run the CLI without installing AUA
+### Run the CLI without installing AuA
 
 Install [`uv`](https://docs.astral.sh/uv/getting-started/installation/), then run the latest
 release from [PyPI](https://pypi.org/project/aua/):
@@ -121,7 +117,7 @@ uvx aua --version
 ```
 
 `uvx` creates an isolated environment and caches it for later calls; no clone, `git pull`, editable
-environment, or global `aua` executable is needed. Every AUA command works this way: write
+environment, or global `aua` executable is needed. Every AuA command works this way: write
 `uvx aua` where the rest of this README writes `aua`, for example `uvx aua doctor` or
 `uvx aua tap-and-analyze <id>`. After the first download a call starts as fast as an installed
 `aua`.
@@ -198,7 +194,7 @@ aua doctor
 aua session start --goal "inspect the current screen"
 ```
 
-For a plugin install, open a new Claude Code or Codex session and ask: **“Use AUA to list the
+For a plugin install, open a new Claude Code or Codex session and ask: **“Use AuA to list the
 Android devices.”** The agent should use the plugin's MCP server; a global `aua` command is not
 required. See [Connect a device or emulator](#connect-a-device-or-emulator) for physical-device,
 AVD, Docker, and multi-agent setup.
@@ -231,7 +227,7 @@ contract.
 | `brew install axe` refuses to load the untrusted tap `cameroncooke/axe` | A current Homebrew needs `brew trust cameroncooke/axe` first. `aua --platform ios doctor --fix` (or `./install.sh --with-ios`) runs the tap, trust and install steps for you. |
 | `adb: command not found` | Install Android platform-tools and follow [Installing `adb`](#installing-adb-platform-tools). |
 | `adb devices` is empty | Boot an emulator, or enable USB debugging on the phone and accept its authorization prompt. |
-| The plugin is installed but AUA is unavailable | Confirm `uvx --version` works, then open a new Claude Code or Codex session so the plugin's MCP server starts. |
+| The plugin is installed but AuA is unavailable | Confirm `uvx --version` works, then open a new Claude Code or Codex session so the plugin's MCP server starts. |
 | `./install.sh` succeeded but `aua` is not found | Run `uv tool update-shell` (or `pipx ensurepath`), then open a new terminal. The bootstrap prints an absolute fallback path if it had to use `.venv`. |
 
 ### Developer and source-install details
@@ -329,7 +325,7 @@ reports it with the exact install command instead of leaving autopilot to hand o
 
 ## Releases and updating
 
-AUA follows Semantic Versioning. Every release is a `vX.Y.Z` git tag with a matching
+AuA follows Semantic Versioning. Every release is a `vX.Y.Z` git tag with a matching
 [GitHub Release](https://github.com/The-Wordlab/Android-UI-Analyser/releases); its notes come from
 [CHANGELOG.md](CHANGELOG.md), so the release page says what changed without requiring a pull of
 `main` or a read through commit history.
@@ -346,10 +342,10 @@ not run. A CI gate can branch on that contract without parsing human text:
 
 ```bash
 if aua update --check --json > /tmp/aua-update.json; then
-  echo "AUA is up to date"
+  echo "AuA is up to date"
 else
   case $? in
-    10) jq -r '"new AUA: \(.latest) — \(.release_url)"' /tmp/aua-update.json ;;
+    10) jq -r '"new AuA: \(.latest) — \(.release_url)"' /tmp/aua-update.json ;;
     *)  cat /tmp/aua-update.json >&2; exit 1 ;;
   esac
 fi
@@ -370,7 +366,7 @@ result names the exact command for that install instead (`git checkout <tag> && 
 already current, `10` when the printed commands still have to run, `1` when the install failed
 and `2` for a version that is not a published release.
 
-Without AUA installed, the equivalent release lookup is one API call:
+Without AuA installed, the equivalent release lookup is one API call:
 
 ```bash
 curl -fsSL https://api.github.com/repos/The-Wordlab/Android-UI-Analyser/releases/latest \
@@ -415,9 +411,9 @@ aua session start --goal "show the QA run" --headed
 aua session start --goal "verify expand/collapse motion" --animations
 ```
 
-Each AUA-started emulator checks the inherited Android proxy setting before app launch. A proxy
+Each AuA-started emulator checks the inherited Android proxy setting before app launch. A proxy
 that is both unowned and confirmed blackholed (no reachable listener/tunnel) is cleared
-automatically; reachable foreign proxies and AUA-owned proxies are left intact.
+automatically; reachable foreign proxies and AuA-owned proxies are left intact.
 
 Long emulator boots emit `AUA_PROGRESS` records and ten-second heartbeats on stderr while keeping
 stdout reserved for the single final JSON result. If an agent shell yields a live process/session
@@ -465,13 +461,13 @@ use short media and require the control to remain actively recording through pos
 app auto-stops early (timeout, max duration, or recognition completion), the same final tap could
 start a new recording instead. Each command then returns the post-action observation with fresh ids.
 
-Before streaming, AUA waits up to three seconds for a current, active recording input. Historical
+Before streaming, AuA waits up to three seconds for a current, active recording input. Historical
 recording logs, idle inputs, and endpoint authentication do not satisfy this check.
 `mic_recording_not_ready` means no audio was sent; inspect the attached observation for a
 permission prompt or inactive recording control. A held control is released on failure.
 Readiness is a prerequisite for injection, not a guarantee against emulator faults.
 
-AUA discovers the endpoint by matching the selected `emulator-<port>` serial to the emulator's
+AuA discovers the endpoint by matching the selected `emulator-<port>` serial to the emulator's
 `pid_*.ini` runtime record and sends its bearer token only as gRPC metadata; the token is never
 printed. `mic speak` has a focused unsupported-host error off macOS; generate a compatible WAV
 with another TTS tool and use `mic inject` there. `mic_delivery_uncertain` means the emulator
@@ -481,16 +477,16 @@ close can also happen after partial delivery; its hint likewise requires inspect
 before any new attempt. `mic_delivered_release_failed` means all audio arrived but the target
 control gesture did not finish cleanly—do not repeat it; inspect the attached observation and
 verify the control state. `mic_toggle_start_uncertain` means the one START tap may have landed:
-AUA sends no audio and no blind compensating tap, because recording may be active.
+AuA sends no audio and no blind compensating tap, because recording may be active.
 `mic_toggle_stop_uncertain` means START was confirmed but STOP could not be sent or confirmed
 safely. In either toggle uncertainty, protect nearby speech, inspect the forced observation,
-and never tap or repeat audio blindly. AUA rechecks that the same foreground package owns the
+and never tap or repeat audio blindly. AuA rechecks that the same foreground package owns the
 screen before audio and STOP; if ownership changes it refuses to inject or tap stale coordinates.
 If injection reports
 `mic_emulator_unavailable`, run `aua devices`, then restart only that emulator with `--audio`
-if it is offline or absent; never blindly retry either outcome. AUA conservatively permits
+if it is offline or absent; never blindly retry either outcome. AuA conservatively permits
 only one injection attempt per boot on Android Emulator 36.4.10 because of its observed
-repeat-stream crash. This applies even across workers with separate AUA cache directories.
+repeat-stream crash. This applies even across workers with separate AuA cache directories.
 A second attempt
 returns `mic_repeat_unsafe`; restart only that emulator and make the next attempt the sole
 injection for the new boot.
@@ -619,7 +615,7 @@ aua tap-and-analyze <id> --until "net:POST /v1/chat,text:x ="    # backend repli
 The response then carries `await_outcome` — `satisfied` / `screen-changed` / `timeout` — plus
 per-term results, so a slow backend is distinguishable from a hang. Term prefixes are `text:`,
 `rid:`, `desc:`, `net:` (a completed HTTP exchange, needs `aua proxy start`) and `log:`
-(logcat since the wait began, no proxy needed). AUA keeps hierarchy polling cheap, then uses
+(logcat since the wait began, no proxy needed). AuA keeps hierarchy polling cheap, then uses
 available OCR before accepting `!text:` as visually absent or declaring a positive `text:` timeout.
 
 > **Never re-tap on `nothing changed` / `stale_risk`.** The settle can only wait ~1.1s, so a
@@ -639,7 +635,7 @@ aua lease list                                    # administrative inspection on
 
 `session start` probes all attached targets (including leased ones), discards a lease as soon as
 its owner PID/start-token is dead, selects a compatible free target, or provisions a matching AVD.
-Each normal owner gets exactly one device. After AUA assigns it, omit `--serial` from ordinary
+Each normal owner gets exactly one device. After AuA assigns it, omit `--serial` from ordinary
 commands: the lease is the routing source, and repeating a physical serial adds stale state.
 Keep a serial for initial selection and intentional administration/fanout. Asking for another
 device first fails with `lease_switch_required` and changes nothing; acknowledge the switch with
@@ -685,14 +681,14 @@ globally: the MCP process runs from the Git tag matching the plugin version. The
 and caches an isolated environment; later starts reuse it. Copy-paste setup and update commands
 are collected in [Installation help](#installation-help).
 
-The Claude Code plugin also installs a `PreToolUse` guard. It denies raw `adb` operations AUA already
+The Claude Code plugin also installs a `PreToolUse` guard. It denies raw `adb` operations AuA already
 covers (UI input, recording, screenshots, logs, app lifecycle, settings, and app data), gives the
-exact AUA replacement, and asks for user approval on unknown raw-adb operations. Host build tools
-such as Gradle are unaffected. AUA-evidence ffmpeg commands are redirected to the built-in
+exact AuA replacement, and asks for user approval on unknown raw-adb operations. Host build tools
+such as Gradle are unaffected. AuA-evidence ffmpeg commands are redirected to the built-in
 timestamped contact sheet.
 
 [OpenAI's public plugin submission currently requires a remote MCP endpoint](https://developers.openai.com/plugins/guides/submit-claude-plugin),
-so AUA's local stdio MCP plugin is distributed from this repository. A skills-only public listing
+so AuA's local stdio MCP plugin is distributed from this repository. A skills-only public listing
 can be submitted separately without changing the repository plugin.
 
 ### Goal-first sessions and acceptance evidence
@@ -743,7 +739,7 @@ so they do not drift from the CLI/MCP capability contract. After upgrading, re-r
 client at `uvx aua mcp`, at a global `aua` install, or copy the repository's
 [`.mcp.json`](.mcp.json) configuration to let `uvx` run the pinned release.
 
-### Share one AUA machine with a team
+### Share one AuA machine with a team
 
 `aua mcp --http` serves the same tools over HTTP, so agents on other machines use this machine's
 emulators and browsers. People sign in with Google (allowed Workspace domains only) or use a
@@ -881,11 +877,11 @@ aua knowledge list --app com.example.app
 aua knowledge stale <knowledge-id> --app com.example.app
 ```
 
-The correction loop deliberately uses an external-agent contract: AUA automatically
+The correction loop deliberately uses an external-agent contract: AuA automatically
 materializes tasks when it sees weak names, stale/duplicate screens, unverified contexts,
 provisional routes, or unreplayable/conflicting edges. It surfaces those tasks in
 `analyze.meta.research_tasks` and `MAP.md`; the calling agent researches source/runtime and
-feeds evidence back. AUA applies validated changes but does not choose or spawn a model.
+feeds evidence back. AuA applies validated changes but does not choose or spawn a model.
 
 ```bash
 aua reconcile plan --app com.example.app > tasks.json
@@ -897,7 +893,7 @@ aua reconcile rollback --app com.example.app <rollback-id>
 
 A report has `verdict: apply|review|reject`, evidence, knowledge, and typed operations
 (`rename`, `alias`, `merge`, `split`, variant/state/context changes, route guards/replacement/
-verification/rejection/deletion, knowledge upsert, or stale marking). `apply` is autonomous: AUA modifies a deep
+verification/rejection/deletion, knowledge upsert, or stale marking). `apply` is autonomous: AuA modifies a deep
 copy, validates stable IDs and route references, snapshots the old map, commits atomically,
 and returns a rollback ID. `review` is queued without mutation and `reject` is retained as
 feedback. The same audit, reconciliation, and knowledge operations are available as MCP
@@ -993,7 +989,7 @@ host, so it requires that host's graphical desktop.
 the parent shell, MCP server, or an existing daemon. Direct SDK consumers must parse dotenv
 data with interpolation disabled, never shell `source`. Keep the file outside version control.
 See the [credential setup tutorial](docs/credentials.md) for the Python continuation helper,
-existing AUA runs, cancellation, and unattended use. The wrapper works with external programs;
+existing AuA runs, cancellation, and unattended use. The wrapper works with external programs;
 it does not bundle the experimental OpenRouter harness.
 
 ### Example config
@@ -1091,7 +1087,7 @@ A clickable control the app never named (no text, content description or resourc
 cropped and named from its pixels, once per distinct icon. The name lands in `content_desc`
 with `named_by` set, so a reader sees "hamburger menu button, opens the side drawer" instead
 of "unlabelled control, top left". Names are kept by a perceptual key in one SQLite
-database shared by every AUA run on the machine (`icon_names.db`, default
+database shared by every AuA run on the machine (`icon_names.db`, default
 `~/.android-ui-analyser/icon-names.db`): the same icon on another screen, or in another
 run, costs nothing.
 
@@ -1128,11 +1124,11 @@ remote model, planner, or policy model is active out of the box. OmniParser requ
 
 This is a deliberately narrow local controller for an active goal session, not an unrestricted
 Android agent.
-AUA deterministically constructs complete, current-frame, stable-selector tap calls, removes unsafe,
+AuA deterministically constructs complete, current-frame, stable-selector tap calls, removes unsafe,
 unauthorized, destructive, stale, ambiguous, and redundant choices, and gives the model only
 an independently built, privacy-screened projection of candidate metadata keyed by opaque integer
-IDs. AUA retains the authoritative call map. FunctionGemma cannot author arguments, grant
-authorization, or waive cleanup. Its output never replaces AUA's deterministic
+IDs. AuA retains the authoritative call map. FunctionGemma cannot author arguments, grant
+authorization, or waive cleanup. Its output never replaces AuA's deterministic
 `recommended_call`:
 
 - `shadow` records only policy audit metadata; it exposes no model-selected call.
@@ -1148,8 +1144,8 @@ authorization, or waive cleanup. Its output never replaces AUA's deterministic
 
 For a separately authenticated adapter whose manifest permits advisory use, explicit
 `aua session autopilot` changes the transport—not the trust boundary. The local model selects an
-opaque candidate ID and the warm AUA daemon immediately revalidates and executes the corresponding
-AUA-authored call itself; a parent agent does not relay that call. The daemon consumes the folded
+opaque candidate ID and the warm AuA daemon immediately revalidates and executes the corresponding
+AuA-authored call itself; a parent agent does not relay that call. The daemon consumes the folded
 post-action observation and repeats only while another safe navigation tap is available. It stops
 and returns the fresh screen on model handoff, stale/unknown outcome, unchanged frame, repeated
 call, input/toggle/wait/proof work, or the configured step/time limit. It currently executes only
@@ -1192,7 +1188,7 @@ policy:
 models:
   functiongemma:
     model_path: /absolute/path/to/functiongemma-270m-it-bf16
-    adapter_path: null            # null selects AUA's packaged v10 LoRA
+    adapter_path: null            # null selects AuA's packaged v10 LoRA
     max_tokens: 24
 ```
 
@@ -1275,7 +1271,7 @@ aua devtools run analyze /path/to/app.apk
 ```
 
 The optional integration covers project builds, SDKs, artifact analysis, documentation, Studio,
-deployment, UI inspection, profiling and authorized cloud diagnostics. Device operations use AUA's
+deployment, UI inspection, profiling and authorized cloud diagnostics. Device operations use AuA's
 leased target. The existing automation backend remains the default.
 
 Compose previews give an agent images **and component trees** before deployment:
@@ -1289,7 +1285,7 @@ aua preview inspect /path/to/evidence/HomePreview_0.json
 
 This compiles the preview target but needs no emulator or IDE. The component tree contains bounds,
 semantics, modifiers and source locations. During a normal device session, `aua profile start`
-and `profile stop` collect a trace around AUA actions; `profile heap` captures JVM memory.
+and `profile stop` collect a trace around AuA actions; `profile heap` captures JVM memory.
 Profiling state has durable, caller-scoped cleanup.
 
 With Android CLI 1.1.16919734+, `profile start --enable compose.recomposition` records Compose
@@ -1300,7 +1296,7 @@ are checked even when the native command exits zero. See the integration guide f
 
 Authored agent tests use `aua journey validate|start|status|check|record|finish`. The calling agent
 performs each instruction, deterministic assertions evaluate fresh evidence, and visual reviews
-remain explicitly agent-assessed. Journeys reuse AUA's ordinary session and cleanup workflow.
+remain explicitly agent-assessed. Journeys reuse AuA's ordinary session and cleanup workflow.
 
 CLI and MCP share these implementations. See [optional Android CLI integration](docs/android-cli.md),
 [the complete operation catalogue](docs/android-cli-reference.md),
@@ -1361,7 +1357,7 @@ Chrome's own pages, file pickers and system prompts. Details: [docs/macos.md](do
 ## Web browsers
 
 The built-in `web` platform tests websites and web apps across Chromium, Firefox and WebKit,
-and can attach to supported existing browser/desktop windows. All connections use the same AUA
+and can attach to supported existing browser/desktop windows. All connections use the same AuA
 commands and element schema, independent of the application's frontend framework:
 
 ```bash
@@ -1375,7 +1371,7 @@ aua --platform web --serial https://example.test/app tap-and-analyze --rid conti
 `data-testid` and HTML `id` become `resource_id`; only viewport-intersecting DOM nodes satisfy
 `has`, waits, and `scroll-to`. Chromium, Firefox, and WebKit can run headed or headless. The warm
 daemon keeps one isolated browser context alive across commands; `storage_state` can seed login
-state without writing changes back. AUA can fuse its existing OCR, detection, and grounding
+state without writing changes back. AuA can fuse its existing OCR, detection, and grounding
 providers over Playwright's native viewport screenshot for canvas or incomplete DOM semantics.
 `aua browser` adds console/network diagnostics, cookies and web storage, cache/session reset,
 offline/throttling, scoped CORS, context proxy, HAR record/replay, request mocks, popup/tab/frame
@@ -1391,8 +1387,8 @@ aua browser extension install   # opens the Playwright Extension in the Chrome W
 # device.serial: existing-chrome
 ```
 
-AUA opens its own tab and closes it at finish. Leave existing tabs unselected in the approval
-dialog. With a token, AUA requests a fresh ungrouped tab and asks the extension to close it and
+AuA opens its own tab and closes it at finish. Leave existing tabs unselected in the approval
+dialog. With a token, AuA requests a fresh ungrouped tab and asks the extension to close it and
 its popups on disconnect. Profile-wide storage, cookies, network, proxy/CORS, tracing, and your
 independent tabs remain out of reach. For a running Chromium
 or Electron app exposing a local debugging endpoint, `connection: existing-cdp` attaches to one
@@ -1601,7 +1597,7 @@ aua api usage "GET /api/v1/items"     # which versions call it, and from where
 ```
 
 A finding is one change to one schema, with every operation it reaches and every client version
-that calls one of them, each version with its own commit and source lines. It is a candidate: AUA
+that calls one of them, each version with its own commit and source lines. It is a candidate: AuA
 matched the route, not the fields each client decodes, so the result's `agent_brief` asks the
 agent to classify it per version as `decode_fails`, `data_missing`, `unaffected` or `unknown`.
 `coverage` lists the called operations whose responses the spec does not describe (only their
@@ -1716,8 +1712,8 @@ user.
 To answer "does version 3.1 of the app still work with my backend change?" without an emulator,
 keep a map next to the `aua-api.yaml` config (`map: aua-map` by default): one folder per client
 version, each holding a `schema.yaml` (what that version needs back from every endpoint it calls)
-and the `flows/` it runs. AUA runs no model here. The calling agent reads the client's code at the
-version's tag and writes the files; AUA finds tags, diffs versions, reports what is still
+and the `flows/` it runs. AuA runs no model here. The calling agent reads the client's code at the
+version's tag and writes the files; AuA finds tags, diffs versions, reports what is still
 unmapped, and checks every response against that version's schema.
 
 ```bash
@@ -1829,16 +1825,16 @@ or public Wi-Fi.
 
 The page live-polls capture frames + recent action marks. In a device detail view, the
 **Agent I/O journal** keeps rows compact while they stream; expand any row to inspect the full
-agent request and AUA response. Full payloads load only on demand, and credentials, SQL, bind
+agent request and AuA response. Full payloads load only on demand, and credentials, SQL, bind
 parameters, typed input, microphone speech, and audio paths remain redacted. Events recorded by an
-older AUA version expand to the compact payload that was retained at the time. After input or
+older AuA version expand to the compact payload that was retained at the time. After input or
 microphone commands, free-form response strings are hidden as well: a UI can split or transform a
 private value, so exact-string replacement alone is not a privacy boundary.
 
 Grid tiles and device detail headers show the live lease holder separately from the owner that
-started the emulator. They also show the AUA idle watchdog state and remaining auto-stop time.
+started the emulator. They also show the AuA idle watchdog state and remaining auto-stop time.
 Auto-stop is lease-gated: reaching the idle threshold never stops a device while a live agent still
-holds its lease. Emulators AUA did not start report `auto-stop n/a`; an explicit `--idle-stop 0`
+holds its lease. Emulators AuA did not start report `auto-stop n/a`; an explicit `--idle-stop 0`
 reports `auto-stop off`.
 
 In the same detail view, the
@@ -1854,7 +1850,7 @@ or uses platform screencap per tile (grid).
 
 ## App database inspection and mutation
 
-For an installed **debuggable** build, use AUA instead of composing `adb run-as`, DB/WAL
+For an installed **debuggable** build, use AuA instead of composing `adb run-as`, DB/WAL
 copies, host SQLite, and push-back commands yourself:
 
 ```bash
@@ -1890,7 +1886,7 @@ refuses schema changes, PRAGMA, ATTACH, and transaction control. It always creat
 point first, executes one transaction, checks schema stability, foreign keys, and
 `integrity_check`, consolidates WAL state, replaces the app database, removes stale sidecars,
 then relaunches. `restore` first preserves the current state as another safety backup.
-Restore points are device/package/database scoped under AUA's private cache and can contain
+Restore points are device/package/database scoped under AuA's private cache and can contain
 user data; query only the rows needed and handle backups accordingly.
 
 ---
@@ -2007,7 +2003,7 @@ after state-changing actions.
 
 A handle follows a uniquely identified element through scrolling and reordering. Repeated child
 controls are distinguished by their owning row's content and ancestry. Input values and checked,
-enabled, focused, and selected state do not determine identity. AUA refuses absent, changed,
+enabled, focused, and selected state do not determine identity. AuA refuses absent, changed,
 ambiguous, or expired handles with a fresh observation, without sending the action.
 
 Session bootstrap publishes the same handles as analysis and actions. On clickable list rows with
@@ -2347,7 +2343,7 @@ All action commands (`tap`, `long-press`, `input`, `clear`, `swipe`, `scroll-to`
 | First command is slow / times out | `uiautomator2` is pushing its helper agent on first connect — retry once it settles, then use `aua daemon start` to keep the connection warm. |
 | `uiautomator2 is not installed` | Reinstall the package — `uiautomator2` is a base dependency, not an extra. |
 | `mic_grpc_unavailable` | Install the optional transport: `pip install 'android-ui-analyser[audio]'`. |
-| `mic_audio_disabled` | Restart only the selected emulator with `aua emulator start --audio`; AUA refuses AVDs launched with `-no-audio`. |
+| `mic_audio_disabled` | Restart only the selected emulator with `aua emulator start --audio`; AuA refuses AVDs launched with `-no-audio`. |
 | `mic_repeat_unsafe` | Emulator 36.4.10 already had its permitted attempt this boot. Restart only that emulator with audio enabled. |
 | `mic_recording_not_ready` | No current recording input was established before the deadline. No audio was injected; inspect the attached observation. |
 | `mic_delivery_uncertain` | Samples may already have arrived despite the emulator's `INTERNAL` close. Inspect `error.result.observation`; do not repeat the voice action. |

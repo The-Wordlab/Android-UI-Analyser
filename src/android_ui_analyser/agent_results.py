@@ -89,13 +89,13 @@ def normalize_result(
             if observation_payload(source) is not None:
                 error.pop("observation", None)
     if invalid and error is None:
-        error = _error("invalid_response", "AUA did not return a valid structured result.")
+        error = _error("invalid_response", "AuA did not return a valid structured result.")
     if error is None and transport_error:
         error = _error("transport_error", "The transport reported an unsuccessful tool call.")
     if error is None and exit_code not in (None, 0):
         error = _error(
             "cli_exit_error",
-            "AUA exited unsuccessfully without a structured error.",
+            "AuA exited unsuccessfully without a structured error.",
             exit_code=exit_code,
         )
 
@@ -117,7 +117,7 @@ def normalize_result(
     except (TypeError, ValueError):
         invalid = True
         if error is None:
-            error = _error("invalid_response", "AUA returned malformed observation metadata.")
+            error = _error("invalid_response", "AuA returned malformed observation metadata.")
         contract = build_observation_contract({}, command=command)
     # Projection can omit the underlying caveat. A producer's explicit refusal is still
     # authoritative; never turn it back into permission to reuse the returned selectors.
@@ -213,7 +213,7 @@ def from_cli(
         payload = {
             "error": _error(
                 "invalid_response",
-                "AUA did not return JSON output.",
+                "AuA did not return JSON output.",
                 exit_code=exit_code,
             )
         }

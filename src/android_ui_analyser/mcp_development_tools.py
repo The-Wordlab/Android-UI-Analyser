@@ -28,7 +28,7 @@ def tool_definitions() -> list[types.Tool]:
     session = {"session_id": text}
     journey_source = {
         "file": {**text, "description": "Path to an authored journey YAML file; provide file OR yaml."},
-        "yaml": {**text, "description": "Inline journey YAML. Required: version: 1, name, steps. Each step has id, instruction and either assertions (AUA assertion list) or review (visual assessment question). Provide yaml OR file."},
+        "yaml": {**text, "description": "Inline journey YAML. Required: version: 1, name, steps. Each step has id, instruction and either assertions (AuA assertion list) or review (visual assessment question). Provide yaml OR file."},
     }
     check = {
         "type": "object", "additionalProperties": False,
@@ -47,7 +47,7 @@ def tool_definitions() -> list[types.Tool]:
         _tool("development_tools_status", "Report optional developer-tool installation/version without connecting to a device."),
         _tool("development_tools_setup", "Explicitly install the selected platform's optional developer tools from the official distribution, for this user."),
         _tool("development_tools_catalogue", "Discover supported operations, accepted options, effects and cleanup. Inspect an operation before calling development_tool.", {"operation": text}),
-        _tool("development_tool", "Run one catalogued optional developer operation. Host builds/previews/docs do not need a device. Device operations use AUA's leased target; target/session overrides are forbidden. Actions return an observation. Profiling has durable cleanup. Never repeat an uncertain mutation.", {
+        _tool("development_tool", "Run one catalogued optional developer operation. Host builds/previews/docs do not need a device. Device operations use AuA's leased target; target/session overrides are forbidden. Actions return an observation. Profiling has durable cleanup. Never repeat an uncertain mutation.", {
             "operation": text,
             "arguments": {"type": "array", "items": text, "default": []},
             "options": {"type": "object", "description": "Accepted option names/values from the catalogue; no leading --."},
@@ -75,7 +75,7 @@ def tool_definitions() -> list[types.Tool]:
         _tool("journey_validate", "Validate an authored journey YAML without starting a device. Each step contains natural-language instructions plus deterministic assertions or explicit visual review.", {
             **journey_source,
         }),
-        _tool("journey_start", "Start an authored journey in AUA's ordinary goal session. The calling agent performs the instruction, then calls journey_check or journey_record; instructions are not automatically executed.", {
+        _tool("journey_start", "Start an authored journey in AuA's ordinary goal session. The calling agent performs the instruction, then calls journey_check or journey_record; instructions are not automatically executed.", {
             **journey_source, "package": text, "apk": text,
             "artifacts_dir": {**text, "description": "Directory for the full session evidence bundle."},
             "start_emulator": {"type": "boolean", "default": True, "description": "Allow provisioning a free target; false requires an available target."},

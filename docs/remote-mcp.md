@@ -1,6 +1,6 @@
-# Remote MCP: one AUA machine for a whole team
+# Remote MCP: one AuA machine for a whole team
 
-`aua mcp --http` serves AUA's MCP tools over HTTP, so agents on other machines use this
+`aua mcp --http` serves AuA's MCP tools over HTTP, so agents on other machines use this
 machine's emulators, simulators and browsers. Run it on a machine with plenty of memory and
 everyone's agents get devices without installing an SDK or running an emulator themselves.
 
@@ -26,7 +26,7 @@ everyone's agents get devices without installing an SDK or running an emulator t
   server. Next to it, `raw_image_url` (and `annotated_image_url`) is a link of the same kind
   as `download_url` returns, made by the server for that one PNG: the agent runs
   `curl -fsS -o frame.png '<raw_image_url>'` when it wants to look, and pays nothing when it
-  does not. The link works once and expires after 15 minutes; AUA keeps only a device's newest
+  does not. The link works once and expires after 15 minutes; AuA keeps only a device's newest
   frames, so an old link may answer 404. `screenshot` still returns a fresh picture inline.
 - **Each connection gets its own workspace folder, cleaned up for the next session.** Its
   `aua mcp` runs in that folder, so relative paths the agent gives (a recording saved as
@@ -127,11 +127,11 @@ hand out: people add the URL and sign in. Machine tokens keep working next to Go
 ## 3. Publish it with Cloudflare Tunnel
 
 A tunnel gives the server a public HTTPS address without opening a port or needing a public IP.
-Keep AUA listening on `127.0.0.1`; only the tunnel reaches it.
+Keep AuA listening on `127.0.0.1`; only the tunnel reaches it.
 
 1. In the Cloudflare dashboard (Zero Trust, Networks, Tunnels), create a tunnel and add a
    public hostname, e.g. `aua.example.com`, pointing at `http://localhost:8765`.
-2. On the AUA machine, install the connector as a service with the token the dashboard shows:
+2. On the AuA machine, install the connector as a service with the token the dashboard shows:
 
    ```bash
    brew install cloudflared
@@ -219,14 +219,14 @@ Each session is one `aua mcp` process plus whatever devices it starts; an Androi
 takes 2 to 4 GB. Leases keep sessions on separate devices, and a session reuses a free running
 device before it boots a new one.
 
-On a machine that also does other work, such as CI runners, set limits so AUA never fills it:
+On a machine that also does other work, such as CI runners, set limits so AuA never fills it:
 
 ```bash
 aua host limits --min-free-memory-gb 12 --min-free-disk-gb 40
 ```
 
-This writes a `host:` block to the user config of the account AUA runs as; `--off` clears it.
-From then on, before every emulator or simulator boot, AUA checks:
+This writes a `host:` block to the user config of the account AuA runs as; `--off` clears it.
+From then on, before every emulator or simulator boot, AuA checks:
 
 - **memory:** at least `min_free_memory_gb` available, as macOS's memory pressure counts it
   (`MemAvailable` on Linux);

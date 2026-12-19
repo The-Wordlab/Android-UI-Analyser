@@ -25,7 +25,7 @@ from typing import Any
 import mcp.types as types
 from mcp.server.lowlevel import Server
 
-from . import __version__
+from . import DISPLAY_NAME, __version__
 from .action_wait import adopted_action_fields, checking_dispatched_action
 from .agent_compact import compact_result
 from .capabilities import (
@@ -63,7 +63,7 @@ from .projection import Projection, trim_observation_payload
 from .schema import OutputFormat, publish_ids
 from .selectors import normalize_selector_prefix
 
-SERVER_NAME = "android-ui-analyser"
+SERVER_NAME = DISPLAY_NAME
 
 
 def _with_image(engine: Engine, args: dict[str, Any]) -> bool | str | None:
@@ -557,7 +557,7 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="capabilities",
             description=(
-                "Discover AUA capabilities, ranked for an optional goal. Start a new kind of "
+                "Discover AuA capabilities, ranked for an optional goal. Start a new kind of "
                 "task here only when session_start did not already surface what you need."
             ),
             inputSchema={
@@ -658,7 +658,7 @@ def _tool_definitions() -> list[types.Tool]:
                         "items": {"type": "string"},
                         "description": (
                             "Serials this session must not use, such as a target a failed run "
-                            "broke on. AUA picks another free one or provisions a new one."
+                            "broke on. AuA picks another free one or provisions a new one."
                         ),
                     },
                     "needs": {
@@ -675,7 +675,7 @@ def _tool_definitions() -> list[types.Tool]:
                         "type": "boolean",
                         "default": False,
                         "description": (
-                            "Require a visible virtual target; if AUA starts one, show its window."
+                            "Require a visible virtual target; if AuA starts one, show its window."
                         ),
                     },
                     "audio": {
@@ -789,7 +789,7 @@ def _tool_definitions() -> list[types.Tool]:
             name="session_autopilot",
             description=(
                 "Let the configured warm local policy choose and directly execute a bounded "
-                "stretch of fresh-frame, guard-approved navigation taps. AUA re-observes every "
+                "stretch of fresh-frame, guard-approved navigation taps. AuA re-observes every "
                 "action and hands control back on uncertainty, no progress, repetition, input, "
                 "mutation, or proof work. Requires policy advisory mode."
             ),
@@ -817,7 +817,7 @@ def _tool_definitions() -> list[types.Tool]:
             name="session_finish",
             description=(
                 "Finish the session, restore session-owned reversible state, release its lease, "
-                "and return a compact final verdict. By default an AUA-started target remains warm "
+                "and return a compact final verdict. By default an AuA-started target remains warm "
                 "until the lease-gated idle timeout; set retain_started_target=false for unattended "
                 "runs that must stop that exact boot at cleanup. Set summary=false only when the "
                 "full review/evidence payload is needed."
@@ -842,7 +842,7 @@ def _tool_definitions() -> list[types.Tool]:
                         "type": "boolean",
                         "default": True,
                         "description": (
-                            "Keep an AUA-started target warm; false stops only this session's exact "
+                            "Keep an AuA-started target warm; false stops only this session's exact "
                             "boot token after reversible cleanup."
                         ),
                     },
@@ -1833,7 +1833,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="virtual_target_status",
-            description="Show configured, running, and AUA-owned virtual targets.",
+            description="Show configured, running, and AuA-owned virtual targets.",
             inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
         ),
         types.Tool(
@@ -1936,7 +1936,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="virtual_target_reclaim",
-            description="Re-arm retirement supervision for AUA-owned orphan instances.",
+            description="Re-arm retirement supervision for AuA-owned orphan instances.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1968,7 +1968,7 @@ def _tool_definitions() -> list[types.Tool]:
             description="Boot an AVD headless (default) for unattended verify. "
             "Use parallel=true when multiple agents share a host (unique port + read-only + owner). "
             "Automatically clears a confirmed unowned proxy black hole inherited from the AVD; "
-            "reachable foreign and AUA-owned proxies are preserved. "
+            "reachable foreign and AuA-owned proxies are preserved. "
             "This provisions an AVD but does not open a goal session; agents should call "
             "session_start for automatic selection/provisioning/leasing. Ordinary device tools follow the "
             "owner's one automatic sticky lease and do not repeat a serial. "
@@ -2603,7 +2603,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="reconcile_plan",
-            description="Create canonical research tasks for an external agent. AUA does "
+            description="Create canonical research tasks for an external agent. AuA does "
             "not spawn the agent.",
             inputSchema={
                 "type": "object",
@@ -2706,7 +2706,7 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="prepare_start",
             description=(
-                "Before testing an unfamiliar claim: get the short list of things AUA cannot work "
+                "Before testing an unfamiliar claim: get the short list of things AuA cannot work "
                 "out for itself (build, sign-in, what the pre-condition is in code, how to reach "
                 "it, UI-only or end-to-end, and what must be on screen). Questions the app map "
                 "already answers are not asked."
@@ -2747,7 +2747,7 @@ def _tool_definitions() -> list[types.Tool]:
             name="prepare_run",
             description=(
                 "Run a prepared scenario end to end and return the verdict with every screenshot, "
-                "video and report it produced. AUA drives the device itself when a controller "
+                "video and report it produced. AuA drives the device itself when a controller "
                 "model is configured; otherwise the exact commands to drive it come back instead. "
                 "The result always says which, and which files a person must read before the "
                 "bundle is shared."
@@ -3043,7 +3043,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="app_status",
-            description="Read package presence and version from AUA's leased target. This is "
+            description="Read package presence and version from AuA's leased target. This is "
             "read-only; the result includes the exact selected serial.",
             inputSchema={
                 "type": "object",
@@ -3054,7 +3054,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="shell_read_only",
-            description="Run one bounded read-only diagnostic command on AUA's leased target. "
+            description="Run one bounded read-only diagnostic command on AuA's leased target. "
             "Every argv item is quoted before Android's remote shell parses it; unknown or "
             "mutating verbs are refused, and each output stream is capped at 256 KiB.",
             inputSchema={
@@ -3525,7 +3525,7 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="browser_cors",
-            description="Add a host-scoped CORS response rule or clear all AUA CORS rules.",
+            description="Add a host-scoped CORS response rule or clear all AuA CORS rules.",
             inputSchema={
                 "type": "object",
                 "properties": {

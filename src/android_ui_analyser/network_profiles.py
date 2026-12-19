@@ -319,7 +319,7 @@ def prepare_loss(serial: str) -> tuple[str, str, bool]:
             raise DeviceError(
                 f"refusing to replace existing root qdisc {kind or 'unknown'!r} on {interface}",
                 hint=(
-                    "Remove or restore the existing traffic shaper before applying AUA's profile."
+                    "Remove or restore the existing traffic shaper before applying AuA's profile."
                 ),
             )
         return interface, kind, was_root

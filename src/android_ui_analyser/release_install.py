@@ -160,7 +160,7 @@ def install(version: str | None = None) -> dict[str, Any]:
         found = release_check.release_exists(tag)
         if found is False:
             raise UsageError(
-                f"AUA has no published release {tag}",
+                f"AuA has no published release {tag}",
                 hint="Releases: https://github.com/The-Wordlab/Android-UI-Analyser/releases",
             )
         if found is not True:
@@ -187,15 +187,15 @@ def install(version: str | None = None) -> dict[str, Any]:
     uv = _uv() if found_install.kind == "uv-tool" else None
     if uv is None:
         notes = {
-            "clone": "This aua runs from a git clone; AUA does not switch a working tree for you.",
+            "clone": "This aua runs from a git clone; AuA does not switch a working tree for you.",
             "uvx": "uvx runs the version its --from names; the plugins update through their client.",
-            "uv-tool": "uv is not on PATH, so AUA cannot reinstall itself.",
+            "uv-tool": "uv is not on PATH, so AuA cannot reinstall itself.",
         }
         return {
             **result,
             "action": "manual",
             "commands": _commands(found_install, tag),
-            "message": notes.get(found_install.kind, "AUA cannot tell how this aua was installed."),
+            "message": notes.get(found_install.kind, "AuA cannot tell how this aua was installed."),
         }
 
     argv = [uv, "tool", "install", "--force"]

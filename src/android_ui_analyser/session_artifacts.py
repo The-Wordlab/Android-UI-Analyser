@@ -408,7 +408,7 @@ class SessionArtifactStore:
                 atomic_write_text(self.root / "candidate-flow.yaml", candidate_yaml)
             result_path = self._write_json("result.json", result)
             lines = [
-                "# AUA session report",
+                "# AuA session report",
                 "",
                 f"- Session: `{manifest['session_id']}`",
                 f"- Verdict: **{verdict.upper()}**",

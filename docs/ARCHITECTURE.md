@@ -189,7 +189,7 @@ defaults.** Secrets are referenced by env-var name, never stored in plaintext co
 ## 9. Optional policy has one explicit bounded execution lane
 
 FunctionGemma is not part of the perception ladder and does not receive the Android hierarchy.
-During an active verification phase, deterministic AUA code may compile up to four complete
+During an active verification phase, deterministic AuA code may compile up to four complete
 current-frame tap calls with stable selectors. It removes unsafe, destructive, unauthorized,
 redundant, ambiguous, or stale candidates, keeps exact calls in a trusted map, and exposes only
 privacy-screened metadata plus dense opaque IDs to the selector. Session, phase, package, and
@@ -205,10 +205,10 @@ is tap-only and bounded by steps/time; it stops on stale/unknown outcomes, no pr
 unsupported work, or handoff. Bundled v3's authenticated manifest caps rollout at shadow, so it
 cannot use this lane and advisory returns `unsupported_mode` before inference. Zero candidates return a
 non-executing structured handoff in advisory mode. A model may select reserved handoff ID `-1` only
-when an authenticated adapter manifest binds that protocol; it never becomes an AUA call. One action
+when an authenticated adapter manifest binds that protocol; it never becomes an AuA call. One action
 bypasses MLX; the frozen v3 adapter accepts exactly four and withholds advice for two/three.
 
-AUA packages only the modified ~29 MB v10 LoRA adapter. The pinned ~543 MiB MLX base is external,
+AuA packages only the modified ~29 MB v10 LoRA adapter. The pinned ~543 MiB MLX base is external,
 must be supplied as an absolute local path, and is never downloaded automatically. The adapter's
 manifest pins each required base file, the candidate cardinalities and handoff protocol it was
 trained for, training/evaluation provenance, and its separate Gemma license materials.
@@ -310,16 +310,16 @@ Rules that keep this shape honest:
 ## 11. App map schema versioning: learned data expires, taught data does not
 
 The per-app map (`memory.AppMap`) carries `schema_version`. Two constants in `memory.py` govern
-what happens when an installed AUA meets a map written by an older one:
+what happens when an installed AuA meets a map written by an older one:
 
 - **`MEMORY_SCHEMA_VERSION`** — bump it on *any* change to what the map stores. `upgrade_app_map`
   migrates older maps forward in memory; additive fields just take their defaults.
 - **`MEMORY_LEARNING_FLOOR`** — raise it only when the old *learned* half would mislead the new
-  AUA (screen identity changed, routes mean something else, a field is now derived
+  AuA (screen identity changed, routes mean something else, a field is now derived
   differently). A map below the floor is retired on first load, on every machine, with nobody
   clearing anything: `AppMemoryStore._retire_learning` archives it beside the map as
   `index.v<N>.json`, keeps what a person or agent **taught** (knowledge, deeplinks, recipes,
-  notes, launch activity, vocabulary), drops what AUA **learned** (screens, routes, contexts,
+  notes, launch activity, vocabulary), drops what AuA **learned** (screens, routes, contexts,
   research tasks, pending reports), and saves the result at the current version so it happens
   exactly once. The session cursor may briefly name a screen that no longer exists; the first
   hop after that draws no edge and the second one does.

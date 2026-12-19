@@ -132,7 +132,7 @@ def register(app: typer.Typer, run: Any, route: Any, emit: Any) -> None:
         wait: bool = typer.Option(False, "--wait"),
         timeout: float = typer.Option(120, "--timeout", min=1, max=3600),
     ) -> None:
-        """Start a trace; use normal AUA actions, then profile stop to save it."""
+        """Start a trace; use normal AuA actions, then profile stop to save it."""
         opts: dict[str, Any] = {"launch": launch, "wait": wait}
         opts.update({k: v for k, v in {
             "package": package, "output": output, "preset": preset, "duration": duration,
@@ -189,7 +189,7 @@ def register(app: typer.Typer, run: Any, route: Any, emit: Any) -> None:
         app_id: str | None = typer.Option(None, "--app"),
         apk: str | None = typer.Option(None, "--apk"),
         artifacts_dir: str | None = typer.Option(None, "--artifacts-dir", help="Retain the session evidence bundle here."),
-        provision: bool = typer.Option(True, "--provision-target/--no-provision-target", help="Allow AUA to provision a free target when needed."),
+        provision: bool = typer.Option(True, "--provision-target/--no-provision-target", help="Allow AuA to provision a free target when needed."),
         headed: bool = typer.Option(False, "--headed", help="Show a target started by this journey."),
     ) -> None:
         """Start the authored journey; the calling agent performs each instruction."""

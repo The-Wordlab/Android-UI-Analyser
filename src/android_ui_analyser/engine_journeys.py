@@ -39,7 +39,7 @@ def journey_validate(
         "execution": "calling_agent",
         "assertion_steps": sum(bool(step.assertions) for step in journey.steps),
         "review_steps": sum(bool(step.review) for step in journey.steps),
-        "note": "Instructions are executed by your agent using AUA; validation runs no actions.",
+        "note": "Instructions are executed by your agent using AuA; validation runs no actions.",
     }
 
 
@@ -112,12 +112,12 @@ def _current(self: Engine, session_id: str | None) -> tuple[Any, dict[str, Any],
 
 def _require_owner(self: Engine, state: Any) -> None:
     if state.owner and state.owner != self._ledger_identity()["owner"]:
-        raise UsageError("this journey belongs to another worker; use its original AUA worker scope")
+        raise UsageError("this journey belongs to another worker; use its original AuA worker scope")
 
 
 def _validate_frame(state: Any, frame: AnalyzeResult | None) -> AnalyzeResult:
     if frame is None or not frame.meta.fingerprint:
-        raise UsageError("journey evidence needs a fingerprinted AUA observation")
+        raise UsageError("journey evidence needs a fingerprinted AuA observation")
     if frame.meta.stale_risk or frame.meta.device_serial != state.serial:
         raise UsageError("journey evidence must be a non-stale frame from this session's device")
     return frame
@@ -207,7 +207,7 @@ def journey_record(
         raise UsageError("journey review needs the saved observation the agent inspected") from exc
     frame = _validate_frame(state, cached)
     if not fingerprint or fingerprint != frame.meta.fingerprint:
-        raise UsageError("assessment fingerprint does not match the current AUA observation")
+        raise UsageError("assessment fingerprint does not match the current AuA observation")
     if passed:
         # Existing manual-proof validation requires phase-specific observable facts. Its
         # resulting proof remains unverified; no model assessment becomes machine evidence.

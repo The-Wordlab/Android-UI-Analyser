@@ -167,7 +167,7 @@ def upload_tool_definition() -> Any:
     return types.Tool(
         name="upload_url",
         description=(
-            "Get a one-time link that uploads a file from YOUR machine to the AUA server, "
+            "Get a one-time link that uploads a file from YOUR machine to the AuA server, "
             "e.g. an APK to install. Run the returned `curl` command on your machine, then pass "
             "the returned `path` to install_app or session_start. The file lands in this "
             "connection's workspace and stays for the next session. With unzip, a .zip is "
@@ -340,7 +340,7 @@ def download_tool_definition() -> Any:
     return types.Tool(
         name="download_url",
         description=(
-            "Get a one-time link that downloads a file from the AUA server to YOUR machine, "
+            "Get a one-time link that downloads a file from the AuA server to YOUR machine, "
             "e.g. a screen recording or a scenario run's evidence. A folder (a run, an artifacts "
             "dir, a recording's segments) comes as a .zip without the links inside it. Run the "
             "returned `curl` command on your machine. Only this connection's workspace can be "
@@ -708,7 +708,7 @@ def build_app(
         routes += create_protected_resource_routes(
             resource_url=resource_url,
             authorization_servers=[AnyHttpUrl(public_url)],
-            resource_name="AUA",
+            resource_name="AuA",
         )
     else:
         verifier = _StaticTokenVerifier(token_path)

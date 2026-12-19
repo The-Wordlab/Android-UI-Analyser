@@ -9,7 +9,7 @@ aua config exec --env-file /absolute/project/.env.local --require OPEN_ROUTER_AP
 ```
 
 That one call selects and prepares a rootable target, installs and launches the requested APK,
-enables the AUA helper, compiles the authored contract into ordered device-side checks, runs the
+enables the AuA helper, compiles the authored contract into ordered device-side checks, runs the
 DeepSeek loop, applies its deterministic proof to the normal session phases, restores helper and
 session-owned state, releases the lease, and returns an ordinary pass/fail verdict. MCP callers use
 `session_start(..., contract_yaml: "...", helper: true)` and reach the same Engine implementation.
@@ -23,7 +23,7 @@ structural predicates, per-assertion timeouts, and `assert_order` fail before ta
 `helper_unsupported_contract`; use the normal harness for those richer proofs.
 
 `aua helper model-run` is an experimental comparison lane for a rootable Android target. After the
-normal AUA session selects, leases and prepares the target, the host performs one helper handoff. The
+normal AuA session selects, leases and prepares the target, the host performs one helper handoff. The
 helper APK then owns every hierarchy observation, DeepSeek V4.1 Flash request, UI action, settle and
 contract check until the run stops. There is no host or adb round trip between model steps.
 
@@ -77,4 +77,4 @@ instead of presenting an incomplete cost as zero.
 The runner is deliberately narrower than the full host harness. It can act on accessibility-backed UI
 and verify hierarchy predicates. App installation, target selection, app-private data, network shaping,
 proxying, logcat, screen recording, and screenshot/vision judgement remain host capabilities. This
-makes it suitable for a pre-provisioned UI scenario, not a replacement for the whole AUA lifecycle.
+makes it suitable for a pre-provisioned UI scenario, not a replacement for the whole AuA lifecycle.

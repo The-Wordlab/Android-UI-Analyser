@@ -624,7 +624,7 @@ def test_unique_clickable_row_can_use_a_fingerprint_bound_id_when_title_duplicat
         "mcp": {"tool": "tap_and_analyze", "arguments": {"id": 2}},
         "reason": (
             "The optional local policy selected this guard-approved current-frame call. "
-            "AUA has not executed it and has not replaced the deterministic recommendation."
+            "AuA has not executed it and has not replaced the deterministic recommendation."
         ),
         "executes": True,
     }

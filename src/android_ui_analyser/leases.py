@@ -2091,7 +2091,7 @@ def _choose_device_unlocked(
             f"the leased target {serials} is temporarily unavailable",
             hint=(
                 "The lease was retained and no device action ran. Retry the ordinary unpinned "
-                "AUA command; do not select or release another device. If it remains unavailable, "
+                "AuA command; do not select or release another device. If it remains unavailable, "
                 "run `aua doctor` to inspect the shared transport."
             ),
         )

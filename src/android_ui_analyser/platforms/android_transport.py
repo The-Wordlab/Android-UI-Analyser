@@ -120,7 +120,7 @@ def _ensure_ready_locked(host: str, port: int, *, startup_timeout_s: float) -> N
         raise DeviceError(
             f"could not start the shared Android transport at {host}:{port}: {exc}",
             code="adb_server_unavailable",
-            hint="Run `aua doctor`; AUA retained every existing device lease.",
+            hint="Run `aua doctor`; AuA retained every existing device lease.",
         ) from exc
 
     deadline = time.monotonic() + min(3.0, max(0.25, startup_timeout_s))

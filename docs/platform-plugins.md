@@ -1,8 +1,8 @@
 # Platform adapter API v1
 
-AUA selects one platform strategy from `device.platform`, `--platform`, or `AUA_PLATFORM`.
+AuA selects one platform strategy from `device.platform`, `--platform`, or `AUA_PLATFORM`.
 `android` is the built-in default and `ios` (simulators, see [docs/ios.md](ios.md)) is the second
-built-in. A third-party distribution can add another strategy without changing AUA's Engine, CLI,
+built-in. A third-party distribution can add another strategy without changing AuA's Engine, CLI,
 MCP server, daemon, or state stores.
 
 API v1 separates three scopes:
@@ -35,11 +35,11 @@ device:
   serial: simulator-1       # optional adapter-local target id
 
 platforms:
-  ios:                      # opaque to AUA; validated by IOSPlatform
+  ios:                      # opaque to AuA; validated by IOSPlatform
     endpoint_env: IOS_AUTOMATION_ENDPOINT
 ```
 
-AUA indexes entry-point names without importing their modules. It imports only the selected
+AuA indexes entry-point names without importing their modules. It imports only the selected
 adapter, checks `platform_api_version`, constructs it, passes only `platforms.<selected-name>` to
 `validate_options()`, and freezes the returned mapping as `adapter.options`. A broken unselected
 plugin therefore cannot stop Android or another plugin from loading.
@@ -49,7 +49,7 @@ API v1 is exported as `PLATFORM_API_VERSION == 1`. These selection failures have
 | Condition | Error code |
 | --- | --- |
 | Entry point cannot import or adapter initialization fails | `platform_plugin_load_failed` |
-| Plugin API version differs from AUA | `platform_api_incompatible` |
+| Plugin API version differs from AuA | `platform_api_incompatible` |
 | More than one distribution publishes the selected name | `platform_plugin_ambiguous` |
 | Capability declaration is incomplete | `platform_capability_invalid` |
 
@@ -68,7 +68,7 @@ Empty option mappings use a constant non-secret identity, so default Android rec
 key file. Nonempty mappings use a local `.platform-options-hmac-key`: ledger/watchdog identity
 lives in `~/.cache/android-ui-analyser/device-state`, and worker identity keys live under `cache.dir`.
 Back up the ledger and its key together. Losing or corrupting that key cannot be repaired by
-re-entering the same options: restore the original key as well. AUA retains the pending undo and
+re-entering the same options: restore the original key as well. AuA retains the pending undo and
 names the missing identity proof; `--force` does not authorize a different endpoint or boot.
 
 ## Optional development tools
@@ -83,11 +83,11 @@ Target operations additionally require `device.development_tools` on the connect
 `TargetRuntime`. The core acquires the ordinary target lease, registers diagnostic cleanup before
 mutation, and supplies the exact target through that runtime. Native target/session overrides are
 rejected. UI operations use background-work quiescence and the same post-action observation
-pipeline as ordinary AUA actions. Missing capability or installation is an explicit error;
+pipeline as ordinary AuA actions. Missing capability or installation is an explicit error;
 neither case falls back to another platform or installs software implicitly.
 
 Android implements this optional service in `platforms/android_cli.py`. Its command catalogue is
-versioned with AUA; Google Android CLI is installed separately. See [integration and operation
+versioned with AuA; Google Android CLI is installed separately. See [integration and operation
 reference](android-cli.md). Preview artifact inspection and authored journeys reuse neutral
 engine contracts; an agent's visual assessment never becomes machine-verified evidence.
 
@@ -202,7 +202,7 @@ hosts, and use a delimiter that cannot occur in Android's legacy keys.
 
 ## Coordinate contract
 
-AUA has one public coordinate space: physical pixels in the screenshot for the current frame.
+AuA has one public coordinate space: physical pixels in the screenshot for the current frame.
 Element/OCR/detection bounds, annotations, action targets, and `window_size()` all use it.
 
 If a native automation API uses logical points, a cropped viewport, or rotated coordinates, the
@@ -223,14 +223,14 @@ its native input transport. Do not infer scale or orientation in shared code.
 
 `Element.parent` remains optional for general analysis. Verified list movement requires enough
 parent links to associate the sampled rows with their actual scrollable container. Return the
-parent's element ID from the same normalized frame; these IDs may change between frames. AUA
+parent's element ID from the same normalized frame; these IDs may change between frames. AuA
 compares container ancestry, application context, and root structure before accepting row movement
 or virtualized content turnover. A flat tree without row ownership returns `movement-unverified`,
 including for `to_end`; it cannot establish that the list reached an end. Preserve real ownership
 from the native tree rather than inventing parents from overlapping bounds.
 
 `NormalizedTree.scroll_axis` is optional. When the native tree says a scroll container moves along
-one axis only, map that element's ID from the same normalized frame to `"x"` or `"y"`. AUA then
+one axis only, map that element's ID from the same normalized frame to `"x"` or `"y"`. AuA then
 never aims a scroll along the other axis at it; with no other candidate the scroll goes to the
 screen. Leave the map empty when the platform reports a single scrollable flag: every scroll
 container then counts for both axes.
@@ -309,7 +309,7 @@ Keep these identities distinct:
 
 - `definition_id`: reusable simulator definition;
 - `target_id`: attached automation target;
-- `instance_token`: exact process/boot AUA started.
+- `instance_token`: exact process/boot AuA started.
 
 A successful start/provision returns an opaque `instance_token`. Rollback calls
 `stop_virtual_target_instance()` with that token, never a reusable target id that could now belong
@@ -357,15 +357,15 @@ that optional capability elsewhere, in which case waits refuse explicitly. Profi
 reports a missing declaration before connecting or sending its prepared tap.
 
 An adapter that passes this profile has proved the attached UI/input foundation. It has not proved
-every AUA feature or every process boundary: add focused tests for each optional runtime, adapter,
+every AuA feature or every process boundary: add focused tests for each optional runtime, adapter,
 or service capability it declares, including CLI/MCP transport parity, detached-worker
 configuration identity, and failure/ownership/rollback behavior for persistent mutations.
 
-AUA's repository gate additionally builds the strict fixture as a wheel, discovers its real entry
+AuA's repository gate additionally builds the strict fixture as a wheel, discovers its real entry
 point in a fresh isolated Python process, blocks Android imports and native subprocess execution,
 and runs this profile. That gate proves the published surface is sufficient for an independently
 packaged attached-target plugin; it is separate from a plugin's own native transport tests.
 
-The same contract backs AUA's built-in Android, iOS-simulator, and Playwright web adapters. It does
+The same contract backs AuA's built-in Android, iOS-simulator, and Playwright web adapters. It does
 not rename the `aua` command or project, and external transports still register through the same
 entry-point boundary.

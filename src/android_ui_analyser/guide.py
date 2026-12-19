@@ -18,16 +18,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import CHAT_NAME_INSTRUCTION, DISPLAY_NAME
 from .projection import FIELD_ALIASES, TSV_DEFAULT_FIELDS
 
 # Skill metadata. The description carries the trigger conditions that make Claude Code
 # and Codex auto-activate the skill on supported UI tasks.
 SKILL_NAME = "android-ui-analyser"
 SKILL_DESCRIPTION = (
-    "Test, inspect and automate Android apps, iOS simulator apps, Mac apps, websites, web apps and "
-    "Chromium/Electron UIs with AUA MCP or CLI. Use for UI debugging, screenshots, verifying "
-    "new features/fixes and browser console/network diagnostics. "
-    "Also use for Compose previews, agent journeys and optional Android CLI tools. "
+    "Use AuA MCP or CLI to test Android, iOS simulator and Mac apps, websites, web apps and "
+    "Chromium/Electron UIs. Covers UI automation, debugging, screenshots, browser logs, network "
+    "diagnostics, Compose previews, journeys and Android CLI tools. "
     "Not for general web research or backend tests except `aua api run`. "
     "Respect an explicitly requested tool."
 )
@@ -47,7 +47,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "then a manual analyzed action. Explicit sequence words create durable ordered phases, "
         "so an online preparation remains before a later offline transition. Every result carries "
         "`goal_progress`; when its evidence completes the active checkpoint, add the returned "
-        '`--phase-done phase_N="evidence"` to your next AUA call (MCP: `phase_done`). This '
+        '`--phase-done phase_N="evidence"` to your next AuA call (MCP: `phase_done`). This '
         "advances the goal without another round trip. If the goal is complete, attach those "
         "facts directly to `aua session finish --phase-done ...` (MCP `session_finish` with "
         "`phase_done`); do not analyze just to mark progress. Deterministic offline evidence advances "
@@ -100,14 +100,14 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "unique read-only "
         "instance headless automatically. Use "
         "`--no-start-emulator` only when provisioning is forbidden. "
-        "For microphone/voice-input tests add `--audio`; AUA checks for a usable authenticated "
+        "For microphone/voice-input tests add `--audio`; AuA checks for a usable authenticated "
         "microphone injection endpoint before installing or launching the app, and refuses "
         "audio setup when that endpoint is unavailable. The normal unattended default uses "
         "`-no-audio` to avoid unnecessary host audio initialization. "
         "For animation/motion tests add `--animations` or `--needs animations` (goal text also "
-        "infers it); AUA enables the scales and restores their exact prior values at finish. "
+        "infers it); AuA enables the scales and restores their exact prior values at finish. "
         "When the user needs to watch, add `--headed`; it is valid with an already attached "
-        "visible emulator, and if AUA must start one its ownership is recorded so "
+        "visible emulator, and if AuA must start one its ownership is recorded so "
         "`aua session finish` can restore state, release the lease, and keep that AVD warm for "
         "the next session. The lease-gated idle watchdog retires it after "
         "`teardown.emulator_idle_stop_s` (20 minutes by default). An unattended harness that "
@@ -124,9 +124,9 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "helper that runs a long flow on the phone instead of one round trip per step. "
         "Create one once with `aua emulator recommend-proxy` / `ensure-proxy`; later sessions "
         "select it automatically with `--needs root,proxy`. "
-        "Every AUA-started emulator checks its inherited Android proxy setting before app "
+        "Every AuA-started emulator checks its inherited Android proxy setting before app "
         "launch and automatically clears it only when it is both unowned and confirmed "
-        "blackholed; reachable foreign proxies and AUA-owned proxies are preserved. "
+        "blackholed; reachable foreign proxies and AuA-owned proxies are preserved. "
         "A long automatic boot emits `AUA_PROGRESS` plus ten-second heartbeats on stderr while reserving "
         "stdout for the final result. If your shell yields a live process/session id, poll that "
         "same process — never issue a duplicate start. "
@@ -225,11 +225,11 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "locale-bridging (see the device-language step below).",
     ),
     (
-        "Inspect or seed app state through AUA, not hand-written adb",
+        "Inspect or seed app state through AuA, not hand-written adb",
         "For a debuggable build, `aua db list <pkg>` discovers private SQLite files, "
         '`aua db schema <pkg> <db>` describes them, and `aua db query <pkg> <db> "SELECT …"` '
         "returns bounded JSON rows without stopping the app, preserving its current UI. Android "
-        "images often have no `sqlite3`, so AUA copies the database plus WAL through `run-as` "
+        "images often have no `sqlite3`, so AuA copies the database plus WAL through `run-as` "
         "and queries it read-only with host SQLite. Use `db query … --coherent` when transactional "
         "coherence is required; it stops/relaunches the app (`--no-restart` leaves it stopped). "
         "Data mutation is "
@@ -251,7 +251,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "'{\"themeMode\": 1}' --yes` writes one. A write force-stops the app first, because "
         "DataStore keeps its version counter in the app's own process: a running app never "
         "re-reads the file and may overwrite it from memory. So the app comes back at its "
-        "cold-start screen - re-navigate, do not assume you are where you were. AUA takes a "
+        "cold-start screen - re-navigate, do not assume you are where you were. AuA takes a "
         "restore point before the first write and replays it at teardown, and refuses to "
         "install bytes it cannot read back (the app's corruption handler would silently delete "
         "every key, the session included). Use this when a scenario *needs* a setting to be "
@@ -270,7 +270,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "Feed research back and correct the map",
         "`aua knowledge add` stores an experience with source/agent/session/evidence so future "
         'runs inherit it; add `--alias "<goal phrasing>"` for each way a goal might name the '
-        "situation, because that is what makes the fact surface in `relevant_knowledge`. AUA also creates research tasks automatically when a new map entry is "
+        "situation, because that is what makes the fact surface in `relevant_knowledge`. AuA also creates research tasks automatically when a new map entry is "
         "ambiguous or a route is provisional/unreplayable. **The cheapest of those is answered in "
         "passing.** A response may carry `meta.ask` — a `# aua asks: …` line under `--format tsv` "
         "— which is ONE question about the screen you are standing on, almost always *this name "
@@ -284,7 +284,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "To settle a backlog of naming questions at once, answer them offline with "
         "`aua reconcile answers --app <pkg> <file>` — one transaction, one rollback id, "
         "and `--dry-run` shows what it would do. "
-        "AUA does not spawn the research agent. `verdict=apply` commits every operation "
+        "AuA does not spawn the research agent. `verdict=apply` commits every operation "
         "transactionally and returns "
         "a rollback id; `review` queues it and `reject` retains the feedback.",
     ),
@@ -303,7 +303,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "annotated route, including per-step risks, without acting. Context variants with the "
         "same mapped `logical_name`, `state`, and `surface` count as one screen family for hop "
         "and arrival proof; loading shells and modals remain distinct. Before the first route step, "
-        "AUA refuses deeplinks, cross-package actions, settings/data/environment mutation, app "
+        "AuA refuses deeplinks, cross-package actions, settings/data/environment mutation, app "
         "lifecycle changes, and other non-navigation effects with a visible preview; review it "
         "before re-running with `--allow-unsafe`. Steps matching `memory.destructive_labels` "
         "(delete/sign out/pay/…) separately require `--allow-destructive`; mixed routes require "
@@ -426,7 +426,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "MCP: the same named fields). An index chooses the current position, so inspect again "
         "after reordering. "
         "The separate `stable_key` is a reusable selector, not a persistent item handle. "
-        "A selector such as `rid:continue_btn` can also be passed into `--rid`; AUA strips "
+        "A selector such as `rid:continue_btn` can also be passed into `--rid`; AuA strips "
         "the redundant matching prefix. The same applies to "
         "`text:` with `--text` and `desc:` with `--desc`. "
         "Prefer handles over positional `#1`/`#2` selector keys in changing lists. "
@@ -547,9 +547,9 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "when the destination is mapped, or pass positive `rid:`/`text:`/`desc:` evidence. "
         "It re-resolves a labeled Back on every frame and stops rather than navigating again "
         "from an unrecognized mapped frame. If the first Back icon is unlabeled, "
-        "pass its id from the current observation once with `--back-id <fresh-id>`—AUA still "
+        "pass its id from the current observation once with `--back-id <fresh-id>`—AuA still "
         "freshness-checks it and does not reuse that numeric id on later frames. "
-        "A numeric tap id always names that exact node: AUA refuses to reinterpret a caption id "
+        "A numeric tap id always names that exact node: AuA refuses to reinterpret a caption id "
         "as a sibling control. Use `aua target` and the acting control's id/rid when needed. "
         "The observation is **compact by default** "
         "(`id,text,desc,rid,clickable,enabled,checked,selected`, app nodes only); "
@@ -581,7 +581,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "that what you left is gone, never proof of what arrived. The response "
         "grammar ANDs comma-separated terms; escape a literal comma as "
         "`text:Hello\\, friend`. Before accepting a negated text miss, and before timing out "
-        "a positive text term, AUA verifies hierarchy text with its available OCR path. The response "
+        "a positive text term, AuA verifies hierarchy text with its available OCR path. The response "
         "then carries `await_outcome`: `satisfied` / `absence-satisfied` / `screen-changed` "
         "/ `timeout`. An "
         "action-bound wait can instead return `settled-unmet` when two stable, non-loading "
@@ -693,13 +693,13 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "Lease records live in one host-wide registry even when callers isolate per-run caches. "
         "Selection happens before transport selection, so each serial gets its own daemon "
         "socket and a warm daemon is forbidden from claiming a different device than it drives. "
-        "You need do nothing: no lease command and no owner prompt. By default AUA derives the "
+        "You need do nothing: no lease command and no owner prompt. By default AuA derives the "
         "long-lived agent process, records its PID plus start token, and gives that normal owner "
         "exactly one sticky device "
         "across its short-lived shell/runner commands. On the next device request, a dead owner "
         "or reused PID is immediately treated as free and another agent is assigned "
         "automatically; it does not wait out the TTL. Explicit `--owner <agent>` / `$AUA_OWNER` "
-        "remain friendly labels, while AUA transports the caller PID plus start token separately, "
+        "remain friendly labels, while AuA transports the caller PID plus start token separately, "
         "so those leases are process-bound too—even through a warm daemon. "
         "Once leased, omit `--serial` from ordinary device commands: the lease is the routing "
         "source, and repeating a physical target can become stale after reassignment. Use an "
@@ -716,7 +716,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
         "source crash only until the token expires, so the spawned child cannot lose the device. "
         "Ask for what the device/session must support with "
         "`aua session start --needs root,play,proxy,medium-phone,animations`; "
-        "AUA selects a capable free device or provisions a matching AVD automatically. "
+        "AuA selects a capable free device or provisions a matching AVD automatically. "
         "`medium-phone` (1080 px wide, at most 2400 px tall) is the screen for recorded evidence. "
         "**Exit 9 (`device_leased`) means another agent holds it.** If the serial was only a "
         "redundant stale pin, omit it and stay on your existing assignment. If the user explicitly "
@@ -728,16 +728,16 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
     (
         "Device changes reset themselves when your lease ends",
         "A proxy, verified-offline mode, a moved clock and disabled animations are *device-global* "
-        "settings: they outlive your process. AUA journals how to undo each one before it makes "
+        "settings: they outlive your process. AuA journals how to undo each one before it makes "
         "the change, so the next agent never inherits a device reporting 'Offline' for reasons "
         "unrelated to the app. The undo runs when your lease goes (a detached watchdog does it "
         "even if no further `aua` command is ever run), so you do not have to remember. "
         "`aua teardown status` shows what is still pending and on which device; `aua teardown "
         "run` forces it now. An inherited device can also be pointed at a proxy *nothing* owns — a "
         "partial teardown leaves `http_proxy` set with the tunnel gone, so every app request "
-        "fails with `ConnectException` and no ledger teardown can clean it up. AUA-started "
+        "fails with `ConnectException` and no ledger teardown can clean it up. AuA-started "
         "emulators detect and clear that confirmed black hole automatically before app launch; "
-        "for devices started outside AUA, `aua proxy status` (and `aua doctor`) diagnoses it and "
+        "for devices started outside AuA, `aua proxy status` (and `aua doctor`) diagnoses it and "
         "`aua proxy stop` un-points it. You should still `aua network restore` / `aua clock set --restore` "
         "inside a test that depends on the restored state — the reset is a safety net for when "
         "you walk away, not a substitute for the assertion you actually wanted. Changes on a "
@@ -852,9 +852,9 @@ BRIEF_SESSION_PROTOCOL: list[tuple[str, str]] = [
     ),
     (
         "Let automatic perception escalate",
-        "Hierarchy is fastest and supplies exact selectors. Leave source selection on auto so AUA "
+        "Hierarchy is fastest and supplies exact selectors. Leave source selection on auto so AuA "
         "adds OCR/vision only for a thin or opaque tree; paid grounding requires explicit `--deep`. "
-        "Filter in the AUA call (`--where-rid`, `--where-text`, `--clickable`, `--region`) instead "
+        "Filter in the AuA call (`--where-rid`, `--where-text`, `--clickable`, `--region`) instead "
         "of piping a large JSON response through ad-hoc scripts.",
     ),
     (
@@ -906,7 +906,7 @@ ORIENTATION: tuple[tuple[str, str], ...] = (
     (
         'aua prepare start --goal "<new behavior to prove>" --app <package>',
         "for a new or just-implemented claim with no prepared scenario; answer once, then run "
-        "AUA's saved contract and evidence",
+        "AuA's saved contract and evidence",
     ),
     (
         'aua session start --goal "<what you must verify>"',
@@ -1102,9 +1102,9 @@ KEY_FLAGS: list[tuple[str, str]] = [
         "Needs the `[audio]` extra and an emulator started with `--audio`; physical devices "
         "do not expose this API. `mic_delivery_uncertain` means samples may already have been "
         "delivered: inspect `error.result.observation` and never retry the voice action. If "
-        "`mic_emulator_unavailable` occurs, inspect `aua devices` first. AUA waits up to three "
+        "`mic_emulator_unavailable` occurs, inspect `aua devices` first. AuA waits up to three "
         "seconds for an active recording input before streaming; `mic_recording_not_ready` "
-        "means no audio was sent. Emulator 36.4.10 permits one AUA injection "
+        "means no audio was sent. Emulator 36.4.10 permits one AuA injection "
         "attempt per boot; `mic_repeat_unsafe` requires restarting only that emulator. "
         "`mic_delivered_release_failed` means audio arrived but control cleanup failed. "
         "`mic_toggle_start_uncertain` / `mic_toggle_stop_uncertain` mean recording may be "
@@ -1300,7 +1300,7 @@ KEY_FLAGS: list[tuple[str, str]] = [
         "`devtools run <operation> [arguments] --options '<JSON>' --project <directory> "
         "--timeout <seconds> [--yes]`. "
         "Inspect the catalogue first: host operations need no device; target operations use "
-        "the active lease. Installation is explicit and never changes AUA's default backend.",
+        "the active lease. Installation is explicit and never changes AuA's default backend.",
     ),
     (
         "Compose previews",
@@ -1463,7 +1463,7 @@ AGENT_BEST_PRACTICES_PERCEPTION: list[tuple[str, str, str]] = [
     (
         "Hand-roll `adb exec-out run-as` + DB/WAL copies + host sqlite + push-back",
         "Use `aua db list|schema|query|execute|backup|restore`",
-        "AUA targets the leased device/package, preserves UI for normal queries, offers coherent "
+        "AuA targets the leased device/package, preserves UI for normal queries, offers coherent "
         "snapshots when needed, returns JSON, and makes every confirmed mutation recoverable.",
     ),
     (
@@ -1477,7 +1477,7 @@ AGENT_BEST_PRACTICES_PERCEPTION: list[tuple[str, str, str]] = [
     (
         "Use raw `adb -s … shell` for package checks or diagnostics",
         "Use `aua app exists|status <package>` or the bounded read-only `aua shell <argv…>`",
-        "AUA selects and leases the target, reports the exact serial, returns structured output, "
+        "AuA selects and leases the target, reports the exact serial, returns structured output, "
         "quotes every argv item before Android's remote shell parses it, caps each output stream "
         "at 256 KiB, and refuses unknown/mutating verbs so raw shell cannot bypass confirmations "
         "or cleanup.",
@@ -1652,17 +1652,15 @@ def _md_table(headers: list[str], rows: Sequence[tuple[str, ...]]) -> str:
 def render_markdown(*, brief: bool = False) -> str:
     """The manual as markdown. ``brief`` = the short session-protocol form."""
     p: list[str] = []
-    p.append("# android-ui-analyser (`aua`) — agent operating manual")
+    p.append(f"# {DISPLAY_NAME} agent guide")
+    p.append("")
+    p.append(CHAT_NAME_INSTRUCTION)
     p.append("")
     p.append(
-        "`aua` reports **what's on screen and where** on Android, iOS (`--platform ios`), "
-        "and web (`--platform web`), so you act on **stable "
-        "element IDs, not pixels**. It reads the accessibility/view hierarchy first (fast, "
-        "exact) and falls back to image vision (detection + OCR, optional grounding VLM) on "
-        "screens the hierarchy can't see. It remembers each app's layout so you start each "
-        "session already knowing the map. For debuggable builds, `aua db` also provides "
-        "structured private-SQLite inspection, guarded mutation, and rollback without "
-        "agent-authored adb pipelines."
+        "Use **stable element IDs** on Android, iOS (`--platform ios`), Mac "
+        "(`--platform macos`) and web (`--platform web`). AuA reads the UI hierarchy or DOM, "
+        "uses OCR and vision for gaps, and remembers each app's layout. On debuggable "
+        "Android builds, `aua db` supports private SQLite inspection, guarded changes and rollback."
     )
     p.append("")
     p.append("## Session protocol")
@@ -1765,12 +1763,12 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("## Optional developer tools, Compose previews and agent journeys")
     p.append(
         "`aua devtools status` discovers the optional Google Android CLI. Install it explicitly "
-        "with `aua devtools setup`; normal AUA remains independent of it. Inspect "
+        "with `aua devtools setup`; normal AuA remains independent of it. Inspect "
         "`aua devtools catalogue <operation>` before `aua devtools run <operation> [arguments] "
         "--options '<JSON>' --project <directory>`. MCP exposes `development_tools_status`, "
         "`development_tools_setup`, `development_tools_catalogue`, and `development_tool`. "
         "The catalogue covers builds, SDKs, artifacts, official docs, Studio, cloud diagnostics, "
-        "deployment and UI inspection. Device commands always use AUA's leased target. "
+        "deployment and UI inspection. Device commands always use AuA's leased target. "
         "Never supply native device/session overrides or retry an uncertain mutation. "
         "Status reports feature availability; explicitly upgrade with `aua devtools run update --yes`.\n\n"
         "Before installing a UI build, use `aua preview list --project <directory>`, then "
@@ -1780,7 +1778,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "locations and modifiers; `aua preview check` evaluates saved-tree checks. Preview "
         "evidence proves that rendered configuration only, not runtime behavior.\n\n"
         "During a device session, `aua profile start --package <package> --output <trace>` "
-        "records while normal AUA actions run; `aua profile stop` saves the trace and restores "
+        "records while normal AuA actions run; `aua profile stop` saves the trace and restores "
         "the device. `aua profile heap <process> --output <heap.hprof>` captures a heap. Exact "
         "caller-owned diagnostic sessions have write-ahead cleanup in the device ledger. "
         "With Android CLI 1.1.16919734+, add `--enable compose.composition` or "
@@ -1788,7 +1786,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "`profile heap <process> --type perfetto` records a smaller reference graph without "
         "object values on API 31+; HPROF remains the default, and `--gc` is HPROF-only.\n\n"
         "`aua journey validate <file.yaml>` checks an authored journey, and `aua journey start <file.yaml>` "
-        "starts its ordinary AUA goal session. The calling agent performs each instruction, "
+        "starts its ordinary AuA goal session. The calling agent performs each instruction, "
         "then `aua journey check` evaluates deterministic assertions on a fresh frame. For a "
         "visual-review step, inspect the evidence and use `aua journey record --fingerprint "
         "<observed-fingerprint> --evidence '<assessment>'`; this stays explicitly agent-assessed, "
@@ -1843,10 +1841,10 @@ def render_markdown(*, brief: bool = False) -> str:
         "user's front app stays in front. The one target is `mac`. Name the app with "
         "`aua --platform macos app launch <bundle-id>` (it then stays the app under test) or "
         "`platforms.macos.app`. `aua --platform macos doctor` checks Peekaboo plus Screen "
-        "Recording and Accessibility for the app that runs AUA; `doctor --fix` opens the missing "
+        "Recording and Accessibility for the app that runs AuA; `doctor --fix` opens the missing "
         "Settings pane. Taps press the named element through Accessibility; use `--rid` for the "
         "app's identifier, `key cmd+o` style chords work. An open sheet or a macOS permission "
-        "prompt replaces the window in `analyze` (prompt elements have `window: system`). AUA "
+        "prompt replaces the window in `analyze` (prompt elements have `window: system`). AuA "
         "presses a prompt's decline button on its own, never types into password prompts, and "
         "presses Allow only with `platforms.macos.allow_os_prompts: true`; prompts about "
         "terminals or agent apps always go to the user. Terminals and agent apps (Claude, Codex, "
@@ -1884,11 +1882,11 @@ def render_markdown(*, brief: bool = False) -> str:
         "popup document with `open-and-analyze chrome-extension://<id>/popup.html`, then use ordinary "
         "stable-ID actions and assertions. Session finish/reset discard extension storage; "
         "profile paths, installed Chrome/Edge, attached mode and service_workers:block are refused. "
-        "An opt-in `platforms.web.connection: existing-chrome` mode drives one AUA tab in an "
+        "An opt-in `platforms.web.connection: existing-chrome` mode drives one AuA tab in an "
         "already logged-in Chrome profile (`chrome_profile`, default `Default`) through "
         "Microsoft's Playwright Extension. When attach fails with `web_extension_unavailable`, "
         "ask the user to install it (`aua browser extension install` opens its Web Store page) "
-        "and approve AUA, or to export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. Attached mode cannot "
+        "and approve AuA, or to export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. Attached mode cannot "
         "read or reset profile storage, change proxy/CORS/network controls, or touch the user's "
         "other tabs. App install/lifecycle and private native databases return "
         "`platform_capability_unsupported`. Details: `docs/web.md`."
@@ -1938,14 +1936,14 @@ def render_markdown(*, brief: bool = False) -> str:
         "**not** see an emulator window pop up — prefer a headless AVD:\n"
         "```bash\n"
         "aua session start --goal 'verify the change'\n"
-        "# AUA selects a compatible free device or boots and leases one automatically\n"
+        "# AuA selects a compatible free device or boots and leases one automatically\n"
         "# … drive the flow under test …\n"
         "aua session finish                   # cleans session-owned state/emulator\n"
         "```\n"
         "**Parallel agents on one host** use the same call (selection is serialized):\n"
         "```bash\n"
         "aua session start --goal 'record HTTPS' --needs root,proxy\n"
-        "# … AUA may boot a unique read-only instance when every match is leased …\n"
+        "# … AuA may boot a unique read-only instance when every match is leased …\n"
         "aua session finish\n"
         "```\n"
         "Sneak-peek all of them: `aua dashboard` (live device **grid** by default).\n"
@@ -1967,7 +1965,7 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("")
     p.append("## On-device helper (optional, rootable targets)")
     p.append(
-        "AUA normally drives a flow one step at a time from the host: a round trip and a "
+        "AuA normally drives a flow one step at a time from the host: a round trip and a "
         "settle wait per step, about 430ms each. On a **rootable** target you can install a "
         "small AccessibilityService APK and hand it the whole run instead, so the steps "
         "execute on the device and settle locally.\n"
@@ -1989,7 +1987,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "responding. Judging arrival stays with you: it reports what it tapped, not whether you "
         "are there. Prefer `goto` for anything you need to be reliable.\n"
         "**Off by default** (`helper.enabled: false`) — and that one switch is all there is: "
-        "turn it on and AUA checks the target can run it, pushes the APK, enables the service "
+        "turn it on and AuA checks the target can run it, pushes the APK, enables the service "
         "and confirms it bound, once per device. A target that cannot root is noted and left "
         "alone rather than re-probed every run. Once enabled, `flow run` / `goto` hand "
         "the *leading stretch* of UI-only steps to the device and run the rest normally; "
@@ -2003,7 +2001,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "same result either way.\n"
         "Measured end-to-end on an emulator: **2 steps 5.9s → 4.5s, 4 steps 9.7s → 5.3s**. "
         "There is a fixed handover cost, because Android suppresses accessibility services "
-        "while uiautomator2 holds UiAutomation — but AUA resolves the target without "
+        "while uiautomator2 holds UiAutomation — but AuA resolves the target without "
         "connecting, so the helper is usually already bound and that cost is ~0.7s rather "
         "than ~2.8s. It engages from `helper.min_flow_steps` (default 2): one step cannot "
         "repay the handover, two can.\n"
@@ -2026,7 +2024,7 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("## Emulator microphone input")
     p.append(
         "Install the optional transport (`pip install 'android-ui-analyser[audio]'`) and boot "
-        "the selected AVD with audio enabled. AUA matches its runtime discovery record by adb "
+        "the selected AVD with audio enabled. AuA matches its runtime discovery record by adb "
         "serial and keeps the emulator bearer token out of output. Physical devices are refused "
         "before streaming.\n"
         "```bash\n"
@@ -2038,7 +2036,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "```\n"
         "WAV input is uncompressed unsigned 8-bit or little-endian signed 16-bit PCM, mono or "
         "stereo, at 48 kHz or less, up to five minutes. `mic speak` is macOS-only; elsewhere synthesize a compatible "
-        "WAV and use `mic inject`. After control start/pre-roll, AUA waits up to three seconds "
+        "WAV and use `mic inject`. After control start/pre-roll, AuA waits up to three seconds "
         "for a current, active recording input before streaming. Endpoint authentication alone "
         "does not prove recording readiness. `mic_recording_not_ready` sends no audio; inspect "
         "the returned observation for permissions or an inactive recording control. The "
@@ -2046,11 +2044,11 @@ def render_markdown(*, brief: bool = False) -> str:
         "A target defaults to push-to-talk `hold` (DOWN/pre/audio/post/UP). `--control-mode "
         "toggle` uses exactly one non-retrying tap to START and one to STOP at the same point; "
         "it requires an enabled, clickable, initially-off control. When the app does not expose "
-        "checked/selected state, the caller must establish that initial-off precondition. AUA "
+        "checked/selected state, the caller must establish that initial-off precondition. AuA "
         "refuses audio or STOP if the foreground package no longer owns the screen. Toggle is "
         "best-effort unless the app exposes an active-state/STOP selector: use short media and "
         "require the control to remain actively recording through post-roll, because an app that "
-        "auto-stops early could interpret AUA's final tap as a new START. An "
+        "auto-stops early could interpret AuA's final tap as a new START. An "
         "`INTERNAL` close becomes "
         "`mic_delivery_uncertain` with the post-action screen in `error.result.observation`: "
         "samples may already have arrived, so never repeat the voice action. Timeouts and "
@@ -2063,7 +2061,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "`mic_emulator_unavailable` reports that the emulator exited or went offline, inspect "
         "`aua devices` and restart only that emulator with `--audio` when necessary. Android "
         "Emulator 36.4.10 is limited to one injection attempt per boot across all "
-        "AUA workers; `mic_repeat_unsafe` means restart only that emulator before one new "
+        "AuA workers; `mic_repeat_unsafe` means restart only that emulator before one new "
         "attempt. This conservative limit does not guarantee that a first attempt will succeed."
     )
 
@@ -2249,7 +2247,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "Replace the example ID with an actual returned handle. Put run-wide config, profile, "
         "owner, platform, serial and observation defaults before `run init`; ordinary per-call "
         "options go after `run exec PATH --`. The run freezes effective configuration, uses "
-        "an isolated AUA cache with the shared lease registry, and executes from the "
+        "an isolated AuA cache with the shared lease registry, and executes from the "
         "initialization directory. It rejects scope changes and use by another caller process. "
         "A new caller or goal needs a new file. `aua agent` remains an alias for this guide."
     )
@@ -2335,13 +2333,13 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("")
     p.append("## Optional guarded FunctionGemma policy (off by default)")
     p.append(
-        "Deterministic AUA code authors complete current-frame stable-selector "
+        "Deterministic AuA code authors complete current-frame stable-selector "
         "tap calls, removes unsafe/unauthorized/destructive/stale/ambiguous/redundant choices, and "
         "gives the model only privacy-screened metadata plus opaque IDs. `shadow` exposes audit "
         "metadata without a call. `advisory` may expose a separate `policy_suggestion`, which never "
         "changes or executes `recommended_call`. The explicit `aua session autopilot` command is "
         "the only local execution lane: an authenticated advisory-capable selector chooses an "
-        "opaque ID, then the warm AUA daemon revalidates and executes the corresponding trusted "
+        "opaque ID, then the warm AuA daemon revalidates and executes the corresponding trusted "
         "tap itself. It re-observes after every action and stops on stale/unknown outcomes, no "
         "progress, repeated calls, time/step limits, or work outside safe navigation taps. Zero "
         "candidates return a non-executing "
@@ -2357,7 +2355,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "Apple-silicon runtime into the same environment as `aua`, then manually obtain "
         "the pinned external MLX base, then set `policy.enabled: true`, `policy.mode: advisory`, and "
         "`models.functiongemma.model_path` to its absolute directory. Leave "
-        "`models.functiongemma.adapter_path` null to use the packaged v10 LoRA. AUA bundles only "
+        "`models.functiongemma.adapter_path` null to use the packaged v10 LoRA. AuA bundles only "
         "that separately licensed ~29 MB adapter; it does not bundle or automatically download the "
         "~543 MiB base, and the pinned revision is enforced by hash. `docs/LOCAL_POLICY_SETUP.md` "
         "is the full recipe, including the optional two-tier chain with a larger local reviewer. "
@@ -2386,9 +2384,8 @@ def render_brief() -> str:
 
 def render_skill_markdown() -> str:
     """Compact triggered instructions; deeper guidance stays in the CLI manual."""
-    return """# AUA — Android, iOS and web
-
-AUA MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`. Act by ID.
+    return f"# {DISPLAY_NAME}\n\n{CHAT_NAME_INSTRUCTION}\n" + """
+Use MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`. Act by ID.
 
 ## Select the platform first
 
@@ -2613,9 +2610,9 @@ def render_codex_agent_metadata() -> str:
     """Deterministic Codex UI metadata shipped beside the same canonical skill body."""
     return (
         "interface:\n"
-        '  display_name: "AUA — Android, iOS and web"\n'
-        '  short_description: "Test Android, iOS simulator and web UIs with AUA"\n'
-        '  default_prompt: "Use $android-ui-analyser to verify the requested UI behavior on the correct platform."\n'
+        f'  display_name: "{DISPLAY_NAME}"\n'
+        '  short_description: "Test Android, iOS simulator, Mac and web UIs with AuA"\n'
+        '  default_prompt: "Use $android-ui-analyser to verify this UI with AuA."\n'
         "policy:\n"
         "  allow_implicit_invocation: true\n"
     )
