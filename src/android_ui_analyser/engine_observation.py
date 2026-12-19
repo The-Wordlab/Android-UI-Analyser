@@ -831,7 +831,9 @@ def _observe(
                     "observation; if an exact destination is still absent, run one exact "
                     "predicate wait instead of a predicate-less settle wait."
                 )
-            elif caveat or (arrival and arrival.get("state") in {"no_change", "unconfirmed"}):
+            elif self.platform.direct_arrival_wait and (
+                caveat or (arrival and arrival.get("state") in {"no_change", "unconfirmed", "transitioning"})
+            ):
                 result.note = (
                     "Action dispatched. The destination is unconfirmed. Inspect this frame "
                     "or wait for the expected result. Do not repeat the action blindly."
