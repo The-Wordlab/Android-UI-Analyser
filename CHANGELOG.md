@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.61.2] - 2026-12-19
+
 ### Fixed
 
 - Coordinate clicks inside an observed child frame wait for the frame to paint
@@ -2657,4 +2659,5 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.61.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.1...HEAD
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.2...HEAD
+[0.61.2]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.2
