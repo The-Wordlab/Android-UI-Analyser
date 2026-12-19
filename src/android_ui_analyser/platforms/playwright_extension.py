@@ -6,17 +6,25 @@ import contextlib
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import quote
 
 from ..errors import DeviceError, TargetClosedError
 from .macos_tools import macos_fallback_hint
-from .web_bounded_reads import require_cancellable_driver
+from .web_bounded_reads import read, require_cancellable_driver
 from .web_cdp import CdpConnection
-from .web_tools import WebLaunchOptions
+from .web_extension_document import (
+    document_identity,
+    reannounced_page,
+    received_click,
+    register_extension_readers,
+    watch_click,
+)
+from .web_tools import UnconfirmedClick, WebLaunchOptions
 
 ATTACHED_TARGET_ID = "existing-chrome"
 EXTENSION_ID = "mmlmfjhmonkocbjadbfplnigmagldckm"
@@ -26,6 +34,7 @@ _CLOSE_ON_DISCONNECT = "x-playwright-extension-close-tabs-on-disconnect"
 INSTALL_HINT = f"Install Microsoft's Playwright Extension in your Chrome profile: {INSTALL_URL}."
 # The CLI gives a daemon call 60 s; a longer wait would end as daemon_outcome_unknown.
 _MAX_ATTACH_MS = 45_000
+_T = TypeVar("_T")
 
 # A Chrome that a terminal process starts cannot read its own profile on macOS; one that
 # Launch Services starts can. Playwright passes Chrome flags first and the connect page last.
@@ -100,6 +109,8 @@ class PlaywrightExtensionConnection(CdpConnection):
 
     _tab_closed = False
     _close_on_disconnect = False
+    _identity: str | None = None
+    _identity_pending = False
 
     def open(self, url: str, *, close_on_disconnect: bool = False) -> None:
         self._close_on_disconnect = close_on_disconnect
@@ -122,8 +133,82 @@ class PlaywrightExtensionConnection(CdpConnection):
             page.goto(url, wait_until="domcontentloaded")
             self._home_url = url
             self._on_page(page)
+            self._identity_pending = True
 
         self._call(navigate)
+
+    def _on_page(self, page: Any) -> None:
+        super()._on_page(page)
+
+        def invalidate(frame: Any) -> None:
+            if self._page is page and frame is page.main_frame:
+                self._identity = None
+                self._identity_pending = True
+
+        page.on("framenavigated", invalidate)
+
+    def _ensure_active_page(self) -> None:
+        page = self._page
+        if page is None:
+            return
+        if self._identity_pending and not page.is_closed():
+            # One passive read per main-frame navigation, never per click/poll.
+            self._identity_pending = False
+            identity = document_identity(page)
+            if not self._identity_pending:
+                self._identity = identity
+        if page.is_closed() and self._identity and self._browser.is_connected():
+            identity, self._identity = self._identity, None
+            replacement = reannounced_page(
+                self._context, page.url, identity, self._options.action_timeout_ms
+            )
+            if replacement is not None:
+                replacement.set_default_timeout(self._options.action_timeout_ms)
+                replacement.set_default_navigation_timeout(self._options.navigation_timeout_ms)
+                self._page_ids[id(replacement)] = self._page_id(page)
+                self._tap_bindings.clear()
+                self._identity = identity
+                self._on_page(replacement)
+        super()._ensure_active_page()
+
+    def _read_page(self, operation: Callable[[], _T]) -> _T:
+        try:
+            return self._call(operation)
+        except TargetClosedError as error:
+            # Detachment can arrive inside a protocol read. Only retry this
+            # passive observation. Never replay a click, key or navigation.
+            if not self._identity or self._closed or error.code != "web_target_closed":
+                raise
+            return self._call(operation)
+
+    def _send_input(self, operation: Callable[[], _T]) -> _T:
+        # A detach during image encoding may still be queued on the driver.
+        # Drain it before sending keys or pointer input. Bound-element taps
+        # already consult the live DOM and check interception before dispatch.
+        self._read_page(lambda: read(self._page, "wait_for_timeout", 0))
+        return self._call(operation)
+
+    def _click_target(self, target: Any, position: dict[str, float]) -> None:
+        nonce = watch_click(target, position, self._options.click_timeout_ms) if self._identity else None
+        try:
+            super()._click_target(target, position)
+        except Exception:
+            if not nonce:
+                raise
+            if not self._page.is_closed():
+                # The driver error may beat the Page.close event by one turn.
+                with contextlib.suppress(Exception):
+                    self._page.wait_for_event("close", timeout=40)
+            if not self._page.is_closed():
+                raise
+            self._ensure_active_page()
+            if not received_click(self._page, nonce):
+                raise UnconfirmedClick(
+                    "Chrome reconnected but click delivery is unconfirmed.",
+                    hint="Do not repeat the click. Check the current page or browser logs first.",
+                ) from None
+            # Only dispatch is confirmed here. The normal observation or
+            # caller's arrival condition still has to verify the result.
 
     def _closed_page_error(self, message: str) -> DeviceError:
         # A debugger detachment can retire Playwright's Page while the Chrome
@@ -187,6 +272,7 @@ class PlaywrightExtensionLauncher:
             playwright = sync_playwright().start()
             try:
                 require_cancellable_driver()
+                register_extension_readers(playwright)
                 browser = playwright.chromium.connect_over_cdp(
                     extension_endpoint(options.profile),
                     headers=headers,

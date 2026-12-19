@@ -44,6 +44,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Existing Chrome can continue after a brief debugger disconnect when
+  the extension presents the same document again. AUA resumes passive
+  reads without repeating input. If the disconnect interrupted a button
+  click, AUA checks that the intended control received it before proceeding.
 - Verified web keys and scrolls skip the unused pre-action screenshot.
   MCP `until` honors `with_image` on the verified result, including
   `false` and an explicit file path.

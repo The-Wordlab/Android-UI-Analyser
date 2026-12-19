@@ -515,8 +515,8 @@ async kinds => {
 _T = TypeVar("_T")
 
 
-class _UnconfirmedClick(DeviceError):
-    """No safe inference about delivery after a driver timeout."""
+class UnconfirmedClick(DeviceError):
+    """No safe inference about delivery after losing the driver's response."""
 
     code = "web_click_unconfirmed"
     retry_safe = False
@@ -628,6 +628,14 @@ class PlaywrightConnection:
                 f"browser operation failed: {exc}",
                 code="web_operation_failed",
             ) from None
+
+    def _read_page(self, operation: Callable[[], _T]) -> _T:
+        """A passive observation that can be restarted with fresh page handles."""
+        return self._call(operation)
+
+    def _send_input(self, operation: Callable[[], _T]) -> _T:
+        """Dispatch a gesture once, even if the driver loses its reply."""
+        return self._call(operation)
 
     def _ensure_active_page(self) -> None:
         """Recover after a page closes itself, on the Playwright owner thread."""
@@ -991,7 +999,7 @@ class PlaywrightConnection:
                 value = _read(self._page, "evaluate", "() => ({width: innerWidth, height: innerHeight})")
             return int(value["width"]), int(value["height"])
 
-        return self._call(read)
+        return self._read_page(read)
 
     def snapshot(self) -> str:
         def capture() -> str:
@@ -1051,7 +1059,7 @@ class PlaywrightConnection:
             self._tap_bindings = bindings
             return json.dumps(payload, ensure_ascii=False)
 
-        return self._call(capture)
+        return self._read_page(capture)
 
     def _frame_viewport(
         self, frame: Any, viewports: dict[int, _FrameViewport | None]
@@ -1181,6 +1189,9 @@ class PlaywrightConnection:
 
         return self._call(select)
 
+    def _click_target(self, target: Any, position: dict[str, float]) -> None:
+        target.click(position=position, timeout=self._options.click_timeout_ms)
+
     def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
         def dispatch() -> tuple[int, int]:
             viewport = self._snapshot_viewport()
@@ -1203,7 +1214,7 @@ class PlaywrightConnection:
                 # ElementHandle.click rechecks actionability, including interception in
                 # parent frames. Its input interceptor guards the actual pointer events.
                 try:
-                    target.click(position=position, timeout=self._options.click_timeout_ms)
+                    self._click_target(target, position)
                 except Exception as exc:
                     from playwright.sync_api import TimeoutError as DriverTimeout
 
@@ -1211,7 +1222,7 @@ class PlaywrightConnection:
                         raise
                     # A click can time out *after* input was delivered. Keep the
                     # interceptor enabled, never fall back to another pointer event.
-                    raise _UnconfirmedClick(
+                    raise UnconfirmedClick(
                         f"Click unconfirmed after {self._options.click_timeout_ms} ms. "
                         "The page may already have received the click.",
                         hint="Do not repeat the click. Check the destination with a read-only "
@@ -1268,7 +1279,7 @@ class PlaywrightConnection:
                 break
             page.mouse.click(x, y)
 
-        self._call(dispatch)
+        self._send_input(dispatch)
 
     def long_click(self, x: int, y: int, duration_ms: int) -> None:
         def hold() -> None:
@@ -1277,7 +1288,7 @@ class PlaywrightConnection:
             self._page.wait_for_timeout(max(1, duration_ms))
             self._page.mouse.up()
 
-        self._call(hold)
+        self._send_input(hold)
 
     def drag(
         self, x1: int, y1: int, x2: int, y2: int, duration_ms: int, hold_ms: int
@@ -1297,10 +1308,10 @@ class PlaywrightConnection:
             finally:
                 mouse.up()
 
-        self._call(press_move_release)
+        self._send_input(press_move_release)
 
     def type_text(self, text: str) -> None:
-        self._call(lambda: self._page.keyboard.insert_text(text))
+        self._send_input(lambda: self._page.keyboard.insert_text(text))
 
     def clear_text(self) -> None:
         def clear() -> None:
@@ -1308,10 +1319,10 @@ class PlaywrightConnection:
             self._page.keyboard.press(f"{modifier}+A")
             self._page.keyboard.press("Backspace")
 
-        self._call(clear)
+        self._send_input(clear)
 
     def press(self, key: str) -> None:
-        self._call(lambda: self._page.keyboard.press(key))
+        self._send_input(lambda: self._page.keyboard.press(key))
 
     def go_back(self) -> None:
         self._call(lambda: self._page.go_back(wait_until="domcontentloaded"))
@@ -1324,7 +1335,7 @@ class PlaywrightConnection:
             self._page.mouse.move(x, y)
             self._page.mouse.wheel(delta_x, delta_y)
 
-        self._call(wheel)
+        self._send_input(wheel)
 
     def goto(self, url: str) -> None:
         self._call(lambda: self._page.goto(url, wait_until="domcontentloaded"))
@@ -1817,7 +1828,7 @@ class PlaywrightConnection:
                 "events": bounded,
             }
 
-        return self._call(read)
+        return self._read_page(read)
 
     def diagnostics_clear(self) -> dict[str, Any]:
         def clear() -> dict[str, Any]:

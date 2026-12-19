@@ -274,6 +274,20 @@ closure is unconfirmed. Check `cleanup[].result.tab_close_confirmed` on the
 `browser_session_restore` entry. Verify the last action before starting another session. AUA never
 replays the action or picks another tab based on its address.
 
+Chrome can briefly report a closed target while the tab remains open. On the
+same connection, AUA allows up to 700 ms of the remaining read budget for
+the extension to return a single matching page. It checks the original
+navigation entry and document time origin in an isolated browser context.
+An identical URL by itself is insufficient. AUA discards old element handles
+and can repeat a passive read on the recovered page.
+
+If a semantic click loses its reply, AUA also checks for a trusted click on
+the intended control and point. This check is temporary and records no page
+content. Delivery alone cannot confirm a save. Use `until` to verify the result.
+For `web_click_unconfirmed`, inspect the result before taking another action.
+For `web_target_closed` or `web_extension_disconnected`, check the original
+tab before starting a new session.
+
 **Background recording** is off by default for both attached modes. AUA still
 checks the live DOM before a click, reads pixels for visual evidence when needed
 and can return a screenshot of the resulting page. To opt in to the rolling

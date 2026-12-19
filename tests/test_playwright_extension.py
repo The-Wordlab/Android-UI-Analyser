@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,10 +13,11 @@ from urllib.parse import unquote
 import pytest
 from PIL import Image, ImageDraw
 
+from android_ui_analyser import read_budget
 from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
-from android_ui_analyser.errors import ConfigError, DeviceError
-from android_ui_analyser.platforms import playwright_extension
+from android_ui_analyser.errors import ConfigError, DeviceError, TargetClosedError
+from android_ui_analyser.platforms import playwright_extension, web_extension_document, web_tools
 from android_ui_analyser.platforms.playwright_extension import (
     ATTACHED_TARGET_ID,
     INSTALL_URL,
@@ -64,6 +66,8 @@ class Page:
         self.closed = False
         self.frames: list = []
         self.main_frame = self
+        self.viewport_size = None
+        self.listeners: dict = {}
         self.captures: list[dict] = []
         self.ratio = 1.0
         self.native = b""
@@ -75,10 +79,13 @@ class Page:
         self.closed = True
 
     def on(self, event, callback) -> None:
-        pass
+        self.listeners[event] = callback
 
     def opener(self):
         return None
+
+    def wait_for_timeout(self, ms):
+        assert ms == 0
 
     def set_default_timeout(self, timeout) -> None:
         pass
@@ -110,6 +117,7 @@ def _fake_playwright(monkeypatch, connect):
     stopped: list[bool] = []
     playwright = SimpleNamespace(
         _impl_obj=SimpleNamespace(_connection=object()),
+        selectors=SimpleNamespace(register=lambda *args, **kwargs: None),
         chromium=SimpleNamespace(connect_over_cdp=connect),
         stop=lambda: stopped.append(True),
     )
@@ -302,6 +310,178 @@ def test_a_lost_page_does_not_redirect_actions_or_close_a_lookalike(monkeypatch,
     assert result["detached"] and "unconfirmed" in result["detail"]
     assert not other.closed and not other.captures
     assert stopped == [True]
+
+
+@pytest.fixture
+def extension_session(monkeypatch):
+    # A new Playwright handle does not necessarily mean a new document.
+    page, replacement = Page(), Page()
+    replacement.url = URL
+    page.identity = replacement.identity = "original"
+    probes = []
+
+    def identity(target):
+        probes.append(target)
+        return target.identity
+
+    monkeypatch.setattr(playwright_extension, "document_identity", identity)
+    monkeypatch.setattr(web_extension_document, "document_identity", identity)
+    def fake_read(obj, method, *args):
+        return getattr(obj, method)(*args)
+
+    monkeypatch.setattr(web_extension_document, "read", fake_read)
+    monkeypatch.setattr(web_tools, "_read", fake_read)
+    context = SimpleNamespace(pages=[page])
+    browser = SimpleNamespace(contexts=[context], is_connected=lambda: True)
+    _fake_playwright(monkeypatch, lambda *args, **kwargs: browser)
+    connection = PlaywrightExtensionLauncher().launch(PlaywrightExtensionOptions("Default", URL))
+    try:
+        assert connection.viewport_size() == (320, 240)
+        assert probes == [page]
+        yield connection, context, page, replacement, probes
+    finally:
+        connection.close()
+
+
+def test_detach_in_a_read_recovers_only_the_same_document(extension_session, monkeypatch):
+    connection, context, page, replacement, probes = extension_session
+    original_id = connection._page_id(page)
+    waits = []
+
+    def lose_handle(*args):
+        page.closed = True
+        context.pages = []
+        raise RuntimeError("target detached")
+
+    def reannounce(event, timeout):
+        waits.append((event, timeout))
+        context.pages = [replacement]
+
+    context.wait_for_event = reannounce
+    monkeypatch.setattr(page, "evaluate", lose_handle)
+    with read_budget.activate(read_budget.ReadBudget(time.monotonic() + 0.4, time.monotonic)):
+        assert connection.viewport_size() == (320, 240)
+    assert len(waits) == 1 and waits[0][0] == "page" and 0 < waits[0][1] <= 400
+    assert connection._page_id(replacement) == original_id
+    assert connection.viewport_size() == (320, 240)
+    assert probes == [page, replacement]
+    assert connection.session_finish("s")["tab_close_confirmed"] is True
+    assert replacement.closed
+
+
+@pytest.mark.parametrize("reason", ["copy", "popup", "multiple", "moved", "gone", "navigating"])
+def test_recovery_refuses_ambiguous_or_unproved_targets(extension_session, reason):
+    connection, context, page, replacement, probes = extension_session
+    context.pages = [replacement]
+    waits = []
+
+    def missing(event, timeout):
+        waits.append(timeout)
+        raise TimeoutError
+
+    if reason == "copy":
+        replacement.identity = "new document at the same address"
+    elif reason == "popup":
+        replacement.opener = lambda: page
+    elif reason == "multiple":
+        context.pages.append(Page())
+    elif reason == "moved":
+        replacement.url += "other"
+    elif reason == "gone":
+        context.pages = []
+        context.wait_for_event = missing
+    else:
+        page.listeners["framenavigated"](page.main_frame)
+    page.closed = True
+    for _ in range(2):
+        with pytest.raises(TargetClosedError) as failure:
+            connection.screenshot_png()
+        assert failure.value.retry_safe is False
+    assert probes == ([page, replacement] if reason == "copy" else [page])
+    assert len(waits) == (1 if reason == "gone" else 0)
+    assert connection.session_finish("s")["tab_close_confirmed"] is False
+    assert not replacement.captures and not replacement.closed
+
+
+def test_identity_refreshes_only_on_top_level_navigation(extension_session):
+    connection, context, page, replacement, probes = extension_session
+    page.listeners["framenavigated"](object())
+    connection.viewport_size()
+    assert probes == [page]
+    page.identity = "new document"
+    page.listeners["framenavigated"](page.main_frame)
+    connection.viewport_size()
+    assert probes == [page, page]
+    page.closed = True
+    context.pages = [replacement]
+    with pytest.raises(TargetClosedError):
+        connection.viewport_size()
+
+
+def test_queued_detach_is_drained_before_the_next_input(extension_session):
+    connection, context, page, replacement, _ = extension_session
+    inputs = []
+
+    def pump(ms):
+        assert ms == 0
+        page.closed = True
+        context.pages = [replacement]
+        raise RuntimeError("detach queued during image encoding")
+
+    page.wait_for_timeout = pump
+    page.keyboard = SimpleNamespace(press=lambda *_: pytest.fail("used retired page"))
+    replacement.keyboard = SimpleNamespace(press=inputs.append)
+    connection.press("Escape")
+    assert inputs == ["Escape"]
+
+
+def test_key_in_flight_is_never_replayed(extension_session):
+    connection, context, page, replacement, _ = extension_session
+    inputs = []
+
+    def lose_reply(key):
+        inputs.append(key)
+        page.closed = True
+        context.pages = [replacement]
+        raise RuntimeError("lost reply")
+
+    page.keyboard = SimpleNamespace(press=lose_reply)
+    replacement.keyboard = SimpleNamespace(press=inputs.append)
+    with pytest.raises(TargetClosedError):
+        connection.press("Enter")
+    assert inputs == ["Enter"]
+
+
+@pytest.mark.parametrize("received", [False, True])
+def test_detach_inside_click_requires_one_delivery_receipt(extension_session, monkeypatch, received):
+    connection, context, page, replacement, _ = extension_session
+    clicks, checks = [], []
+
+    def click(**kwargs):
+        clicks.append(kwargs)
+        page.closed = True
+        context.pages = [replacement]
+        raise RuntimeError("lost reply")
+
+    def receipt(candidate, nonce):
+        checks.append((candidate, nonce))
+        return received
+
+    monkeypatch.setattr(playwright_extension, "watch_click", lambda *args: "receipt")
+    monkeypatch.setattr(playwright_extension, "received_click", receipt)
+    target = SimpleNamespace(click=click)
+
+    def dispatch():
+        connection._click_target(target, {"x": 20, "y": 8})
+
+    if received:
+        connection._call(dispatch)
+    else:
+        with pytest.raises(web_tools.UnconfirmedClick) as failure:
+            connection._call(dispatch)
+        assert failure.value.retry_safe is False
+    assert checks == [(replacement, "receipt")]
+    assert len(clicks) == 1
 
 
 def test_failed_manual_tab_cleanup_is_reported_without_holding_the_lease(monkeypatch):
