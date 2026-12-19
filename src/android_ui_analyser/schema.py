@@ -123,6 +123,7 @@ FLAG_DEFAULTS: Mapping[str, bool] = MappingProxyType(
     {
         "clickable": False,
         "pointer_blocked": False,
+        "clipped": False,
         "enabled": True,
         "focused": False,
         "checkable": False,
@@ -196,6 +197,8 @@ class Element(BaseModel):
     clickable: bool = False
     # The adapter found a control but could not find a point at which it receives input.
     pointer_blocked: bool | None = None
+    # Bounds describe the visible slice of a partially exposed node.
+    clipped: bool | None = None
     enabled: bool = True
     focused: bool = False
     checkable: bool | None = None
@@ -303,7 +306,7 @@ class Element(BaseModel):
             out["checked"] = self.checked
         elif self.checked:
             out["checked"] = True
-        for name in ("selected", "scrollable", "long_clickable", "password", "pointer_blocked"):
+        for name in ("selected", "scrollable", "long_clickable", "password", "pointer_blocked", "clipped"):
             if getattr(self, name):
                 out[name] = True
         return out

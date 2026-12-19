@@ -355,9 +355,9 @@ def _strip_glyph_tokens(text: str) -> str:
     survives, because "all" and "changes" are words.
     """
     parts = text.split()
-    while parts and _word_len(parts[0]) <= _GLYPH_MAX_LEN:
+    while parts and _word_len(parts[0]) <= _GLYPH_MAX_LEN and not any(map(str.isdigit, parts[0])):
         parts.pop(0)
-    while parts and _word_len(parts[-1]) <= _GLYPH_MAX_LEN:
+    while parts and _word_len(parts[-1]) <= _GLYPH_MAX_LEN and not any(map(str.isdigit, parts[-1])):
         parts.pop()
     return " ".join(parts)
 
@@ -383,9 +383,13 @@ def _near_contained(needle: str, haystack: str) -> bool:
     if n < _NEAR_MIN_LEN or n > len(haystack):
         return False
     matcher = difflib.SequenceMatcher(a=needle, autojunk=False)
+    numbers = re.findall(r"\d+", needle)
     for start in range(len(haystack) - n + 1):
-        matcher.set_seq2(haystack[start : start + n])
+        window = haystack[start : start + n]
+        matcher.set_seq2(window)
         if matcher.real_quick_ratio() < _NEAR or matcher.quick_ratio() < _NEAR:
+            continue
+        if numbers != re.findall(r"\d+", window):
             continue
         if matcher.ratio() >= _NEAR:
             return True
@@ -448,6 +452,10 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
         if not seen:
             return False
         box = el.bounds
+        variants = tuple(dict.fromkeys((seen.replace(" ", ""), _strip_glyph_tokens(seen).replace(" ", ""))))
+        # A partial string match must not turn a different quantity or item
+        # number into a duplicate, even if the labels are otherwise identical.
+        digits = set(re.findall(r"\d+", seen))
         for h in solid:
             b = h.bounds
             if b[2] < box[0] or b[0] > box[2] or b[3] < box[1] or b[1] > box[3]:
@@ -457,9 +465,25 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
                 continue  # the tree lost characters here; OCR is the repair, not a copy
             # Spaces are the one thing OCR gets wrong without misreading a character:
             # "Plan a trip" comes back as "Plana trip". Compare without them.
+            if digits and not digits.issubset(re.findall(r"\d+", known)):
+                continue
             known = known.casefold().replace(" ", "")
-            for candidate in (seen, _strip_glyph_tokens(seen)):
-                flat = candidate.replace(" ", "")
+            # At the edge of a scrollport, partial glyphs in a labelled
+            # control can produce a second, highly confident but garbled
+            # spelling. Only discount letter substitutions in that exact
+            # control. Never collapse quantities, adjacent rows or short labels.
+            if h.clipped and h.clickable and h.text and (
+                b[0] <= el.center[0] < b[2] and b[1] <= el.center[1] < b[3]
+            ):
+                label = h.text.casefold().replace(" ", "")
+                reading = seen.replace(" ", "")
+                if len(label) == len(reading) and len(label) >= 7:
+                    changes = [
+                        (a, c) for a, c in zip(label, reading, strict=True) if a != c
+                    ]
+                    if len(changes) <= 2 and all(a.isalpha() and c.isalpha() for a, c in changes):
+                        return True
+            for flat in variants:
                 if flat and (flat in known or _near_contained(flat, known)):
                     return True
         return False

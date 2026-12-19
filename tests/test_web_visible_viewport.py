@@ -75,6 +75,8 @@ def test_ancestor_clipping_and_transparency_apply_to_presence_and_bounds(browser
     assert mixed["text"] == "Review samples"
     assert mixed["description"] == "Review selected samples"
     assert find_bounds(snapshot, screen_size=(1280, 800), query="partial", by="rid") == (300, 45, 360, 60)
+    partial = next(el for el in normalize(snapshot, (1280, 800)).elements if el.resource_id == "partial")
+    assert partial.clipped is True
     # Only the top edge of the button is visible; its vertically centered label is clipped.
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Partial") is None
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Floating choice") is not None

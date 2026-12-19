@@ -149,6 +149,7 @@ def normalize(
                     center=center_of(bounds),
                     clickable=bool(node.get("clickable")),
                     pointer_blocked=True if node.get("pointer_blocked") else None,
+                    clipped=True if node.get("clipped") else None,
                     enabled=bool(node.get("enabled", True)),
                     focused=bool(node.get("focused")),
                     checkable=node.get("checkable")

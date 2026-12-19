@@ -327,7 +327,8 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
   const candidates = [];
   for (const element of all) {
     if (skipped.has(element.tagName)) continue;
-    const rect = visibleRect(element);
+    const box = element.getBoundingClientRect();
+    const rect = visibleRect(element, box);
     if (!rect) continue;
     const style = styleOf(element);
 
@@ -382,6 +383,8 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       ].filter(Boolean).join(' — ')) || null,
       resource_id: resourceId || null,
       bounds: [rect.left, rect.top, rect.right, rect.bottom], clickable,
+      ...(rect.right - rect.left < box.width - 1 || rect.bottom - rect.top < box.height - 1
+        ? {clipped: true} : {}),
       enabled: !element.disabled && element.getAttribute('aria-disabled') !== 'true',
       focused: document.activeElement === element, checkable: checkable ? true : null,
       checked, selected, scrollable: scrollable ? true : null,

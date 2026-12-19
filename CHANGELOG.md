@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Web observations flag partially clipped controls. OCR deduplication
+  recognizes garbled letters on the edge of a labelled control and preserves
+  distinct item numbers when comparing similar labels.
 - Direct web actions continue through same-site route changes and recheck
   their condition on the returned frame before saving it in flow memory.
   The first bounded visual check can use the configured Apple Vision provider.

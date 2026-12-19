@@ -47,6 +47,7 @@ FIELD_ALIASES: dict[str, str] = {
     "center": "center",
     "clickable": "clickable",
     "pointer_blocked": "pointer_blocked",
+    "clipped": "clipped",
     "enabled": "enabled",
     "focused": "focused",
     "checkable": "checkable",

@@ -271,3 +271,23 @@ def test_overlap_alone_never_drops_a_reading():
     reading = _node(61, "Beat maker", [30, 76, 144, 122], source="ocr")
 
     assert 61 in [el.id for el in drop_redundant_ocr([card, reading])]
+
+
+def test_clipped_button_does_not_invent_a_second_label_from_partial_glyphs():
+    control = _node(1, "Option 4", [20, 343, 92, 369])
+    bad = _node(2, "Cotion 4", [28, 354, 84, 370], source="ocr")
+    neighbour = _node(3, "Cotion 4", [28, 332, 84, 346], source="ocr")
+    other_number = _node(4, "Cotion 5", [28, 354, 84, 370], source="ocr")
+    assert drop_redundant_ocr([control, bad]) == [control, bad]
+    control.clipped = True
+    assert drop_redundant_ocr([control, bad, neighbour, other_number]) == [
+        control, neighbour, other_number
+    ]
+
+
+@pytest.mark.parametrize("original,reading", [("Option 4", "Option 5"), ("Option 45", "Option 4"),
+                                               ("Confirmation 150", "Confirmation 159")])
+def test_different_numeric_values_are_not_glyph_noise(original, reading):
+    node = _node(1, original, [0, 0, 300, 60])
+    ocr = _node(2, reading, [10, 10, 250, 50], source="ocr")
+    assert drop_redundant_ocr([node, ocr]) == [node, ocr]
