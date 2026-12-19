@@ -1904,10 +1904,13 @@ user data; query only the rows needed and handle backups accordingly.
 
 For repeated web interactions, run `aua --platform web mcp --tool-profile web-compact`.
 This keeps the browser warm and returns a smaller catalogue and compact observations.
-Reuse the stable ids from each result. A single `flow_run` can execute a saved journey
-and check its final state. Use `full_result=true` on a read for the standard reply.
+Use `tap_and_analyze(id=..., until="text:Saved")` to click and verify in one call.
+Read `observation_contract` and any `browser_issues` first. Reuse the returned ids
+when `reusable` is true. A single `flow_run` can execute a saved journey and check
+its final state. Use `browser_logs` for details or `full_result=true` for the standard
+reply. Compact mode also includes network, proxy, storage and trace tools.
 
-For broader diagnostics, `aua --platform web mcp --tool-profile web` advertises a smaller catalogue of
+For the wider navigation and reporting tool set, `aua --platform web mcp --tool-profile web` advertises a smaller catalogue of
 session, UI, map/flow and browser tools. `AUA_MCP_TOOL_PROFILE=web` is the equivalent environment
 setting. The compatible default is `full`; profiles are explicit and do not select the platform.
 See [web MCP setup](docs/web.md#browser-lab-controls) for configuration and restart behavior.

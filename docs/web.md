@@ -204,6 +204,7 @@ platforms:
     chrome_profile: Default      # the folder chrome://version shows at the end of Profile Path
     attach_timeout_ms: 30000
     action_timeout_ms: 5000
+    click_timeout_ms: 1800
 ```
 
 On session start AUA opens `url` in a fresh tab. When prompted to approve the connection,
@@ -397,7 +398,7 @@ aua --platform web --config /absolute/path/aua-web.yaml mcp --tool-profile web
 
 For agents that repeatedly read and interact with a page, select `--tool-profile web-compact`
 or set `AUA_MCP_TOOL_PROFILE=web-compact`. This profile keeps the session, actions, checks,
-map lookup, saved flows, tab handling and browser logs. It retains every element row,
+map lookup, saved flows and all browser tools. It retains every element row,
 stable ids, control states, duplicate-label bounds, OCR confidence and failed checks.
 Default flags and nulls are omitted. Use `analyze_screen(full_result=true)` for the
 regular view with coordinates and extra metadata.
@@ -408,6 +409,31 @@ declared arrival can finish successfully without proving a particular destinatio
 Otherwise use `tap_and_analyze(id=..., until="text:Saved")` or an equivalent action.
 Read the resulting observation and readiness before continuing. Pass `phase_done`
 with the next call when a checkpoint is satisfied. End with `session_finish`.
+
+### Reading one action result
+
+- `ok` describes dispatch. Check `await_outcome` for a requested effect and
+  `observation_contract.reusable` before using ids. A fresh frame can show a failed save.
+  `not_checked` makes no claim that the destination matches your goal.
+- The compact response lists up to four newly visible controls under `new_controls`.
+  These are shortcuts into the full ordered observation. Check their context before acting.
+  Ambiguous labels, disabled or covered controls, and uncertain frames get no shortcut.
+- `browser_issues` summarizes warning and error events and HTTP error codes in the
+  observed window. Events can be unrelated to the action. An incomplete window can
+  miss earlier failures. Review `observation.meta.browser_diagnostics` or request
+  `browser_logs` with a time or kind filter when more detail is needed.
+- Compact MCP includes a new DOM read after a tab selection, tab close or proxy change.
+  Discard ids from the previous page. Dynamic proxy changes recreate the isolated context
+  and reload its URL. Keep proxy secrets in the server environment and use `password_env`.
+  Attached Chrome does not allow context replacement.
+
+Targeted clicks use `platforms.web.click_timeout_ms` (1800 ms by default). An explicit
+`action_timeout_ms` also sets the click budget unless you override both. A click timeout
+returns `web_click_unconfirmed` with `retry_safe: false`. Check the expected result or logs
+before acting again. The timeout covers the driver click. Arrival, application response
+and evidence collection have separate budgets. Browser and extension page screenshots
+wait up to 600 ms, or the shorter configured action timeout. If pixels are late the
+semantic read can still succeed, with `meta.image_unavailable` explaining the missing image.
 Check browser state after an interrupted action before considering a retry.
 
 The `web` tool profile advertises session lifecycle, semantic UI actions and assertions,

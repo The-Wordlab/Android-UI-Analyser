@@ -393,6 +393,28 @@ _PHASE_DONE_PROP = {
 }
 
 
+_CONTEXT_TOOLS = frozenset({"browser_pages", "browser_proxy"})
+
+
+def _observe_context_change(engine: Engine, result: dict[str, Any]) -> None:
+    """A changed browser context invalidates all preceding ids, including on read failure."""
+    result["observation_present"] = False
+    try:
+        # Keep this read to the new DOM. Never replay a proxy or page change
+        # because its readback failed (for instance if the last tab closed).
+        frame = engine.analyze(source="hierarchy", no_cache=True, with_image=False)
+        if engine._observation_is_loading(frame):
+            frame.meta.arrival_state = "loading"
+            result["note"] = "The new page is loading. Wait for the expected destination."
+        result["observation"] = _dump(frame)
+        result["observation_present"] = True
+    except Exception:
+        result["note"] = (
+            "Browser context changed. The new page could not be read. "
+            "Discard prior ids and check the active page before continuing."
+        )
+
+
 def _validate_until(name: str, args: dict[str, Any]) -> None:
     """Validate a folded action wait before the action can mutate device state."""
     predicate = args.get("until")
@@ -436,6 +458,12 @@ def _fold_action_until(
     return payload
 
 
+_OBSERVATION_HELP = (
+    " Returns the analyzed resulting screen in `observation`; "
+    "use its fresh ids directly and do not call analyze_screen next."
+)
+
+
 def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
     """Rename an observed tool and remove the now-contradictory ``observe`` input."""
     public_name = _ANALYZED_TOOL_NAMES.get(tool.name)
@@ -452,10 +480,7 @@ def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
     schema["properties"] = properties
     return types.Tool(
         name=public_name,
-        description=(
-            f"{tool.description or 'Perform the action.'} Returns the analyzed resulting screen "
-            "in `observation`; use its fresh ids directly and do not call analyze_screen next."
-        ),
+        description=f"{tool.description or 'Perform the action.'}{_OBSERVATION_HELP}",
         inputSchema=schema,
     )
 
@@ -5512,7 +5537,11 @@ def build_server(
             for key, help_text in COMPACT_FIELD_HELP.items():
                 if key in properties:
                     properties[key] = {**properties[key], "description": help_text}
-            if tool.name in _OBSERVATION_TOOL_NAMES or tool.name in {"analyze_screen", "flow_run"}:
+            if tool.description:
+                tool.description = tool.description.removesuffix(_OBSERVATION_HELP)
+            if tool.name in _CONTEXT_TOOLS:
+                tool.description = (tool.description or "") + " Changes include a fresh page read."
+            if tool.name in _OBSERVATION_TOOL_NAMES | _CONTEXT_TOOLS | {"analyze_screen", "flow_run"}:
                 properties["full_result"] = {
                     "type": "boolean", "description": "Use the regular response.",
                 }
@@ -5607,7 +5636,7 @@ def build_server(
             profile is ToolProfile.compact
             and not args_in.pop("full_result", False)
             and not {"observe_fields", "observe_meta"}.intersection(args_in)
-            and (name in _OBSERVATION_TOOL_NAMES or name in {"analyze_screen", "flow_run"})
+            and name in _OBSERVATION_TOOL_NAMES | _CONTEXT_TOOLS | {"analyze_screen", "flow_run"}
         )
         journal_args = dict(args_in)
         phase_done = args_in.pop("phase_done", None)
@@ -5718,11 +5747,26 @@ def build_server(
             if name not in _LEASE_FREE_TOOLS:
                 engine.begin_device_use()
             _validate_until(name, args_in)
-            payload = _dispatch(engine, name, args_in)
+            changed_context = name == "browser_proxy" or (
+                name == "browser_pages" and args_in.get("action") in ("select", "close")
+            )
+            try:
+                payload = _dispatch(engine, name, args_in)
+            finally:
+                if changed_context:
+                    engine._prefetch.invalidate()
+                    engine._invalidate_cache()
+            if (
+                changed_context and profile is ToolProfile.compact
+                and isinstance(payload, dict) and payload.get("ok")
+            ):
+                _observe_context_change(engine, payload)
             payload = _fold_action_until(engine, name, args_in, payload)
             payload = prepare_response(payload)
-            if compact and isinstance(payload, dict):
-                payload = compact_result(payload)
+            if isinstance(payload, dict):
+                from .observation_contract import prioritize_action
+
+                payload = compact_result(payload) if compact else prioritize_action(payload)
             text = json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":") if compact else None
             )
@@ -5782,6 +5826,8 @@ def build_server(
             ]
             if getattr(engine, "_mcp_agent_response", False):
                 return _agent_response(engine, name, envelope, None, exit_code=int(err.exit_code))
+            if isinstance(error, dict) and error.get("retry_safe") is False:
+                return types.CallToolResult(content=error_blocks, isError=True)
             return error_blocks
         except Exception as err:
             journal_call(ok=False, error={"code": "error", "message": str(err)})

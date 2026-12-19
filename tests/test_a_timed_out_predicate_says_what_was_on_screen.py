@@ -75,3 +75,14 @@ def test_a_missing_network_event_is_not_diagnosed_with_similar_ui_labels() -> No
     note = _arrival_check_note("text:Continue,net:GET:/ready", 50, result)
     assert "Closest on screen" not in note
     assert "original expectation" in note
+
+
+def test_unmet_wait_removes_generic_success_coaching_and_names_visible_handle():
+    result = _screen("Submitted")
+    assert result.observation is not None
+    result.observation.elements[0].handle = "el:abc"
+    result.note = "No separate analyze needed; state is in observation. The wait was capped."
+    note = _arrival_check_note("text:Submit", 800, result)
+    assert "The wait was capped." in note
+    assert "No separate analyze" not in note
+    assert "id=el:abc" in note

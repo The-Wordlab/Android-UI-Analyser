@@ -175,3 +175,27 @@ def refresh_observation_contract(data: dict[str, Any]) -> dict[str, Any]:
         if observation is not None and isinstance(observation.get("meta"), dict):
             observation["meta"]["observation_contract"] = contract
     return data
+
+
+def _first(data: dict[str, Any], *keys: str) -> dict[str, Any]:
+    return {key: data[key] for key in keys if key in data} | data
+
+
+def prioritize_action(data: dict[str, Any]) -> dict[str, Any]:
+    """Put the decision before a potentially very large element list, without reordering ids."""
+    if "action" not in data or not ("observation_contract" in data or "observation" in data):
+        return data
+    result = _first(
+        data, "ok", "action", "await_outcome", "browser_issues", "observation_contract",
+        "submitted", "note", "new_controls", "action_diff_summary", "change",
+    )
+    contract = data.get("observation_contract")
+    if isinstance(contract, dict):
+        result["observation_contract"] = _first(
+            contract, "action_succeeded", "readiness", "reusable", "analyze_needed",
+            "evidence_fresh", "reason",
+        )
+    change = data.get("change")
+    if isinstance(change, dict):
+        result["change"] = _first(change, "text_added", "text_removed", "activity_changed")
+    return result

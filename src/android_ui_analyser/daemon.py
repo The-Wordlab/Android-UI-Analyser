@@ -411,10 +411,11 @@ def _result_ok(value: Any, *, compact: bool = False) -> dict[str, Any]:
     One funnel is the whole reason it goes here rather than at the 53 sites.
     """
     result = publish_ids(value)
-    if compact and isinstance(result, dict):
+    if isinstance(result, dict):
         from .agent_compact import compact_result
+        from .observation_contract import prioritize_action
 
-        result = compact_result(result)
+        result = compact_result(result) if compact else prioritize_action(result)
     return {"ok": True, "result": result}
 
 

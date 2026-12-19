@@ -74,6 +74,7 @@ class CdpAttachOptions:
     page_url: str | None = None
     attach_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+    click_timeout_ms: int = 1_800
 
 
 class CdpConnection(PlaywrightConnection):
@@ -277,7 +278,10 @@ class CdpLauncher:
                 playwright,
                 browser,
                 playwright.chromium,
-                WebLaunchOptions(action_timeout_ms=options.action_timeout_ms),
+                WebLaunchOptions(
+                    action_timeout_ms=options.action_timeout_ms,
+                    click_timeout_ms=options.click_timeout_ms,
+                ),
                 "",
             )
             connection.initialize_attached(options.page_url)

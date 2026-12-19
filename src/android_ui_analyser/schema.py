@@ -995,10 +995,8 @@ class ActionResult(BaseModel):
 
     def render(self, fmt: OutputFormat | str = OutputFormat.json) -> str:
         fmt = OutputFormat(fmt)
-        # `observation` is re-rendered in *fmt* rather than taken from `model_dump`, but it keeps
-        # its declared position instead of being appended: excluding it and adding it back put
-        # the screen — the thing the caller asked for — dead last, behind a dozen optional
-        # diagnostics. A reader that stops early should hit the screen, not miss it.
+        from .observation_contract import prioritize_action
+
         rendered = self.observation.as_dict(fmt) if self.observation is not None else None
         data = {
             k: (rendered if k == "observation" else v)
@@ -1007,7 +1005,7 @@ class ActionResult(BaseModel):
         }
         indent = 2 if fmt is OutputFormat.pretty else None
         sep = None if indent else (",", ":")
-        return json.dumps(data, indent=indent, separators=sep, ensure_ascii=False)
+        return json.dumps(prioritize_action(data), indent=indent, separators=sep, ensure_ascii=False)
 
 
 class NetworkState(BaseModel):

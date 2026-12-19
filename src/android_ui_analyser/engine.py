@@ -2266,8 +2266,12 @@ class Engine:
         self._pre_action_tree_fp = self._tree_fingerprint()
         # Same cache read, richer shape: what the result will diff against to say what changed.
         self._pre_action_state = self._pre_action_snapshot()
-        yield
-        self._invalidate_cache()
+        try:
+            yield
+        finally:
+            # Delivery may precede a driver timeout. Never publish pre-click ids
+            # from the cache as if they were a post-failure observation.
+            self._invalidate_cache()
         # Speculative dump while the UI is settling / the agent thinks.
         if prefetch and (self.config.perf.prefetch or self.config.perf.predictive_prefetch):
             self._kick_hierarchy_prefetch()

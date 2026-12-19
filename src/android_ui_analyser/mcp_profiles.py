@@ -89,24 +89,25 @@ COMPACT_WEB_TOOLS = frozenset({
     "select_option", "key_and_analyze", "scroll_and_analyze", "scroll_to_and_analyze",
     "await_and_analyze", "wait_changed_and_analyze", "expect_and_analyze",
     "browser_pages", "browser_logs", "map_find", "goto", "flow_run", "flow_save", "flow_list",
-    "flow_show",
+    "flow_show", "browser_status", "browser_storage", "browser_network", "browser_cors",
+    "browser_proxy", "browser_har", "browser_mock", "browser_trace",
 })
 
 COMPACT_INSTRUCTIONS = (
-    "Use session_start(platform='web', url=..., goal=...) once. Use a verified saved flow or "
-    "route when available. flow_run accepts inline YAML with taps and assertions in one call. "
-    "Otherwise act on the returned stable id. Check the label, role, state and bounds to "
-    "disambiguate. Never guess between matches. Use until on an action to verify its result "
-    "and phase_done on the next call for a checkpoint. Reuse fresh observations, never repeat "
-    "an uncertain mutation. Rows omit nulls and default flags (enabled by default, other "
-    "flags false). Set full_result=true on a read to see all fields. Finish with session_finish. "
-    "Unsafe or destructive effects require explicit authorization. Use the web or full profile "
-    "for tools outside this list."
+    "Start once with session_start(platform='web', url=..., goal=...). Prefer a verified route "
+    "or flow_run with saved steps or inline YAML. Otherwise use a unique returned id and "
+    "until for the expected result. Read observation_contract first. Reuse fresh ids without "
+    "analyze_screen. Never guess or repeat uncertain input. Pass phase_done on the next call. "
+    "Check browser_issues, then browser_logs if needed. Proxy changes restart the context. "
+    "Storage values, unsafe or destructive actions require explicit authorization. "
+    "Omitted flags default false except enabled. Use full_result=true for detail. "
+    "End with session_finish."
 )
 
 
 # These descriptions otherwise repeat across every tool in the discovery response.
 COMPACT_FIELD_HELP = {
+    "expect_error": "Exact code of an intentional negative check.",
     "phase_done": "Previous checkpoint id and evidence.",
     "observe_fields": "Observation columns, or all.",
     "observe_meta": "Observation metadata keys, or all.",

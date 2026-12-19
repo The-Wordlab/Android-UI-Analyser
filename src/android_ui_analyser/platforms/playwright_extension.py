@@ -14,7 +14,6 @@ from urllib.parse import quote
 
 from ..errors import DeviceError
 from .macos_tools import macos_fallback_hint
-from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
 from .web_cdp import CdpConnection
 from .web_tools import WebLaunchOptions
@@ -93,6 +92,7 @@ class PlaywrightExtensionOptions:
     url: str
     attach_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+    click_timeout_ms: int = 1_800
 
 
 class PlaywrightExtensionConnection(CdpConnection):
@@ -142,7 +142,7 @@ class PlaywrightExtensionConnection(CdpConnection):
 
     def screenshot_png(self) -> bytes:
         # The extension refuses the raw CDP session CdpConnection captures through.
-        return self._call(lambda: _read(self._page, "screenshot", type="png", scale="css"))
+        return self._call(lambda: self._page_png(scale="css"))
 
     def close(self) -> None:
         def close_original() -> None:
@@ -203,7 +203,10 @@ class PlaywrightExtensionLauncher:
                 playwright,
                 browser,
                 playwright.chromium,
-                WebLaunchOptions(action_timeout_ms=options.action_timeout_ms),
+                WebLaunchOptions(
+                    action_timeout_ms=options.action_timeout_ms,
+                    click_timeout_ms=options.click_timeout_ms,
+                ),
                 options.url,
             )
             connection.open(

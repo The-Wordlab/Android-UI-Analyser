@@ -71,7 +71,7 @@ def selector_label(selector: dict[str, Any]) -> str:
 
 def element_digest(el: Element) -> str:
     """One-line candidate description carrying everything needed to pick the right id."""
-    parts = [f"id={el.id}"]
+    parts = [f"id={el.handle or el.id}"]
     if el.text:
         parts.append(f"text={el.text!r}")
     if el.content_desc and el.content_desc != el.text:

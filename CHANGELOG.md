@@ -11,6 +11,24 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Compact web MCP now includes all browser controls. Tab changes and dynamic
+  proxy changes return the active page in the same response. Action replies
+  highlight browser errors, HTTP status codes and new unambiguous controls.
+- `platforms.web.click_timeout_ms` bounds target clicks separately from the
+  arrival check. A timeout returns `web_click_unconfirmed` and `retry_safe: false`.
+  The default is 1800 ms unless an action timeout was explicitly configured.
+
+### Fixed
+
+- Slow web fonts no longer discard a usable DOM observation. Page screenshot
+  timeouts leave a missing-image explanation. Chromium coordinate clicks in
+  child frames verify pointer routing before pressing once.
+- Action replies put the verification result and changes before long element lists.
+  Unconfirmed clicks invalidate cached ids. Timeout guidance uses published handles
+  and avoids inviting a second click.
+
 ## [0.62.0] - 2026-12-19
 
 ### Added

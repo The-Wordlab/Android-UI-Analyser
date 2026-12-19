@@ -149,6 +149,7 @@ class WebPlatform(PlatformAdapter):
             "viewport_height",
             "navigation_timeout_ms",
             "action_timeout_ms",
+            "click_timeout_ms",
             "storage_state",
             "ignore_https_errors",
             "bypass_csp",
@@ -210,6 +211,7 @@ class WebPlatform(PlatformAdapter):
             ("viewport_height", 800),
             ("navigation_timeout_ms", 30_000),
             ("action_timeout_ms", 5_000),
+            ("click_timeout_ms", options.get("action_timeout_ms", 1_800)),
             ("attach_timeout_ms", 30_000),
             ("context_slots", 4),
         ):
@@ -459,6 +461,7 @@ class WebPlatform(PlatformAdapter):
                     page_url=self.options.get("page_url"),
                     attach_timeout_ms=int(self.options["attach_timeout_ms"]),
                     action_timeout_ms=int(self.options["action_timeout_ms"]),
+                    click_timeout_ms=int(self.options.get("click_timeout_ms", 1_800)),
                 )
             )
             runtime = WebRuntime(cdp_connection, identity, home_url=cdp_connection.url)
@@ -484,6 +487,7 @@ class WebPlatform(PlatformAdapter):
                     url=str(self.options["url"]),
                     attach_timeout_ms=int(self.options.get("attach_timeout_ms", 30_000)),
                     action_timeout_ms=int(self.options.get("action_timeout_ms", 5_000)),
+                    click_timeout_ms=int(self.options.get("click_timeout_ms", 1_800)),
                 )
             )
             runtime = WebRuntime(connection, ATTACHED_TARGET_ID, home_url=connection.url)

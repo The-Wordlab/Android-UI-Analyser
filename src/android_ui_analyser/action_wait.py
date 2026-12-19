@@ -82,7 +82,11 @@ def _arrival_check_note(predicate: str, requested_ms: int, awaited: ActionResult
         note = f"The foreground changed before arrival condition {predicate!r} was confirmed."
     note = f"The action was dispatched. {note} Do not repeat the action."
     if awaited.note:
-        note += " " + awaited.note.strip()
+        # A wait can read a fresh frame without proving the requested outcome.
+        # Keep actual warnings and omit the generic success-path coaching.
+        extra = awaited.note.removeprefix("No separate analyze needed; state is in observation.")
+        if extra.strip():
+            note += " " + extra.strip()
     regex_hint = _regex_literal_hint(predicate)
     if regex_hint:
         note += " " + regex_hint

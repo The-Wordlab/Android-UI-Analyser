@@ -111,22 +111,38 @@ def attached():
         conn.close()
 
 
-def test_coordinate_click_waits_only_inside_the_observed_child_and_dispatches_once(attached):
+def test_coordinate_click_waits_only_inside_the_observed_child_and_dispatches_once(
+    attached, monkeypatch,
+):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(TimeoutError=TimeoutError))
     conn, page, _ = attached
     conn.initialize_attached(FILE_URL)
 
     def painted(expression, *, timeout):
+        if ":hover" in expression:
+            assert 0 < timeout <= 80
+            if not next(routes):
+                raise TimeoutError("not routed yet")
+            return SimpleNamespace(dispose=lambda: None)
         assert timeout == conn._options.action_timeout_ms
         assert "requestAnimationFrame" in expression
         page.input.append("paint")
         return SimpleNamespace(dispose=lambda: page.input.append("dispose"))
 
-    frame = SimpleNamespace(page=page, is_detached=lambda: False, wait_for_function=painted)
+    routes = iter([False, True])
+    moves = []
+    page.mouse.move = lambda x, y: moves.append((x, y))
+    frame = SimpleNamespace(
+        page=page, is_detached=lambda: False, wait_for_function=painted,
+    )
     child = TapBinding({}, [10, 20, 50, 60], frame)
     conn._tap_bindings = [TapBinding({}, [0, 0, 100, 100], page.main_frame), child, child]
     conn.click(50, 45)
     conn.click(30, 45)
     assert page.input == [(50, 45), "paint", "dispose", (30, 45)]
+    assert moves == [(30, 45), (30, 45)]
     frame.is_detached = lambda: True
     with pytest.raises(UsageError, match="no longer matches"):
         conn.click(30, 45)
@@ -502,3 +518,35 @@ def test_snapshot_still_reads_live_child_frames_at_their_page_offset(attached):
     assert payload["nodes"][0]["text"] == "Child"
     assert payload["nodes"][0]["bounds"] == [11, 22, 13, 24]
     assert disposed == [True]
+
+
+def test_click_timeout_never_replays_or_falls_back_to_coordinates(attached, monkeypatch):
+    import sys
+
+    from android_ui_analyser.platforms import web_tools
+
+    conn, page, _ = attached
+    conn.initialize_attached(FILE_URL)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(TimeoutError=TimeoutError))
+    calls = []
+
+    def delayed(**args):
+        calls.append(args)
+        raise TimeoutError("navigation pending")
+
+    handle = SimpleNamespace(
+        as_element=lambda: SimpleNamespace(click=delayed), dispose=lambda: None,
+    )
+    hit = SimpleNamespace(
+        evaluate=lambda expr: True if "Boolean" in expr else ({"x": 2, "y": 2}, (0.5, 0.5)),
+        get_property=lambda _: handle, dispose=lambda: None,
+    )
+    frame = SimpleNamespace(page=page, is_detached=lambda: False, evaluate_handle=lambda *_: hit)
+    binding = SimpleNamespace(frame=frame, request=lambda *_: {})
+    monkeypatch.setattr(web_tools, "binding_for", lambda *_: binding)
+    with pytest.raises(DeviceError) as failure:
+        conn.click_element(object(), 8, 8)
+    assert failure.value.code == "web_click_unconfirmed"
+    assert failure.value.to_dict()["error"]["retry_safe"] is False
+    assert calls == [{"position": {"x": 2, "y": 2}, "timeout": 1800}]
+    assert page.input == []

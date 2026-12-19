@@ -823,3 +823,12 @@ def test_web_keys_accept_the_browsers_own_names(tmp_path: Path, name: str, press
     runtime.press(name)
 
     assert connection.calls[-1] == ("press", pressed)
+
+
+def test_target_click_has_a_separate_budget_and_respects_explicit_settings(tmp_path):
+    platform = WebPlatform(_config(tmp_path))
+    assert platform.validate_options({})["click_timeout_ms"] == 1800
+    assert platform.validate_options({"action_timeout_ms": 3200})["click_timeout_ms"] == 3200
+    assert platform.validate_options({"click_timeout_ms": 700})["click_timeout_ms"] == 700
+    with pytest.raises(ConfigError):
+        platform.validate_options({"click_timeout_ms": 0})

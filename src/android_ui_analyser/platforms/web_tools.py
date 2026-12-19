@@ -19,7 +19,14 @@ from typing import Any, Protocol, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from .. import read_budget
-from ..errors import AuaError, ConfigError, DeviceError, JobCancelledError, UsageError
+from ..errors import (
+    AuaError,
+    ConfigError,
+    DeviceError,
+    JobCancelledError,
+    ScreenNotDrawnError,
+    UsageError,
+)
 from ..schema import Element
 from .drag_path import drag_path
 from .web_bounded_reads import read as _read
@@ -39,6 +46,7 @@ class WebLaunchOptions:
     viewport_height: int = 800
     navigation_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+    click_timeout_ms: int = 1_800
     storage_state: str | None = None
     ignore_https_errors: bool = False
     bypass_csp: bool = False
@@ -476,6 +484,19 @@ async kinds => {
 
 
 _T = TypeVar("_T")
+
+
+class _UnconfirmedClick(DeviceError):
+    """No safe inference about delivery after a driver timeout."""
+
+    code = "web_click_unconfirmed"
+
+    def to_dict(self) -> dict[str, object]:
+        envelope = super().to_dict()
+        error = envelope["error"]
+        if isinstance(error, dict):
+            error["retry_safe"] = False
+        return envelope
 
 
 class PlaywrightConnection:
@@ -1019,14 +1040,30 @@ class PlaywrightConnection:
     def _snapshot_viewport(self) -> dict[str, int]:
         return {"width": self._options.viewport_width, "height": self._options.viewport_height}
 
-    def screenshot_png(self) -> bytes:
-        def capture() -> bytes:
-            data = _read(self._page, "screenshot", type="png", animations="disabled")
-            if not isinstance(data, bytes):
-                raise DeviceError("browser returned no PNG screenshot", code="screencap_failed")
-            return data
+    def _page_png(self, **options: str) -> bytes:
+        # Page.screenshot waits for web fonts, even when the DOM already answers
+        # the caller's question. Keep the semantic frame when pixels are late.
+        try:
+            data = _read(
+                self._page, "screenshot", type="png",
+                timeout=min(600, self._options.action_timeout_ms), **options,
+            )
+        except (AuaError, read_budget.ReadDeadlineExceeded):
+            raise
+        except Exception as exc:
+            from playwright.sync_api import TimeoutError as DriverTimeout
 
-        return self._call(capture)
+            if not isinstance(exc, DriverTimeout):
+                raise
+            raise ScreenNotDrawnError(
+                "Browser screenshot timed out. Use the returned elements if available."
+            ) from None
+        if not isinstance(data, bytes):
+            raise DeviceError("browser returned no PNG screenshot", code="screencap_failed")
+        return data
+
+    def screenshot_png(self) -> bytes:
+        return self._call(lambda: self._page_png(animations="disabled"))
 
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
@@ -1120,7 +1157,21 @@ class PlaywrightConnection:
                 position, fraction = hit.evaluate("h => [h.position, h.fraction]")
                 # ElementHandle.click rechecks actionability, including interception in
                 # parent frames. Its input interceptor guards the actual pointer events.
-                target.click(position=position, timeout=self._options.action_timeout_ms)
+                try:
+                    target.click(position=position, timeout=self._options.click_timeout_ms)
+                except Exception as exc:
+                    from playwright.sync_api import TimeoutError as DriverTimeout
+
+                    if not isinstance(exc, DriverTimeout):
+                        raise
+                    # A click can time out *after* input was delivered. Keep the
+                    # interceptor enabled, never fall back to another pointer event.
+                    raise _UnconfirmedClick(
+                        f"Click unconfirmed after {self._options.click_timeout_ms} ms. "
+                        "The page may already have received the click.",
+                        hint="Do not repeat the click. Check the destination with a read-only "
+                        "wait or inspect browser logs before continuing.",
+                    ) from None
             left, top, right, bottom = binding.bounds
             return round(left + fraction[0] * (right - left)), round(top + fraction[1] * (bottom - top))
 
@@ -1146,6 +1197,29 @@ class PlaywrightConnection:
                     "requestAnimationFrame(() => done(true))))",
                     timeout=self._options.action_timeout_ms,
                 ).dispose()
+                if self._options.browser == "chromium":
+                    # An out-of-process child can paint while input still routes
+                    # to the parent. Verify live routing before pressing a button.
+                    # Only mouse movement is safe to repeat here, never the click.
+                    deadline = time.monotonic() + min(self._options.click_timeout_ms, 500) / 1000
+                    while True:
+                        page.mouse.move(x, y)
+                        remaining = int((deadline - time.monotonic()) * 1000)
+                        if frame.is_detached() or remaining <= 0:
+                            raise refused()
+                        try:
+                            frame.wait_for_function(
+                                "() => Boolean(document.querySelector(':hover'))",
+                                timeout=min(remaining, 80),
+                            ).dispose()
+                            break
+                        except Exception as exc:
+                            from playwright.sync_api import TimeoutError as DriverTimeout
+
+                            if not isinstance(exc, DriverTimeout):
+                                raise
+                            if time.monotonic() >= deadline:
+                                raise refused() from None
                 break
             page.mouse.click(x, y)
 

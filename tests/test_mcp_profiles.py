@@ -204,7 +204,8 @@ def test_compact_profile_keeps_the_verified_loop_and_rejects_unlisted_tools():
             assert tools.keys() == COMPACT_WEB_TOOLS < WEB_TOOL_NAMES
             assert {"scroll_and_analyze", "goto", "flow_run", "flow_list"} <= tools.keys()
             assert "full_result" in tools["analyze_screen"].inputSchema["properties"]
-            hidden = await client.call_tool("browser_proxy", {})
+            assert {name for name in WEB_TOOL_NAMES if name.startswith("browser_")} <= tools.keys()
+            hidden = await client.call_tool("flow_delete", {})
             assert hidden.isError and "tool_profile_unavailable" in hidden.content[0].text
             read = await client.call_tool("analyze_screen", {"no_cache": True})
             full = await client.call_tool("analyze_screen", {"full_result": True})
@@ -237,3 +238,74 @@ def test_compact_results_keep_ambiguity_state_and_negative_evidence():
     small = compact_result(data)
     assert small == data
     assert compact_result({"ok": False, "error": {"result": data}})["error"]["result"] == data
+
+
+def test_compact_action_leads_with_the_verdict_and_only_unambiguous_new_controls():
+    from android_ui_analyser.agent_compact import compact_result
+
+    rows = [
+        {"id": f"el:{i}", "text": label, "clickable": True}
+        for i, label in enumerate(["Next", "NEXT", "Send", "Update", "Apply", "Save", "Read"])
+    ]
+    rows[2]["pointer_blocked"] = True
+    rows[3]["enabled"] = False
+    rows[4]["id_reusable"] = False
+    rows[5]["password"] = True
+    meta = {"element_diff": {"added": [r["id"] for r in rows]}}
+    data = {
+        "ok": True, "action": "tap", "observation": {"elements": rows, "meta": meta},
+        "observation_contract": {"evidence_fresh": True, "reusable": True, "readiness": "ready"},
+        "await_outcome": "satisfied",
+    }
+    result = compact_result(data)
+    assert list(result)[:4] == ["ok", "action", "await_outcome", "observation_contract"]
+    assert result["new_controls"] == [{"id": "el:6", "label": "Read"}]
+    assert result["observation"]["elements"] == rows
+    meta["element_diff"]["added"] = []
+    assert "new_controls" not in compact_result(data)
+    data["change"] = {"text_added": ["Read"]}
+    assert compact_result(data)["new_controls"] == result["new_controls"]
+    assert "new_controls" not in compact_result({**data, "stale_risk": "still loading"})
+    meta["browser_diagnostics"] = {
+        "status": "ok", "truncated": True,
+        "events": [{"level": "error", "status": 503, "message": "untrusted", "url": "private"}],
+    }
+    failed = compact_result(data)
+    assert failed["browser_issues"] == {"error": 1, "http": [503], "incomplete": True}
+    assert "new_controls" not in failed
+    assert failed["observation"]["meta"]["browser_diagnostics"] == meta["browser_diagnostics"]
+
+
+def test_compact_context_changes_return_new_ids_without_extra_read(monkeypatch):
+    from conftest import FIXTURES
+
+    device = FakeDevice(hierarchy_xml=(FIXTURES / "normal_views.xml").read_text())
+    engine = Engine(make_config(), device=device)
+    changes = []
+
+    def change(page_id):
+        changes.append(page_id)
+        return {"action": "browser-page-select", "ok": True}
+
+    monkeypatch.setattr(engine, "browser_page_select", change)
+    server = mcp_server.build_server(engine, tool_profile="web-compact")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            args = {"action": "select", "page_id": "page-2"}
+            success = await client.call_tool("browser_pages", args)
+            result = json.loads(success.content[0].text)
+            assert result["observation_present"] and result["observation"]["elements"]
+            assert result["observation_contract"]["reusable"]
+
+            def failed(**kwargs):
+                raise RuntimeError("tab closed")
+
+            monkeypatch.setattr(engine, "analyze", failed)
+            closed = await client.call_tool("browser_pages", args)
+            result = json.loads(closed.content[0].text)
+            assert result["ok"] and not result["observation_present"]
+            assert not result["observation_contract"]["reusable"]
+            assert changes == ["page-2", "page-2"]
+
+    anyio.run(run)

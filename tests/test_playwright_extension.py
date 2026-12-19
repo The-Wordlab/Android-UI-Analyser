@@ -159,7 +159,7 @@ def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finis
 
     assert page.url == URL
     assert connection.screenshot_png() == b"png"
-    assert page.captures == [{"type": "png", "scale": "css"}]
+    assert page.captures == [{"type": "png", "scale": "css", "timeout": 600}]
     endpoint, kwargs = calls[0]
     assert endpoint == "extension://chrome/Profile%201"
     assert kwargs["timeout"] == 45_000
@@ -316,3 +316,28 @@ def test_the_install_command_points_to_the_web_store():
     payload = json.loads(result.output)
     assert payload["install_url"] == INSTALL_URL
     assert payload["opened"] is False
+
+
+def test_stalled_font_is_an_unavailable_image_without_losing_the_tab(monkeypatch):
+    from android_ui_analyser.errors import ScreenNotDrawnError
+
+    page = Page()
+    context = SimpleNamespace(pages=[page])
+    _fake_playwright(monkeypatch, lambda *a, **kw: SimpleNamespace(contexts=[context]))
+    sys.modules["playwright.sync_api"].TimeoutError = TimeoutError
+    monkeypatch.setattr(playwright_extension.sys, "platform", "linux")
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Profile 1", url=URL)
+    )
+
+    def stall(**kwargs):
+        assert kwargs["timeout"] == 600
+        raise TimeoutError("fonts pending")
+
+    try:
+        monkeypatch.setattr(page, "screenshot", stall)
+        with pytest.raises(ScreenNotDrawnError, match="timed out"):
+            connection.screenshot_png()
+        assert not page.closed
+    finally:
+        connection.close()

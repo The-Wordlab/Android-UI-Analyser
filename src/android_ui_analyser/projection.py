@@ -27,7 +27,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .errors import UsageError
-from .observation_contract import refresh_observation_contract
+from .observation_contract import prioritize_action, refresh_observation_contract
 from .schema import Meta, OutputFormat, drop_default_flags
 
 # Short agent-facing names → the canonical element key they read. Two spellings are
@@ -918,4 +918,4 @@ def trim_observation_payload(
         rows = data.get(key)
         if isinstance(rows, list):
             data[key] = [r for r in rows if not isinstance(r, dict) or r.get("id") in kept]
-    return refresh_observation_contract(data)
+    return prioritize_action(refresh_observation_contract(data))
