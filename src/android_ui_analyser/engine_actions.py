@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import shlex
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -861,6 +861,7 @@ def select_option(
     observe: bool = True,
     with_image: bool | str | None = None,
     _await_arrival: bool = False,
+    _before_input: Callable[[Element], None] | None = None,
 ) -> ActionResult:
     """Choose one native option through the selected adapter, with normal app events."""
     if (value is None) == (label is None) or any(
@@ -877,6 +878,8 @@ def select_option(
     with self._acting(
         _action_mark("select-option", element), capture_pre_action=not defer, prefetch=not defer,
     ):
+        if _before_input:
+            _before_input(element)
         runtime.select_option(element, value=value, label=label)
     # Choice contents are not auto-recorded: they can contain private application values.
     self._record_action_safe(step)
@@ -896,6 +899,7 @@ def tap(
     with_image: bool | str | None = None,
     _hierarchy_settle: bool = False,
     _await_arrival: bool = False,
+    _before_input: Callable[[Element], None] | None = None,
 ) -> ActionResult:
     from .element_handles import is_handle
 
@@ -905,7 +909,8 @@ def tap(
     while True:
         try:
             return _tap_once(
-                self, element_id, selector, observe, with_image, _hierarchy_settle, _await_arrival
+                self, element_id, selector, observe, with_image, _hierarchy_settle, _await_arrival,
+                _before_input,
             )
         except InterruptedInputError as exc:
             if can_rebind and isinstance(exc, TargetChangedBeforeInput):
@@ -941,6 +946,7 @@ def _tap_once(
     with_image: bool | str | None,
     _hierarchy_settle: bool,
     _await_arrival: bool,
+    _before_input: Callable[[Element], None] | None = None,
 ) -> ActionResult:
     named = self._target(element_id, selector)
     # The label a caller names is often not the node that acts — see `_acting_target`.
@@ -979,6 +985,8 @@ def _tap_once(
         capture_pre_action=not (_hierarchy_settle or defer),
         prefetch=not defer,
     ):
+        if _before_input:
+            _before_input(el)
         if target_tap:
             runtime = self.platform.runtime_capability("ui.target_tap", self.device)
             cx, cy = runtime.click_element(el, cx, cy)

@@ -2380,8 +2380,8 @@ MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs. MCP `with_icon
 
 ## Select the platform first
 
-CLI `--platform android|ios|ios-device|macos|web` before every subcommand, or `device.platform`
-in `--config PATH`. MCP `session_start` cannot switch an active session.
+Set `--platform` before every subcommand or `device.platform` in `--config PATH`.
+MCP `session_start` cannot switch platforms.
 
 - Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
@@ -2399,8 +2399,9 @@ in `--config PATH`. MCP `session_start` cannot switch an active session.
 
 1. MCP `session_start(goal="<what must be verified>")` or `aua session start --goal "<goal>"`
    leaves leased targets alone. Reuse its observation and `recommended_call`.
-2. Prefer verified `goto`, saved `flow`, proven deeplink, then manual action.
-   Match `logical_name`, state and surface. Goals do not authorize side effects.
+2. Prefer verified `goto`, saved `flow`, proven deeplink. Match `logical_name`, state and surface.
+   MCP `session_walk` runs 1-4 navigation steps or `compare=true` for two approved reversible routes.
+   Never probe unknown effects.
 3. Send reusable `el:` IDs back directly. For `id_reusable: false`, pass `selector` fields.
    If `--submit` returns `submitted: false`, use `recommended_call` or `--send rid:<control>`.
    Never retype. Verify in one call with `--until 'text:Saved,!text:Saving'`.
@@ -2415,18 +2416,17 @@ in `--config PATH`. MCP `session_start` cannot switch an active session.
    `lifecycle_calls` + `task_calls`. `journal_events` adds `folded_internal_events` (action-bound wait).
    `reporting_call_included` is false. `top_level_calls_including_reporting_call` adds this call.
 
-No scenario: `prepare_start` → `prepare_answer` → `prepare_run` or CLI `aua prepare start` →
-`answer` → `run` for contract verdict and evidence.
+No scenario? `prepare_start` → `prepare_answer` → `prepare_run` for contract verdict and evidence.
 Flow previews expose `selector_resilience`. Only a same-frame privacy-safe positive `--until`
 yields an unmapped `satisfied_action_until` arrival.
 
-## Optional development tools
+## Dev tools
 
 No session: `devtools status|setup`; update: `devtools run update --yes`.
 `devtools catalogue <operation>` → `devtools run <operation> [args] --options '<JSON>' --project PATH`.
 MCP: `development_tools_status|setup|catalogue`, `development_tool`.
-Compose: `preview list` → `preview render --fqn NAME`; inspect PNG and `preview inspect TREE.json`.
-`preview check` asserts evidence. Previews compile; no runtime proof.
+Compose: `preview list` → `preview render --fqn NAME` → `preview inspect TREE.json`.
+`preview check` verifies previews only.
 `profile start [--enable compose.recomposition]` → actions → `profile stop`;
 `profile heap <process> [--type perfetto]`.
 `journey validate FILE` → `journey start FILE` → instructions → `journey check`
@@ -2482,7 +2482,8 @@ def render_json() -> dict[str, object]:
             "taps, but NOT promoted: one seed, no live gate, refusal swinging 0-18. Expect frequent "
             "policy_handoff, never treat model refusal as a safety mechanism, and rely on the "
             "deterministic guard. A policy_suggestion is never executed manually or substituted for "
-            "recommended_call. Explicit session_autopilot is the only execution lane: the daemon "
+            "recommended_call. Only explicit session_autopilot or an intent step in session_walk "
+            "can request model-guided navigation. The daemon "
             "revalidates, executes, re-observes, and hands off at the first unsafe step. V10 serves "
             "two/three/four guard-approved opaque candidates; zero/one bypass the model."
         ),

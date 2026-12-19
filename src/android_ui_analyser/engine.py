@@ -38,6 +38,7 @@ from . import (
     engine_sessions,
     engine_virtual_targets,
     engine_waits,
+    engine_walk,
 )
 from .config import Config
 from .engine_apps import (
@@ -326,6 +327,7 @@ class Engine:
         # Set only for the duration of an explicit `session autopilot` run; see
         # `_session_policy_mode`.
         self._policy_mode_override: PolicyMode | None = None
+        self._selection_lock = threading.Lock()
         self._mem_lock = threading.Lock()
         self._mem_threads_lock = threading.Lock()
         self._mem_thread: threading.Thread | None = None
@@ -2728,6 +2730,7 @@ class Engine:
     model_control_action = engine_policy.model_control_action
     model_control_chat = engine_policy.model_control_chat
     _evaluate_policy_context = engine_policy._evaluate_policy_context
+    _require_navigation_policy = engine_policy._require_navigation_policy
     model_control_agent_test = engine_policy.model_control_agent_test
     _policy_selector_arguments = staticmethod(engine_policy._policy_selector_arguments)
     _policy_target_terms = staticmethod(engine_policy._policy_target_terms)
@@ -2744,6 +2747,7 @@ class Engine:
     _autopilot_provider_failure = staticmethod(engine_policy._autopilot_provider_failure)
     _execute_guarded_policy_call = engine_policy._execute_guarded_policy_call
     session_autopilot = engine_policy.session_autopilot
+    session_walk = engine_walk.session_walk
 
     # engine_apps: The app under test: launch/stop/clear and install with the launch observation that follows, feature flags and prefs, private databases and DataStore preferences, logcat and per-app log preferences (stored and effective), and the app-under-test process bookkeeping.
     _launch_observation_is_transitional = staticmethod(engine_apps._launch_observation_is_transitional)

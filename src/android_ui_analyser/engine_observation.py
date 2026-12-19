@@ -1204,19 +1204,38 @@ def _confirmed_tree_change(
     # the old document aren't confirmation. Wait for a wakeup only on runtimes
     # that provide one. Recheck at least once even if the notification was missed.
     activity_deadline = min(busy_deadline, time.monotonic() + 0.5)
+    baseline = (engine._action_observation_baseline or {}).get("source_frame")
+    stable_since = time.monotonic()
+    previous_tree = None
     wakeups = 0
     interval = 0.035
     while True:
         first = engine.platform.dump_tree(runtime, compact=compact)
-        nodes = engine.platform.normalize_tree(
+        tree = engine.platform.normalize_tree(
             first, runtime.window_size(), geometry=runtime.display_geometry()
-        ).elements
+        )
+        nodes = tree.elements
+        if first != previous_tree:
+            previous_tree, stable_since = first, time.monotonic()
         if not _has_loading_indicator(nodes):
             after = _hierarchy_fingerprint(nodes)
             added = len(set(after) - set(before))
             # A modal drops the background controls. New labels, a focused control
             # and two identical full reads are stronger evidence than the row count.
             if added and (len(after) >= len(before) or _focused_dialog(nodes)):
+                break
+            # A destination can legitimately be smaller than its menu. Require
+            # actual content plus a usable control, and either a new surface
+            # within the same app or sustained stability through the grace window.
+            if added >= 2 and any(
+                el.clickable and el.enabled and not el.pointer_blocked and not el.clipped
+                and (el.text or el.content_desc) for el in nodes
+            ) and (
+                (baseline and tree.app_id and tree.app_id == baseline.screen.app_id
+                 and tree.surface_id and baseline.screen.surface_id
+                 and tree.surface_id != baseline.screen.surface_id)
+                or time.monotonic() - stable_since >= 0.45
+            ):
                 break
             remaining_ms = int((activity_deadline - time.monotonic()) * 1000)
             if remaining_ms < 20 or wakeups >= 8 or not engine.platform.wait_for_tree_activity(

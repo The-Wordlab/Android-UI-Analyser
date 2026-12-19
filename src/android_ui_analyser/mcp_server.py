@@ -375,6 +375,7 @@ _OBSERVATION_TOOL_NAMES = frozenset(
         "back_until_and_analyze",
         "session_start",
         "session_autopilot",
+        "session_walk",
         # `install_app` folds in a screen only when asked to launch. Trimming is a no-op on the
         # responses that carry none, and leaving it out is how MCP and the CLI drifted before:
         # MCP returned every field of every element while the CLI trimmed.
@@ -820,6 +821,45 @@ def _tool_definitions() -> list[types.Tool]:
                 "type": "object",
                 "properties": {"session_id": {"type": "string"}},
                 "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="session_walk",
+            description=(
+                "Follow 1–4 exact navigation targets in one call. Compare two with compare=true "
+                "and verify both returns. Only for approved reversible navigation. Never try "
+                "unknown effects or autosaving forms. Inspect steps and the final observation."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array", "minItems": 1, "maxItems": 4,
+                        "description": "Label, el: or rid: ID, or a step with an exact UI check.",
+                        "items": {"anyOf": [
+                            {"type": "string"},
+                            {
+                                "type": "object",
+                                "oneOf": [{"required": ["target"]}, {"required": ["intent", "until"]}],
+                                "properties": {
+                                    "target": {"type": "string"},
+                                    "intent": {"type": "string", "description": "Opt in to one configured local policy choice instead of target. Requires until."},
+                                    "option": {"type": "string", "description": "Native option label."},
+                                    "until": {"type": "string", "description": "New text:, desc: or rid:."},
+                                },
+                                "additionalProperties": False,
+                            },
+                        ]},
+                    },
+                    "compare": {"type": "boolean", "default": False},
+                    "with_image": {"type": "boolean", "description": "Step PNGs and inline overview."},
+                    "with_video": {
+                        "type": "boolean",
+                        "description": "Export existing recorded samples to MP4 if available.",
+                    },
+                    "session_id": {"type": "string"},
+                },
+                "required": ["steps"], "additionalProperties": False,
             },
         ),
         types.Tool(
@@ -4026,6 +4066,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(_engine_method(engine, "session_review")(session_id=args.get("session_id")))
     if name == "session_progress":
         return _dump(_engine_method(engine, "session_progress")(session_id=args.get("session_id")))
+    if name == "session_walk":
+        return _dump(engine.session_walk(
+            args["steps"], session_id=args.get("session_id"), compare=args.get("compare", False),
+            with_image=args.get("with_image"), with_video=args.get("with_video", False),
+        ))
     if name == "session_autopilot":
         return _dump(
             _engine_method(engine, "session_autopilot")(
@@ -4194,7 +4239,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 selector=_selector_from_args(args),
                 observe=args.get("observe", True),
                 with_image=img,
-                **({"_await_arrival": True} if await_arrival else {}),
+                _await_arrival=await_arrival,
             )
         )
     if name == "select_option":
@@ -4202,7 +4247,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             _ordinal(args.get("id")), selector=_selector_from_args(args),
             value=args.get("value"), label=args.get("label"),
             observe=args.get("observe", True), with_image=img,
-            **({"_await_arrival": True} if args.get("until") else {}),
+            _await_arrival=bool(args.get("until")),
         ))
     if name == "input":
         return _dump(
@@ -5326,6 +5371,8 @@ def _image_block(name: str, payload: Any) -> types.ImageContent | None:
         path = payload.get("detail")
     elif name == "capture_sheet" and payload.get("ok"):
         path = payload.get("path")
+    elif name == "session_walk":
+        path = ((payload.get("overview") or {}).get("meta") or {}).get("raw_image")
     elif name == "preview_render" and payload.get("ok"):
         # The first rendered preview is visible to vision-capable clients immediately;
         # every additional PNG/tree remains addressable in the artifact list.
@@ -5352,6 +5399,16 @@ def _link_frames(engine: Engine, payload: Any) -> bool:
     if not public_url or not workspace:
         return False
     linked = False
+    if isinstance(payload, dict) and payload.get("action") == "session-walk":
+        recording = payload.get("recording") or {}
+        path = recording.get("video_path")
+        if isinstance(path, str) and path.endswith(".mp4"):
+            with contextlib.suppress(OSError, ValueError):
+                link = create_download_link(
+                    downloads_dir(engine.config), Path(workspace), path, public_url,
+                )
+                recording["video_url"] = link["url"]
+                linked = True
     pending = [payload]
     while pending:
         node = pending.pop()
@@ -5960,6 +6017,8 @@ def build_server(
             return _agent_response(engine, name, payload, image)
         if image is not None:
             blocks.append(image)
+        if name == "session_walk" and isinstance(payload, dict) and payload.get("ok") is False:
+            return types.CallToolResult(content=blocks, isError=True)
         return blocks
 
     return server

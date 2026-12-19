@@ -27,6 +27,7 @@ jobs:
             tests/test_web_scroll_to_walks_past_a_sideways_scroller.py \
             tests/test_web_icon_inside_a_button_is_not_another_control.py \
             tests/test_web_target_tap.py \
+            tests/test_web_session_walk.py \
             tests/test_web_visible_viewport.py
           python3 - "$report" <<'PY'
           import sys

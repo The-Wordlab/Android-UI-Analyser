@@ -13,6 +13,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- MCP `session_walk` and CLI `aua session walk` follow up to four navigation
+  steps in one request. Compare two approved reversible routes and check
+  each return before continuing. Get per-step changes, optional screenshots,
+  a side-by-side overview and an MP4 when the existing recorder has samples.
+  Exact targets work without a model. An explicit intent can ask the configured
+  local policy to pick a guarded tap with a required arrival check.
+
 - Local AuA sessions discover installed agent CLIs in the background and refresh
   their model recommendations hourly. Inspect them with `aua companions` or MCP
   `companion_status()`. Discovery never sends a prompt or screen. Set
@@ -41,7 +48,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - Browser actions with no immediate feedback can now wait up to 500 ms for
   the page to change within the action budget. A delayed picker or save error
-  can arrive with the original click. AuA never repeats that click.
+  can arrive with the original click. AuA never repeats that click. A stable,
+  smaller destination can finish the wait without waiting for the old page
+  to fill back in.
 
 - Opt-in icon naming now spends its budget on distinct icons. Warm cache hits
   skip model setup and a zero budget uses only the cache. AuA skips protected

@@ -875,6 +875,33 @@ def _policy_context_is_current(
     return True, None
 
 
+def _bounded_selection(
+    engine: Engine, context: PolicyContext, mode: PolicyMode, timeout: float,
+) -> tuple[PolicyContext, PolicyDecision, tuple[PolicySelector, ...]]:
+    """Only inference runs here. A late answer cannot reach dispatch or start a retry."""
+    import threading
+    from concurrent.futures import Future
+
+    answer: Future[tuple[PolicyContext, PolicyDecision, tuple[PolicySelector, ...]]] = Future()
+    if timeout <= 0 or not engine._selection_lock.acquire(blocking=False):
+        raise TimeoutError
+
+    def select() -> None:
+        try:
+            answer.set_result(engine._evaluate_policy_context(context, mode=mode))
+        except Exception as exc:
+            answer.set_exception(exc)
+        finally:
+            engine._selection_lock.release()
+
+    try:
+        threading.Thread(target=select, daemon=True, name="aua-walk-choice").start()
+    except Exception:
+        engine._selection_lock.release()
+        raise
+    return answer.result(timeout=timeout)
+
+
 def _session_policy_output(
     self: Engine,
     state: Any,
@@ -885,6 +912,7 @@ def _session_policy_output(
     policy_objective: str | None = None,
     recent_outcomes: Sequence[str] = (),
     _return_selected: bool = False,
+    _selection_timeout: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate the optional policy as a non-fatal, non-executing side channel."""
     mode = self._session_policy_mode()
@@ -972,7 +1000,15 @@ def _session_policy_output(
             observation_fingerprint=observation.meta.fingerprint,
             package=observation.screen.package,
         )
-        context, decision, _selectors = self._evaluate_policy_context(context, mode=mode)
+        if _selection_timeout is None:
+            context, decision, _selectors = self._evaluate_policy_context(context, mode=mode)
+        else:
+            try:
+                context, decision, _selectors = _bounded_selection(
+                    self, context, mode, _selection_timeout,
+                )
+            except TimeoutError:
+                return {"policy": {"status": "selection_timeout"}}
         audit = decision.as_json()
         audit["compiler"] = compiler_audit
         # Exact calls belong only in the separate advisory field, never in shadow/audit.
@@ -1146,23 +1182,8 @@ def _execute_guarded_policy_call(self: Engine, call: dict[str, Any]) -> ActionRe
     return self.tap(selector=selector, observe=True)
 
 
-def session_autopilot(
-    self: Engine,
-    session_id: str | None = None,
-    *,
-    max_steps: int = 6,
-    max_duration_ms: int = 30_000,
-    observation: AnalyzeResult | None = None,
-) -> dict[str, Any]:
-    """Let the warm local policy execute a bounded safe navigation stretch.
-
-        The model still selects only an opaque ID. AUA owns the exact call, revalidates the
-        frame/session/phase after inference, executes through the ordinary action method, and
-        consumes the folded observation. Any ambiguity, stale result, repeated call, lack of
-        screen progress, unsupported action, or exhausted budget returns control to the parent
-        agent without replaying a mutation.
-        """
-
+def _require_navigation_policy(self: Engine) -> None:
+    """Require a configured, authenticated, usable local selector before delegation."""
     if self._configured_policy_mode() != "advisory":
         raise UsageError(
             "local session autopilot requires policy advisory mode",
@@ -1173,11 +1194,6 @@ def session_autopilot(
             ),
             code="policy_autopilot_disabled",
         )
-    if not 1 <= max_steps <= 20:
-        raise UsageError("max_steps must be between 1 and 20")
-    if not 1_000 <= max_duration_ms <= 300_000:
-        raise UsageError("max_duration_ms must be between 1000 and 300000")
-
     # Unlike ordinary advisory metadata, this command can mutate the UI. Require at least
     # one configured provider to authenticate advisory rollout before even the one-candidate
     # deterministic fast path is allowed to act, so a shadow-capped adapter cannot turn
@@ -1262,6 +1278,31 @@ def session_autopilot(
             ),
             code="policy_autopilot_unavailable",
         )
+
+
+def session_autopilot(
+    self: Engine,
+    session_id: str | None = None,
+    *,
+    max_steps: int = 6,
+    max_duration_ms: int = 30_000,
+    observation: AnalyzeResult | None = None,
+) -> dict[str, Any]:
+    """Let the warm local policy execute a bounded safe navigation stretch.
+
+        The model still selects only an opaque ID. AUA owns the exact call, revalidates the
+        frame/session/phase after inference, executes through the ordinary action method, and
+        consumes the folded observation. Any ambiguity, stale result, repeated call, lack of
+        screen progress, unsupported action, or exhausted budget returns control to the parent
+        agent without replaying a mutation.
+        """
+
+    if not 1 <= max_steps <= 20:
+        raise UsageError("max_steps must be between 1 and 20")
+    if not 1_000 <= max_duration_ms <= 300_000:
+        raise UsageError("max_duration_ms must be between 1000 and 300000")
+
+    self._require_navigation_policy()
 
     from functools import partial
 

@@ -305,7 +305,9 @@ class SessionArtifactStore:
                 "args": {
                     key: (
                         "<redacted>"
-                        if command in {"input", "input_text"} and key == "text"
+                        if (command in {"input", "input_text"} and key == "text")
+                        or (command == "session_walk" and key == "steps")
+                        or (command == "select_option" and key in {"label", "value"})
                         else value
                     )
                     for key, value in (args or {}).items()

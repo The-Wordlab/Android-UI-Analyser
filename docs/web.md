@@ -138,6 +138,15 @@ reuses the final observation and skips unconfirmed, protected, blank or ambiguou
 controls. It makes no separate request to a vision provider. The calling agent can
 see those pixels, so leave this option off for sensitive pages.
 
+## Compare two links or follow a short path
+
+In an active browser session, send one MCP `session_walk` request for two
+known, reversible destinations or a sequence of up to four steps. For example,
+use `{"steps":["News","Books"],"compare":true,"with_image":true}` to compare
+the destinations side by side. Do this only when both links are safe to visit.
+Back cannot undo a server change. See [short navigation](short-navigation.md)
+for menu selection, local model assistance, video and stop conditions.
+
 ## Connections and sessions
 
 On a page with labelled controls, automatic text recognition waits up to 500 ms by

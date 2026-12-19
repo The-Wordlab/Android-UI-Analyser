@@ -43,7 +43,9 @@ _MAX_STR = 400
 _MAX_RESULT = 1200
 _MAX_FILE_BYTES = 8 * 1024 * 1024  # rotate soft-cap per serial file
 _MAX_DETAIL_FILE_BYTES = 32 * 1024 * 1024
-_INPUT_COMMANDS = frozenset({"input", "input_text", "input_and_analyze", "select_option"})
+_INPUT_COMMANDS = frozenset({
+    "input", "input_text", "input_and_analyze", "select_option", "session_walk",
+})
 _PRIVATE_RESPONSE_COMMANDS = _INPUT_COMMANDS | frozenset(
     {
         "mic_speak",
@@ -231,6 +233,7 @@ def _detail_sensitive_literals(
         "text",
         "value",
         "label",
+        "steps",
     }
     developer_parameters = depth == 1 and cmd == "development_tool" and lowered in {
         "arguments", "options",
@@ -283,7 +286,7 @@ def _detail_value(
     if request:
         if depth == 1 and cmd == "development_tool" and lowered in {"arguments", "options"}:
             return "<redacted developer-tool parameters>"
-        if depth == 1 and cmd in _INPUT_COMMANDS and lowered in {"text", "value", "label"}:
+        if depth == 1 and cmd in _INPUT_COMMANDS and lowered in {"text", "value", "label", "steps"}:
             return f"<redacted input: {len(str(value))} chars>"
         if (
             depth == 1

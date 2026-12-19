@@ -30,6 +30,7 @@ from ..errors import (
     UsageError,
 )
 from ..schema import Element
+from .base import NavigationCheckpoint
 from .drag_path import drag_path
 from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
@@ -323,6 +324,23 @@ ms => new Promise(resolve => {
 })
 """
 
+_NAVIGATION_STATE = r"""
+() => {
+  const nav = window.navigation, current = nav?.currentEntry;
+  const previous = current && nav.entries()[current.index - 1];
+  const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+  return {
+    depth: current?.index ?? history.length, entry: current?.key || '',
+    previous: previous?.key || '',
+    modal: [...document.querySelectorAll('dialog[open],[aria-modal=true]')].some(visible),
+    editing: [...document.querySelectorAll('textarea,input,select,[contenteditable=true]')]
+      .some(el => visible(el) && (el.isContentEditable ||
+        (el.tagName === 'SELECT' ? false : el.type === 'password' ||
+         el.value !== el.defaultValue || el.checked !== el.defaultChecked)))
+  };
+}
+"""
+
 _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEOMETRY_SCRIPT + r"""
   const skipped = new Set(['HEAD', 'META', 'LINK', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const interactiveTags = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY']);
@@ -373,6 +391,24 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
   };
   walk(document.documentElement);
 
+  const defaultTarget = document.querySelector('base[target]')?.target;
+  const navigationBlocked = element => {
+    const control = element.closest('button,input,[aria-pressed],label[for],[download]');
+    if (control && ((control.form && ['submit','reset','image'].includes(control.type)) ||
+        control.hasAttribute('aria-pressed') || control.hasAttribute('download') ||
+        (control.tagName === 'LABEL' && control.control))) return true;
+    const link = element.closest('a[href],area[href]');
+    if (!link) return false;
+    const target = link.getAttribute('target') || defaultTarget || '_self';
+    if (target.toLowerCase() !== '_self' || link.hasAttribute('download') ||
+        link.hasAttribute('ping') || link.origin !== location.origin ||
+        !['http:', 'https:'].includes(link.protocol) || link.username || link.password) return true;
+    // Keep destinations private. Send only the refusal bit to the action binder.
+    try {
+      const path = decodeURIComponent(link.pathname + link.search + link.hash);
+      return /(?:^|[^a-z0-9])(?:log[-_ ]?out|sign[-_ ]?out|delete|remove|revoke|unsubscribe|confirm|checkout|pay|purchase|reset|submit|send|publish|accept|approve|download)(?:$|[^a-z0-9])/i.test(path);
+    } catch { return true }
+  };
   const rawCandidates = [];
   for (const element of all) {
     if (skipped.has(element.tagName) || !inSurface(element)) continue;
@@ -434,7 +470,9 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
     const ariaSelected = element.getAttribute('aria-selected');
     const selected = tag === 'option' || ariaSelected !== null ?
       (typeof element.selected === 'boolean' ? element.selected : ariaSelected === 'true') : null;
+    const blockedNavigation = clickable && navigationBlocked(element);
     rawCandidates.push({
+      ...(blockedNavigation ? {navigation_blocked: true} : {}),
       element, tag, role, input_type: inputType || null, text: text || null,
       description: compact([
         accessibleName !== text ? accessibleName : '', describedBy,
@@ -1105,6 +1143,27 @@ class PlaywrightConnection:
             return json.dumps(payload, ensure_ascii=False)
 
         return self._read_page(capture)
+
+    def navigation_checkpoint(self, targets: Sequence[Element]) -> NavigationCheckpoint:
+        """Bind short navigation to this origin, tab set and actual history entry."""
+        def check() -> NavigationCheckpoint:
+            page = self._page
+            viewport = self._snapshot_viewport()
+            for target in targets:
+                binding = binding_for(
+                    self._tap_bindings, target, (viewport["width"], viewport["height"]),
+                )
+                if binding.node.get("navigation_blocked") or binding.frame != page.main_frame:
+                    return NavigationCheckpoint(unsafe=True)
+            state = _read(page, "evaluate", _NAVIGATION_STATE)
+            url = urlsplit(page.url)
+            return NavigationCheckpoint(
+                scope=(id(page), tuple(id(p) for p in self._context.pages), url.scheme, url.netloc),
+                location=page.url, entry=state["entry"], previous=state["previous"],
+                depth=state["depth"], modal=state["modal"], unsafe=state["editing"],
+            )
+
+        return self._read_page(check)
 
     def wait_for_tree_activity(self, timeout_ms: int) -> None:
         """Wake early on a change and bound the read even on a throttled background tab."""

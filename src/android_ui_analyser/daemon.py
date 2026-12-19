@@ -777,6 +777,9 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
         elif cmd == "session_autopilot":
             return _result_ok(engine.session_autopilot(**args))
 
+        elif cmd == "session_walk":
+            return _result_ok(engine.session_walk(**args))
+
         elif cmd == "session_finish":
             return _result_ok(engine.session_finish(**args))
 

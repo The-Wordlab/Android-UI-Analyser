@@ -30,7 +30,8 @@ class TapBinding:
         left, top, right, bottom = element.bounds
         return {
             "facts": {key: self.node.get(key) for key in
-                      ("tag", "role", "input_type", "resource_id", "text", "description")},
+                      ("tag", "role", "input_type", "resource_id", "text", "description",
+                       "navigation_blocked")},
             "bounds": self.node["bounds"], "clip": self.clip,
             "aim": [(x - left) / (right - left), (y - top) / (bottom - top)],
         }
@@ -76,6 +77,7 @@ BUTTON_SURFACES = r"""
     child.enabled = child.enabled && parent.enabled;
     child.focused = child.focused || parent.focused;
     if (parent.busy) child.busy = true;
+    if (parent.navigation_blocked) child.navigation_blocked = true;
     wrappers.add(parent);
   }
   return wrappers.size ? candidates.filter(c => !wrappers.has(c)) : candidates;

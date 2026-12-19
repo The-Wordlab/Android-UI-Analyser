@@ -1081,6 +1081,15 @@ aua config exec --require OPEN_ROUTER_API_KEY -- python runner.py  # Save then l
 | `anthropic` | Commercial | `anthropic` | Claude vision; key via `ANTHROPIC_API_KEY` |
 | `gemini` | Commercial | `gemini` | Gemini vision; key via `GEMINI_API_KEY` |
 
+### Compare two routes or follow a short path
+
+In an active session, call `session_walk(steps=["News","Books"], compare=true, with_image=true)`
+to inspect two approved, reversible routes. AuA checks the return after each one
+and puts both destinations side by side. Or give it up to four exact steps with
+an expected result. The response includes what changed at each step and the final
+screen. See [short navigation](docs/short-navigation.md) for CLI examples, optional
+video and the limits of Back.
+
 ### Find installed agent models in the background
 
 On local Mac and Linux hosts, AuA checks supported agent CLIs at startup and

@@ -52,6 +52,7 @@ def test_web_profile_is_exact_and_preserves_schemas():
         "configure",
         "session_start",
         "session_progress",
+        "session_walk",
         "session_review",
         "session_finish",
         "analyze_screen",

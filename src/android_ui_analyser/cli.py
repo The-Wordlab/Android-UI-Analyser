@@ -1914,7 +1914,9 @@ def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
     )
     # These reads inspect the page and handle cache owned by the warm session. A fresh
     # in-process Engine would launch an unrelated browser rather than read that session.
-    session_read = method in {"inspect", "resolve"} and engine.platform.supports("session.state")
+    session_read = method in {"inspect", "resolve", "session_walk"} and engine.platform.supports(
+        "session.state"
+    )
     persistent_context = method.startswith("browser_") or runtime_session or session_read
     # Session bootstrap owns pool discovery, optional provisioning, and the first lease claim.
     # Run that boundary in this caller process so the lease is bound to the agent rather than a
@@ -4698,6 +4700,41 @@ def session_progress_cmd(
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         _emit(_route(engine, "session_progress", session_id=session_id), fmt)
+
+    _run(ctx, go)
+
+
+@session_app.command("walk")
+def session_walk_cmd(
+    ctx: typer.Context,
+    steps: list[str] = typer.Argument(..., help="Exact label, el: ID, rid: ID or JSON step."),
+    compare: bool = typer.Option(False, "--compare", help="Check two routes and both returns."),
+    with_image: bool | None = typer.Option(None, "--images/--no-images"),
+    with_video: bool = typer.Option(False, "--video", help="Export recorded samples if available."),
+    session_id: str | None = typer.Option(None, "--session-id"),
+) -> None:
+    """Run up to four known navigation steps. Use only on authorized, reversible routes."""
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        import json
+
+        from .walk import parse_steps
+
+        try:
+            plan = [json.loads(s) if s.lstrip().startswith("{") else s for s in steps]
+        except ValueError as exc:
+            raise UsageError("Invalid JSON walk step.") from exc
+        parse_steps(plan, compare)
+        result = _route(
+            engine, "session_walk", steps=plan, compare=compare, with_image=with_image,
+            with_video=with_video, session_id=session_id,
+        )
+        if isinstance(result, dict) and _OBSERVATION_VIEW is not None:
+            result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
+        _emit(result, fmt)
+        _exit_unless_ok(
+            result, ExitCode.ASSERTION, code="walk_stopped",
+            hint="Read reason and steps in the result. Never replay a partial walk.",
+        )
 
     _run(ctx, go)
 

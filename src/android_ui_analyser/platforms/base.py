@@ -51,6 +51,36 @@ DiscoveredTarget = TargetInfo | DeviceInfo
 
 
 @dataclass(frozen=True)
+class NavigationCheckpoint:
+    """Private adapter evidence. Only a verified adjacent entry permits automatic Back."""
+
+    scope: tuple[object, ...] = ()
+    location: str = field(default="", repr=False)
+    entry: str = field(default="", repr=False)
+    previous: str = field(default="", repr=False, compare=False)
+    # A browser can reindex its history even when it restores the exact entry.
+    # Use depth only as an adjacency fallback when no stable entry key exists.
+    depth: int | None = field(default=None, compare=False)
+    modal: bool = False
+    unsafe: bool = False
+
+    def return_key(self, start: NavigationCheckpoint) -> str | None:
+        if self.unsafe or self.scope != start.scope:
+            return None
+        if self.modal and not start.modal and self.location == start.location:
+            return "escape" if self.entry == start.entry and self.depth == start.depth else None
+        if self.depth is None:
+            return "back"  # Native navigation. The caller must prove a changed app screen.
+        if self.location == start.location or start.depth is None:
+            return None
+        if start.entry:
+            return "back" if self.previous == start.entry and self.entry != start.entry else None
+        if self.depth != start.depth + 1:
+            return None
+        return "back"
+
+
+@dataclass(frozen=True)
 class ScrollPosition:
     """Measured content offset and signed maximum displacement from origin."""
 
@@ -252,6 +282,12 @@ class PlatformAdapter(ABC):
     def confirmed_observation(self, runtime: TargetRuntime) -> contextlib.AbstractContextManager[None]:
         """Allow one just-verified, combined tree/image to supply this action's response."""
         return contextlib.nullcontext()
+
+    def navigation_checkpoint(
+        self, runtime: TargetRuntime, targets: Sequence[Element] = (),
+    ) -> NavigationCheckpoint:
+        """Native adapters use the current app, surface and canonical UI tree for comparison."""
+        return NavigationCheckpoint()
 
     def wait_for_tree_activity(self, runtime: TargetRuntime, *, timeout_ms: int) -> bool:
         """Return whether a passive wakeup is supported. A wakeup is never proof of arrival."""

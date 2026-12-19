@@ -179,7 +179,7 @@ class EvidenceStore:
 
     def disk_bytes(self) -> int:
         total = 0
-        for path in self.root.glob("*/frames/*.jpg"):
+        for path in (*self.root.glob("*/frames/*.jpg"), *self.root.glob("*/walk-*.mp4")):
             with contextlib.suppress(OSError):
                 total += path.stat().st_size
         return total
@@ -200,6 +200,7 @@ class EvidenceStore:
                 shutil.rmtree(directory, ignore_errors=True)
                 continue
             size = sum(p.stat().st_size for p in directory.glob("frames/*.jpg") if p.is_file())
+            size += sum(p.stat().st_size for p in directory.glob("walk-*.mp4") if p.is_file())
             windows.append((start, directory, size))
         windows.sort()
         total = sum(size for _, _, size in windows)

@@ -15,9 +15,9 @@ from ..config import Config
 from ..errors import ConfigError, DeviceError, UsageError
 from ..mcp_http import PUBLIC_URL_ENV
 from ..providers.base import ScreenImage
-from ..schema import TargetInfo, TargetStatus
+from ..schema import Element, TargetInfo, TargetStatus
 from . import web_tree
-from .base import DiscoveredTarget, NormalizedTree, PlatformAdapter
+from .base import DiscoveredTarget, NavigationCheckpoint, NormalizedTree, PlatformAdapter
 from .contracts import normalize_capability
 from .diagnostics import (
     DiagnosticEvent,
@@ -548,6 +548,13 @@ class WebPlatform(PlatformAdapter):
 
     def capture_screenshot(self, runtime: TargetRuntime) -> ScreenImage:
         return runtime.screenshot()
+
+    def navigation_checkpoint(
+        self, runtime: TargetRuntime, targets: Sequence[Element] = (),
+    ) -> NavigationCheckpoint:
+        if isinstance(runtime, WebRuntime):
+            return runtime.navigation_checkpoint(targets)
+        return NavigationCheckpoint(unsafe=True)
 
     def wait_for_tree_activity(self, runtime: TargetRuntime, *, timeout_ms: int) -> bool:
         return isinstance(runtime, WebRuntime) and runtime.wait_for_tree_activity(timeout_ms)

@@ -20,6 +20,7 @@ WEB_TOOL_NAMES = frozenset(
         "configure",
         "session_start",
         "session_progress",
+        "session_walk",
         "session_review",
         "session_finish",
         "analyze_screen",
@@ -69,7 +70,9 @@ WEB_TOOL_NAMES = frozenset(
 WEB_INSTRUCTIONS = (
     f"{CHAT_NAME_INSTRUCTION} Start with session_start(goal). It "
     "observes once and recommends a verified route, saved flow, or analyzed action. "
-    "Use its recommended_call when available. Analyzed actions already return a fresh "
+    "Use its recommended_call when available. session_walk runs up to four approved "
+    "navigation steps or compares two known reversible routes with compare=true. "
+    "Analyzed actions already return a fresh "
     "observation and element ids: do not follow them with analyze_screen unless you need "
     "a different view. Put semantic arrival terms in until to fold verification into the "
     "action. For repeated saves use the actual path and status, e.g. "
@@ -90,7 +93,7 @@ WEB_INSTRUCTIONS = (
 # callable merely by adding it to the full catalogue.
 COMPACT_WEB_TOOLS = frozenset({
     "companion_status", "desktop_access",
-    "session_start", "session_progress", "session_finish", "session_review",
+    "session_start", "session_progress", "session_walk", "session_finish", "session_review",
     "analyze_screen", "inspect", "screenshot", "tap_and_analyze", "input_and_analyze",
     "select_option", "key_and_analyze", "scroll_and_analyze", "scroll_to_and_analyze",
     "await_and_analyze", "wait_changed_and_analyze", "expect_and_analyze",
@@ -102,7 +105,8 @@ COMPACT_WEB_TOOLS = frozenset({
 COMPACT_INSTRUCTIONS = (
     f"{CHAT_NAME_INSTRUCTION} "
     "Start once with session_start(platform='web', url=..., goal=...). Prefer verified goto "
-    "or flow_run. Use a unique id and until='text:Saved,!text:Saving'. For repeats include "
+    "or flow_run. session_walk takes 1-4 navigation steps or compare=true for two approved "
+    "reversible routes. Use a unique id and until='text:Saved,!text:Saving'. For repeats include "
     "the actual request, e.g. 'net:POST /drafts=201,text:Saved'. Only observation_contract."
     "readiness=ready confirms arrival. not_checked means no destination test. "
     "Reuse change, new_controls and fresh reusable ids without "

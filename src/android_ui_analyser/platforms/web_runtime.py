@@ -12,6 +12,7 @@ from ..errors import UnsupportedPlatformCapabilityError, UsageError
 from ..providers.base import Bounds, ScreenImage
 from ..schema import AppContext, Element, MatchMode
 from . import web_tree
+from .base import NavigationCheckpoint
 from .runtime import TargetRuntime
 from .web_tools import WebConnection
 
@@ -72,6 +73,14 @@ class WebRuntime(TargetRuntime):
     def dump_hierarchy(self, compressed: bool = False) -> str:
         del compressed
         return self._connection.snapshot()
+
+    def navigation_checkpoint(self, targets: Sequence[Element]) -> NavigationCheckpoint:
+        checkpoint = getattr(self._connection, "navigation_checkpoint", None)
+        if callable(checkpoint):
+            state = checkpoint(targets)
+            if isinstance(state, NavigationCheckpoint):
+                return state
+        return NavigationCheckpoint(unsafe=True)
 
     def wait_for_tree_activity(self, timeout_ms: int) -> bool:
         wait = getattr(self._connection, "wait_for_tree_activity", None)

@@ -190,6 +190,11 @@ def _first(data: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 def prioritize_action(data: dict[str, Any]) -> dict[str, Any]:
     """Put the decision before a potentially very large element list, without reordering ids."""
+    if data.get("action") == "session-walk":
+        return _first(
+            data, "ok", "action", "mode", "status", "reason", "stopped_at", "retry_safe",
+            "note", "elapsed_ms", "observation_contract", "comparison", "steps", "recording", "overview",
+        )
     if "flow" in data and "arrival_verified" in data:
         return _first(
             data, "ok", "flow", "arrival_verified", "arrival_status", "browser_issues",
