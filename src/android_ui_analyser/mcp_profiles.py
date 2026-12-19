@@ -6,6 +6,7 @@ from enum import Enum
 class ToolProfile(str, Enum):
     full = "full"
     web = "web"
+    compact = "web-compact"
 
 
 # Deliberately enumerated: new native/admin tools must not silently grow this surface.
@@ -26,6 +27,7 @@ WEB_TOOL_NAMES = frozenset(
         "swipe_and_analyze",
         "drag_and_analyze",
         "key_and_analyze",
+        "scroll_and_analyze",
         "scroll_to_and_analyze",
         "wait_and_analyze",
         "wait_changed_and_analyze",
@@ -40,6 +42,7 @@ WEB_TOOL_NAMES = frozenset(
         "goto",
         "map_find",
         "flow_list",
+        "flow_show",
         "flow_run",
         "flow_save",
         "flow_delete",
@@ -76,3 +79,39 @@ WEB_INSTRUCTIONS = (
     "platform: unsupported adapter operations still fail explicitly. Only listed tools "
     "are available in this process; restart with --tool-profile full for other tools."
 )
+
+
+# Keep the verified action loop, replay, memory and recovery. No new tool becomes
+# callable merely by adding it to the full catalogue.
+COMPACT_WEB_TOOLS = frozenset({
+    "session_start", "session_progress", "session_finish", "session_review",
+    "analyze_screen", "inspect", "screenshot", "tap_and_analyze", "input_and_analyze",
+    "select_option", "key_and_analyze", "scroll_and_analyze", "scroll_to_and_analyze",
+    "await_and_analyze", "wait_changed_and_analyze", "expect_and_analyze",
+    "browser_pages", "browser_logs", "map_find", "goto", "flow_run", "flow_save", "flow_list",
+    "flow_show",
+})
+
+COMPACT_INSTRUCTIONS = (
+    "Use session_start(platform='web', url=..., goal=...) once. Use a verified saved flow or "
+    "route when available. flow_run accepts inline YAML with taps and assertions in one call. "
+    "Otherwise act on the returned stable id. Check the label, role, state and bounds to "
+    "disambiguate. Never guess between matches. Use until on an action to verify its result "
+    "and phase_done on the next call for a checkpoint. Reuse fresh observations, never repeat "
+    "an uncertain mutation. Rows omit nulls and default flags (enabled by default, other "
+    "flags false). Set full_result=true on a read to see all fields. Finish with session_finish. "
+    "Unsafe or destructive effects require explicit authorization. Use the web or full profile "
+    "for tools outside this list."
+)
+
+
+# These descriptions otherwise repeat across every tool in the discovery response.
+COMPACT_FIELD_HELP = {
+    "phase_done": "Previous checkpoint id and evidence.",
+    "observe_fields": "Observation columns, or all.",
+    "observe_meta": "Observation metadata keys, or all.",
+    "with_image": "Also return a frame or save it at this path.",
+    "until": "Verify arrival, e.g. rid:result,!text:Loading. Include a positive term.",
+    "until_timeout": "Arrival budget in ms.",
+    "until_poll": "Poll interval in ms.",
+}

@@ -747,9 +747,14 @@ def publish_ids(payload: Any) -> Any:
         return payload
     if isinstance(payload.get("elements"), list):
         AnalyzeResult._publish_identity(payload)
-    nested = payload.get("observation")
-    if isinstance(nested, dict) and isinstance(nested.get("elements"), list):
-        AnalyzeResult._publish_identity(nested)
+    # A flow also returns the action that proved arrival. Its embedded frame
+    # has its own ordinals and must publish its own identities at the boundary.
+    arrival = payload.get("arrival")
+    for action in (payload, arrival):
+        if isinstance(action, dict):
+            nested = action.get("observation")
+            if isinstance(nested, dict) and isinstance(nested.get("elements"), list):
+                AnalyzeResult._publish_identity(nested)
     return payload
 
 

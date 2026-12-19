@@ -539,7 +539,7 @@ def _policy_tap_candidates(
     }
 
     for element in observation.elements:
-        if not element.clickable or element.enabled is False:
+        if not element.clickable or element.enabled is False or element.pointer_blocked:
             continue
         stage_counts["enabled_clickable"] += 1
         if element.checkable or element.selected is True or element.window not in {None, "app"}:

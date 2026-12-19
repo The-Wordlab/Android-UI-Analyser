@@ -398,7 +398,7 @@ def socket_path(config: Config, serial: str | None = None, *, platform: str | No
 # --------------------------------------------------------------------------- dispatch
 
 
-def _result_ok(value: Any) -> dict[str, Any]:
+def _result_ok(value: Any, *, compact: bool = False) -> dict[str, Any]:
     """Wrap a successful daemon result, publishing stable ids on the way out.
 
     Every response is built by `model_dump(mode="json")` — 53 call sites, all funnelling
@@ -410,7 +410,12 @@ def _result_ok(value: Any) -> dict[str, Any]:
 
     One funnel is the whole reason it goes here rather than at the 53 sites.
     """
-    return {"ok": True, "result": publish_ids(value)}
+    result = publish_ids(value)
+    if compact and isinstance(result, dict):
+        from .agent_compact import compact_result
+
+        result = compact_result(result)
+    return {"ok": True, "result": result}
 
 
 def _result_err(code: str, message: str, hint: str | None = None) -> dict[str, Any]:
@@ -665,7 +670,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
 
         if cmd == "analyze":
             result: Any = engine.analyze(**args)
-            return _result_ok(result.model_dump(mode="json"))
+            return _result_ok(result.model_dump(mode="json"), compact=request.get("compact") is True)
 
         elif cmd == "session_start":
             return _result_ok(engine.session_start(**args))
@@ -710,7 +715,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
 
         elif cmd == "tap":
             result = engine.tap(**args)
-            return _result_ok(result.model_dump(mode="json"))
+            return _result_ok(result.model_dump(mode="json"), compact=request.get("compact") is True)
 
         elif cmd == "long_press":
             result = engine.long_press(**args)
@@ -742,7 +747,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             # Two names for one call: the CLI sends `input` from one path and `input_text` from
             # another (cli.py:1568). Only the first was handled.
             result = engine.input_text(**args)
-            return _result_ok(result.model_dump(mode="json"))
+            return _result_ok(result.model_dump(mode="json"), compact=request.get("compact") is True)
 
         elif cmd == "clear":
             result = engine.clear(**args)

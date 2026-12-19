@@ -128,3 +128,80 @@ def test_aua_fast_analyze_default_source(aua_fast: Path) -> None:
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert seen["cmd"] == "analyze"
     assert seen["args"]["source"] == "auto"
+
+
+@pytest.mark.parametrize("command", ["tap", "input", "tap-and-analyze", "input-and-analyze"])
+def test_fast_actions_preserve_stable_identity_and_text(aua_fast, command):
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-stable.sock")
+    seen = {}
+    handle = "el:" + "ed" * 16
+    value = 'A "quote" and a newline\n'
+
+    def handler(req):
+        seen.update(req)
+        return {"ok": True, "result": {"child": {"ok": False}, "id": handle}}
+
+    _serve_once(sock, handler)
+    args = [value] if command.startswith("input") else []
+    proc = subprocess.run(
+        [aua_fast, command, handle, *args], env={**os.environ, "AUA_DAEMON_SOCKET": str(sock)},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert proc.returncode == 0 and json.loads(proc.stdout)["id"] == handle
+    assert seen == {"cmd": command.split("-")[0], "args": {
+        "selector": {"key": handle}, "observe": True, **({"text": value} if args else {}),
+    }}
+
+
+def test_fast_read_keeps_large_frames_and_only_the_outer_result(aua_fast):
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-large.sock")
+    result = {"elements": [{"text": '}}}"\\' + "z" * 1_200_000}], "ok": True}
+    _serve_once(sock, lambda _: {"ok": True, "meta": {"result": "wrong"}, "result": result})
+    proc = subprocess.run(
+        [aua_fast, "analyze"], env={**os.environ, "AUA_DAEMON_SOCKET": str(sock)},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout) == result
+
+
+def test_fast_does_not_repeat_an_action_after_losing_the_reply(aua_fast, tmp_path):
+    # macOS temp paths can exceed the unix socket limit.
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-lost.sock")
+    marker = tmp_path / "aua"
+    marker.write_text("#!/bin/sh\necho repeated\n")
+    marker.chmod(0o700)
+    try:
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(sock))
+            server.listen(1)
+            server.settimeout(4)
+            with subprocess.Popen(
+                [aua_fast, "tap", "4"],
+                env={**os.environ, "AUA_DAEMON_SOCKET": str(sock), "PATH": str(tmp_path)},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            ) as child:
+                conn, _ = server.accept()
+                with conn:
+                    assert json.loads(conn.makefile().readline())["cmd"] == "tap"
+                    conn.sendall(b'{"ok":true,"result":{"ok":true}')
+                stdout, stderr = child.communicate(timeout=4)
+                assert not stdout and child.returncode != 0 and "outcome unknown" in stderr
+    finally:
+        sock.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("args", [
+    ["tap", "4bad"], ["tap", "4", "--until", "text:Done"],
+    ["analyze", "--no-cache"], ["input", "--rid", "field", "text"],
+])
+def test_fast_preserves_flags_and_does_not_guess_at_partial_numbers(aua_fast, tmp_path, args):
+    cli = tmp_path / "aua"
+    cli.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    cli.chmod(0o700)
+    # A too-long socket would be refused by the fast path. The CLI must run before connecting.
+    result = subprocess.run(
+        [aua_fast, *args], env={**os.environ, "PATH": str(tmp_path), "AUA_DAEMON_SOCKET": "x"*150},
+        capture_output=True, text=True, timeout=5, check=True,
+    )
+    assert result.stdout.splitlines()[1:] == args[1:]

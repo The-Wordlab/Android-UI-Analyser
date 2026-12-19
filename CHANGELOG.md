@@ -11,10 +11,21 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
-## [0.61.2] - 2026-12-19
+### Added
+
+- The opt-in `web-compact` MCP profile offers smaller tool and observation payloads
+  while retaining stable ids, duplicate controls, evidence, maps and saved flows.
+  Use `full_result=true` on a read for the standard response.
+- The C client accepts stable element ids for taps and text entry. Set
+  `AUA_FAST_COMPACT=1` to request compact replies from the warm daemon.
+- Both web profiles expose scrolling and saved flow inspection.
 
 ### Fixed
 
+- Flow arrival evidence and the final screen use the same stable element ids.
+- AUA withholds ambiguous next actions and avoids recommending covered controls.
+- The native client preserves CLI flags, reads large replies in chunks and
+  reports a lost reply without dispatching the same action a second time.
 - Coordinate clicks inside an observed child frame wait for the frame to paint
   before sending a single click. Main-page clicks skip this wait.
 - Web taps and simple text entry with an explicit arrival condition now wait for
@@ -2660,4 +2671,3 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 [0.61.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.0
 
 [Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.61.2...HEAD
-[0.61.2]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.61.2

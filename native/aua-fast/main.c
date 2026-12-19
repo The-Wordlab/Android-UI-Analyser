@@ -22,6 +22,9 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <limits.h>
+#include <signal.h>
+#include <sys/time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +34,7 @@
 #include <sys/un.h>
 
 #define DEFAULT_SOCK "~/.cache/android-ui-analyser/daemon.sock"
-#define BUF_CAP (1 << 20) /* 1 MiB response cap */
+#define BUF_CAP (32u << 20) /* Limit a single reply, not the initial allocation. */
 
 static void die(const char *msg) {
     fprintf(stderr, "aua-fast: %s\n", msg);
@@ -128,7 +131,7 @@ static int daemon_call(const char *sock_path, const char *request, char **respon
     addr.sun_family = AF_UNIX;
     if (strlen(sock_path) >= sizeof(addr.sun_path)) {
         close(fd);
-        return -1;
+        die("socket path is too long");
     }
     strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
@@ -136,171 +139,133 @@ static int daemon_call(const char *sock_path, const char *request, char **respon
         return -1;
     }
 
+    /* Once connected, any failure may follow a completed action. Never start a
+     * second client to guess whether the first click took effect. */
+    struct timeval limit = {.tv_sec = 120};
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)) < 0) {
+        close(fd);
+        return -2;
+    }
     size_t len = strlen(request);
     char *payload = malloc(len + 2);
-    if (!payload) {
-        close(fd);
-        return -1;
-    }
+    if (!payload) die("oom");
     memcpy(payload, request, len);
     payload[len] = '\n';
-    payload[len + 1] = '\0';
-    ssize_t w = write(fd, payload, len + 1);
-    free(payload);
-    if (w < 0) {
-        close(fd);
-        return -1;
-    }
-
-    char *buf = malloc(BUF_CAP);
-    if (!buf) {
-        close(fd);
-        return -1;
-    }
-    size_t n = 0;
-    while (n + 1 < BUF_CAP) {
-        ssize_t r = read(fd, buf + n, BUF_CAP - 1 - n);
-        if (r < 0) {
-            free(buf);
+    for (size_t pos = 0; pos <= len;) {
+        ssize_t w = write(fd, payload + pos, len + 1 - pos);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) {
+            free(payload);
             close(fd);
-            return -1;
+            return -2;
         }
-        if (r == 0) {
-            break;
-        }
-        n += (size_t)r;
-        if (memchr(buf, '\n', n)) {
-            break;
-        }
+        pos += (size_t)w;
     }
+    free(payload);
+
+    size_t n = 0, cap = 8192;
+    char *buf = malloc(cap);
+    if (!buf) die("oom");
+    for (;;) {
+        if (n == cap) {
+            if (cap == BUF_CAP) break;
+            cap *= 2;
+            char *larger = realloc(buf, cap);
+            if (!larger) die("oom");
+            buf = larger;
+        }
+        ssize_t count = read(fd, buf + n, cap - n);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0 || memchr(buf + n, '\0', (size_t)count)) break;
+        char *end = memchr(buf + n, '\n', (size_t)count);
+        if (end) {
+            *end = '\0';
+            close(fd);
+            *response_out = buf;
+            return 0;
+        }
+        n += (size_t)count;
+    }
+    free(buf);
     close(fd);
-    buf[n] = '\0';
-    char *nl = strchr(buf, '\n');
-    if (nl) {
-        *nl = '\0';
-    }
-    *response_out = buf;
-    return 0;
+    return -2;
 }
 
-/* Extract JSON value for key "result" via brace/bracket matching. Caller frees. */
-static char *extract_result_json(const char *resp) {
-    const char *key = strstr(resp, "\"result\"");
-    if (!key) {
-        return NULL;
+/* Walk a daemon-produced JSON object at one level only. A nested check's
+ * "ok":false must not override dispatch, nor can text supply a result key. */
+static const char *spaces(const char *p) {
+    return p + strspn(p, " \t\r\n");
+}
+
+static const char *string_end(const char *p) {
+    for (++p; *p; ++p) {
+        if (*p == '"') return p + 1;
+        if (*p == '\\' && p[1]) ++p;
     }
-    const char *p = key + 8;
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ':') {
-        p++;
+    return NULL;
+}
+
+static const char *value_end(const char *p) {
+    if (*p == '"') return string_end(p);
+    if (*p != '[' && *p != '{') {
+        size_t n = strcspn(p, " \t\r\n,]}");
+        return n ? p + n : NULL;
     }
-    if (*p == '\0') {
-        return NULL;
-    }
-    if (*p == 'n' && strncmp(p, "null", 4) == 0) {
-        return strdup("null");
-    }
-    if (*p != '{' && *p != '[') {
-        /* scalar: copy until comma or end-object */
-        const char *start = p;
+    unsigned depth = 1;
+    for (++p; *p; ++p) {
         if (*p == '"') {
-            p++;
-            while (*p && *p != '"') {
-                if (*p == '\\' && p[1]) {
-                    p += 2;
-                } else {
-                    p++;
-                }
-            }
-            if (*p == '"') {
-                p++;
-            }
-        } else {
-            while (*p && *p != ',' && *p != '}' && *p != ']' && *p != ' ' && *p != '\n') {
-                p++;
-            }
-        }
-        size_t n = (size_t)(p - start);
-        char *out = malloc(n + 1);
-        if (!out) {
-            return NULL;
-        }
-        memcpy(out, start, n);
-        out[n] = '\0';
-        return out;
-    }
-    char open = *p;
-    char close = (open == '{') ? '}' : ']';
-    int depth = 0;
-    int in_str = 0;
-    const char *start = p;
-    for (; *p; p++) {
-        if (in_str) {
-            if (*p == '\\' && p[1]) {
-                p++;
-                continue;
-            }
-            if (*p == '"') {
-                in_str = 0;
-            }
-            continue;
-        }
-        if (*p == '"') {
-            in_str = 1;
-            continue;
-        }
-        if (*p == open) {
-            depth++;
-        } else if (*p == close) {
-            depth--;
-            if (depth == 0) {
-                p++;
-                size_t n = (size_t)(p - start);
-                char *out = malloc(n + 1);
-                if (!out) {
-                    return NULL;
-                }
-                memcpy(out, start, n);
-                out[n] = '\0';
-                return out;
-            }
+            p = string_end(p);
+            if (!p) return NULL;
+            --p;
+        } else if (*p == '[' || *p == '{') {
+            ++depth;
+        } else if ((*p == ']' || *p == '}') && --depth == 0) {
+            return p + 1;
         }
     }
     return NULL;
 }
 
-static int response_ok(const char *resp) {
-    /* Prefer an explicit "ok": false before true. */
-    if (strstr(resp, "\"ok\":false") || strstr(resp, "\"ok\": false")) {
-        return 0;
+static const char *field(const char *json, const char *name) {
+    if (!json) return NULL;
+    const char *p = spaces(json);
+    if (*p != '{') return NULL;
+    p = spaces(p + 1);
+    while (*p == '"') {
+        const char *end = string_end(p);
+        if (!end) return NULL;
+        int matches = (size_t)(end - p - 2) == strlen(name) &&
+                      !memcmp(p + 1, name, strlen(name));
+        p = spaces(end);
+        if (*p != ':') return NULL;
+        p = spaces(p + 1);
+        if (matches) return p;
+        p = value_end(p);
+        if (!p) return NULL;
+        p = spaces(p);
+        if (*p != ',') return NULL;
+        p = spaces(p + 1);
     }
-    if (strstr(resp, "\"ok\":true") || strstr(resp, "\"ok\": true")) {
-        return 1;
-    }
-    return 0;
+    return NULL;
+}
+
+static int flag(const char *obj, const char *key, const char *value) {
+    const char *p = field(obj, key);
+    size_t n = strlen(value);
+    return p && !strncmp(p, value, n) && strchr(" \t\r\n,}", p[n]);
 }
 
 static int exit_code_for_error(const char *resp) {
-    if (strstr(resp, "\"code\":\"usage\"")) {
-        return 2;
-    }
-    if (strstr(resp, "\"code\":\"device\"") || strstr(resp, "wait_timeout")) {
-        return 3;
-    }
-    if (strstr(resp, "provider")) {
-        return 4;
-    }
-    if (strstr(resp, "\"code\":\"config\"")) {
-        return 5;
-    }
-    if (strstr(resp, "selector_not_found")) {
-        return 6;
-    }
-    if (strstr(resp, "selector_ambiguous")) {
-        return 7;
-    }
-    if (strstr(resp, "expectation_failed")) {
-        return 8;
-    }
+    const char *error = field(resp, "error");
+    if (flag(error, "code", "\"usage\"")) return 2;
+    if (flag(error, "code", "\"device\"") || flag(error, "code", "\"wait_timeout\"")) return 3;
+    const char *code = field(error, "code");
+    if (code && !strncmp(code, "\"provider", 9)) return 4;
+    if (flag(error, "code", "\"config\"")) return 5;
+    if (flag(error, "code", "\"selector_not_found\"")) return 6;
+    if (flag(error, "code", "\"selector_ambiguous\"")) return 7;
+    if (flag(error, "code", "\"expectation_failed\"")) return 8;
     return 1;
 }
 
@@ -313,6 +278,17 @@ static void fallback_exec_aua(int argc, char **argv) {
     nargv[0] = "aua";
     for (int i = 1; i < argc; i++) {
         nargv[i] = argv[i];
+    }
+    if (argc > 1) {
+        const char *aliases[] = {"tap", "input", "key", "swipe", "wait"};
+        for (size_t i = 0; i < sizeof(aliases) / sizeof(*aliases); ++i) {
+            if (!strcmp(argv[1], aliases[i])) {
+                nargv[1] = malloc(32);
+                if (!nargv[1]) die("oom");
+                snprintf(nargv[1], 32, "%s-and-analyze", argv[1]);
+                break;
+            }
+        }
     }
     execvp("aua", nargv);
     fprintf(stderr, "aua-fast: daemon down and `aua` not on PATH (%s)\n", strerror(errno));
@@ -330,14 +306,16 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
     }
     const char *cmd = argv[1];
     char esc[4096];
+    /* Do not silently discard a selector, an assertion, or a CLI option. */
+    if (argc > 2 && argv[2][0] == '-' &&
+        !(argc == 4 && streq(cmd, "wait") && streq(argv[2], "--for"))) return -1;
 
-    if (streq(cmd, "ping")) {
+    if (argc == 2 && streq(cmd, "ping")) {
         snprintf(buf, cap, "{\"cmd\":\"ping\",\"args\":{}}");
         return 0;
     }
-    if (streq(cmd, "analyze") || streq(cmd, "devices") || streq(cmd, "list_devices")) {
+    if (argc == 2 && (streq(cmd, "analyze") || streq(cmd, "devices") || streq(cmd, "list_devices"))) {
         const char *dcmd = streq(cmd, "devices") ? "list_devices" : cmd;
-        /* Skip global flags we don't understand; pass source=hierarchy by default for analyze. */
         if (streq(dcmd, "analyze")) {
             snprintf(buf, cap, "{\"cmd\":\"analyze\",\"args\":{\"source\":\"auto\",\"record\":true}}");
         } else {
@@ -345,40 +323,47 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
         }
         return 0;
     }
-    if (streq(cmd, "has") && argc >= 3) {
+    if (streq(cmd, "has") && argc == 3) {
         if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
             return -1;
         }
         snprintf(buf, cap, "{\"cmd\":\"has\",\"args\":{\"text\":%s}}", esc);
         return 0;
     }
-    if (streq(cmd, "tap") && argc >= 3) {
-        snprintf(buf, cap, "{\"cmd\":\"tap\",\"args\":{\"element_id\":%d,\"observe\":true}}", atoi(argv[2]));
-        return 0;
+    int tap = streq(cmd, "tap") || streq(cmd, "tap-and-analyze");
+    int input = streq(cmd, "input") || streq(cmd, "input-and-analyze");
+    if ((tap && argc == 3) || (input && argc == 4 && argv[3][0] != '-')) {
+        const char *id = argv[2];
+        char target[256];
+        if (!strncmp(id, "el:", 3) && id[3]) {
+            char handle[192];
+            if (json_escape(handle, sizeof(handle), id) != 0) return -1;
+            snprintf(target, sizeof(target), "\"selector\":{\"key\":%s}", handle);
+        } else {
+            if (!*id || strspn(id, "0123456789") != strlen(id)) return -1;
+            errno = 0;
+            long ordinal = strtol(id, NULL, 10);
+            if (errno || ordinal > INT_MAX) return -1;
+            snprintf(target, sizeof(target), "\"element_id\":%ld", ordinal);
+        }
+        if (input && json_escape(esc, sizeof(esc), argv[3]) != 0) return -1;
+        int n;
+        if (tap) {
+            n = snprintf(buf, cap, "{\"cmd\":\"tap\",\"args\":{%s,\"observe\":true}}", target);
+        } else {
+            n = snprintf(buf, cap, "{\"cmd\":\"input\",\"args\":{%s,\"text\":%s,\"observe\":true}}",
+                         target, esc);
+        }
+        return n >= 0 && (size_t)n < cap ? 0 : -1;
     }
-    if (streq(cmd, "key") && argc >= 3) {
+    if (streq(cmd, "key") && argc == 3) {
         if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
             return -1;
         }
         snprintf(buf, cap, "{\"cmd\":\"key\",\"args\":{\"name\":%s,\"observe\":true}}", esc);
         return 0;
     }
-    if (streq(cmd, "input") && argc >= 4) {
-        char esc2[4096];
-        if (json_escape(esc, sizeof(esc), argv[3]) != 0) {
-            return -1;
-        }
-        snprintf(
-            buf,
-            cap,
-            "{\"cmd\":\"input\",\"args\":{\"element_id\":%d,\"text\":%s,\"observe\":true}}",
-            atoi(argv[2]),
-            esc
-        );
-        (void)esc2;
-        return 0;
-    }
-    if (streq(cmd, "swipe") && argc >= 3) {
+    if (streq(cmd, "swipe") && argc == 3) {
         if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
             return -1;
         }
@@ -390,7 +375,7 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
         );
         return 0;
     }
-    if (streq(cmd, "wait") && argc >= 3) {
+    if (streq(cmd, "wait") && (argc == 3 || (argc == 4 && streq(argv[2], "--for")))) {
         /* aua-fast wait <text>  OR  aua-fast wait --for <text> */
         const char *text = argv[2];
         if (streq(argv[2], "--for") && argc >= 4) {
@@ -412,6 +397,7 @@ int main(int argc, char **argv) {
             "aua-fast — fast daemon client (no Python import)\n"
             "  aua-fast ping|analyze|devices|has <text>|tap <id>|key <name>|\n"
             "           input <id> <text>|swipe <dir>|wait [--for] <text>\n"
+            "Use AUA_FAST_COMPACT=1 for smaller analyze, tap and input replies.\n"
             "Falls back to `aua` on PATH when the daemon is down.\n"
             "Socket: $AUA_DAEMON_SOCKET or %s\n",
             DEFAULT_SOCK
@@ -425,35 +411,42 @@ int main(int argc, char **argv) {
         fallback_exec_aua(argc, argv);
     }
 
+    if (streq(getenv("AUA_FAST_COMPACT"), "1")) {
+        const char suffix[] = ",\"compact\":true}";
+        size_t n = strlen(req);
+        if (!n || req[n - 1] != '}' || n - 1 + sizeof(suffix) > sizeof(req))
+            die("request is too large");
+        memcpy(req + n - 1, suffix, sizeof(suffix));
+    }
     char *sock = default_socket_path();
     char *resp = NULL;
-    if (daemon_call(sock, req, &resp) != 0) {
-        free(sock);
+    void (*old_pipe)(int) = signal(SIGPIPE, SIG_IGN);
+    int status = daemon_call(sock, req, &resp);
+    free(sock);
+    if (status == -1) {
+        if (old_pipe != SIG_ERR) signal(SIGPIPE, old_pipe);
         fallback_exec_aua(argc, argv);
     }
-    free(sock);
-
-    if (!response_ok(resp)) {
-        /* Structured error on stderr; empty/partial stdout. */
-        fputs(resp, stderr);
-        fputc('\n', stderr);
+    const char *end = resp ? value_end(spaces(resp)) : NULL;
+    if (status || !end || *spaces(end) || *spaces(resp) != '{' || end[-1] != '}') {
+        free(resp);
+        die("daemon reply incomplete; outcome unknown, inspect state before retrying");
+    }
+    if (!flag(resp, "ok", "true")) {
+        fprintf(stderr, "%s\n", resp);
         int code = exit_code_for_error(resp);
         free(resp);
         return code;
     }
-
-    char *result = extract_result_json(resp);
-    int has_miss = streq(argv[1], "has") &&
-        (strstr(resp, "\"found\":false") || strstr(resp, "\"found\": false"));
-
-    if (result) {
-        fputs(result, stdout);
-        fputc('\n', stdout);
-        free(result);
-    } else {
-        fputs(resp, stdout);
-        fputc('\n', stdout);
+    const char *result = field(resp, "result");
+    const char *stop = result ? value_end(result) : NULL;
+    if (!stop) {
+        free(resp);
+        die("daemon result missing; inspect state before retrying");
     }
+    int has_miss = streq(argv[1], "has") && flag(result, "found", "false");
+    fwrite(result, 1, (size_t)(stop - result), stdout);
+    fputc('\n', stdout);
     free(resp);
     return has_miss ? 1 : 0;
 }

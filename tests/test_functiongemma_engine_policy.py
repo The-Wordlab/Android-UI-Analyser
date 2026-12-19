@@ -1391,3 +1391,27 @@ def test_autopilot_runs_on_its_own_opt_in_without_taxing_every_analyze(
     # twenty seconds an analyze.
     assert "policy.enabled` is not required" in str(caught.value.hint)
     assert "policy.mode=advisory" in str(caught.value.hint)
+
+
+def test_recommendation_does_not_break_a_tie_by_ordinal(tmp_path: Path) -> None:
+    engine, _ = _engine(tmp_path, "off", None)
+    observation = _observation(engine.device.serial, [
+        _element(1, "Example archive", rid="archive"),
+        _element(2, "Example archive", rid="archive"),
+    ])
+    call = _recovery_call(engine, observation)
+    assert call["kind"] == "manual_observation"
+    assert not call["executes"] and call["mcp"] is None
+    observation.elements[0].pointer_blocked = True
+    call = _recovery_call(engine, observation)
+    assert call["mcp"] == {"tool": "tap_and_analyze", "arguments": {"id": 2}}
+
+
+def test_partial_evidence_is_not_a_reason_to_scroll_past_a_control(tmp_path: Path) -> None:
+    engine, _ = _engine(tmp_path, "off", None)
+    observation = _observation(engine.device.serial, [
+        _element(1, "Review", rid="review"),
+        _element(2, "Page list", rid="list", scrollable=True),
+    ])
+    call = _recovery_call(engine, observation, goal="Verify Review and Save buttons on the local form")
+    assert call["kind"] == "manual_observation" and not call["executes"]

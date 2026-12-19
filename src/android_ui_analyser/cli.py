@@ -11852,7 +11852,7 @@ def mcp(
         ToolProfile.full,
         "--tool-profile",
         envvar="AUA_MCP_TOOL_PROFILE",
-        help="Tool catalogue: full (compatible default), or focused web UI/session/browser tools.",
+        help="Tool catalogue: full (default), web, or web-compact for smaller agent replies.",
     ),
     http: bool = typer.Option(
         False,

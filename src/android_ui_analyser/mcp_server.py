@@ -27,6 +27,7 @@ from mcp.server.lowlevel import Server
 
 from . import __version__
 from .action_wait import adopted_action_fields, checking_dispatched_action
+from .agent_compact import compact_result
 from .capabilities import (
     REMOTE_FILES_INSTRUCTION,
     capabilities_for_goal,
@@ -49,7 +50,14 @@ from .mcp_http import (
     upload_tool_definition,
     uploads_dir,
 )
-from .mcp_profiles import WEB_INSTRUCTIONS, WEB_TOOL_NAMES, ToolProfile
+from .mcp_profiles import (
+    COMPACT_FIELD_HELP,
+    COMPACT_INSTRUCTIONS,
+    COMPACT_WEB_TOOLS,
+    WEB_INSTRUCTIONS,
+    WEB_TOOL_NAMES,
+    ToolProfile,
+)
 from .platforms import PlatformAdapter, TargetRef
 from .projection import Projection, trim_observation_payload
 from .schema import OutputFormat, publish_ids
@@ -5497,7 +5505,20 @@ def build_server(
     profile = ToolProfile(tool_profile)
     remote = bool(os.environ.get(PUBLIC_URL_ENV))
     definitions = _tool_definitions()
-    if profile is ToolProfile.web:
+    if profile is ToolProfile.compact:
+        definitions = [tool for tool in definitions if tool.name in COMPACT_WEB_TOOLS]
+        for tool in definitions:
+            properties = dict(tool.inputSchema.get("properties", {}))
+            for key, help_text in COMPACT_FIELD_HELP.items():
+                if key in properties:
+                    properties[key] = {**properties[key], "description": help_text}
+            if tool.name in _OBSERVATION_TOOL_NAMES or tool.name in {"analyze_screen", "flow_run"}:
+                properties["full_result"] = {
+                    "type": "boolean", "description": "Use the regular response.",
+                }
+            tool.inputSchema = {**tool.inputSchema, "properties": properties}
+        instructions = COMPACT_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
+    elif profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
         instructions = WEB_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
     else:
@@ -5582,6 +5603,12 @@ def build_server(
         from . import journal as journal_mod
 
         args_in = dict(arguments or {})
+        compact = (
+            profile is ToolProfile.compact
+            and not args_in.pop("full_result", False)
+            and not {"observe_fields", "observe_meta"}.intersection(args_in)
+            and (name in _OBSERVATION_TOOL_NAMES or name in {"analyze_screen", "flow_run"})
+        )
         journal_args = dict(args_in)
         phase_done = args_in.pop("phase_done", None)
         expected_error_code = args_in.pop("expect_error", None)
@@ -5665,7 +5692,7 @@ def build_server(
             # boundary every tool returns through, rather than at ~40 `_dump` sites — and via the
             # shared helper, because these two surfaces had already drifted once: MCP was
             # returning every field of every element on every action while the CLI trimmed.
-            if isinstance(result, dict) and name in _OBSERVATION_TOOL_NAMES:
+            if isinstance(result, dict) and not compact and name in _OBSERVATION_TOOL_NAMES:
                 result = trim_observation_payload(result, observation_view(), fmt=OutputFormat.json)
             if annotation_warnings and isinstance(result, dict):
                 result["annotation_warnings"] = annotation_warnings
@@ -5694,7 +5721,11 @@ def build_server(
             payload = _dispatch(engine, name, args_in)
             payload = _fold_action_until(engine, name, args_in, payload)
             payload = prepare_response(payload)
-            text = json.dumps(payload, ensure_ascii=False)
+            if compact and isinstance(payload, dict):
+                payload = compact_result(payload)
+            text = json.dumps(
+                payload, ensure_ascii=False, separators=(",", ":") if compact else None
+            )
         except AuaError as err:
             envelope = err.to_dict()
             error = envelope.get("error")

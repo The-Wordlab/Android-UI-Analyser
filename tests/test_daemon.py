@@ -651,3 +651,16 @@ def test_pong_version_reports_and_back_compat() -> None:
     with patch.object(client, "call", side_effect=OSError):
         assert client.pong_version() is False
         assert client.ping() is False
+
+
+def test_native_compact_read_has_the_same_stable_targets_without_redundant_columns() -> None:
+    from conftest import FIXTURES
+
+    device = FakeDevice(hierarchy_xml=(FIXTURES / "normal_views.xml").read_text())
+    engine = make_engine(device=device)
+    request = {"cmd": "analyze", "args": {"source": "hierarchy"}}
+    original = dispatch(engine, request)["result"]
+    brief = dispatch(engine, {**request, "compact": True})["result"]
+    assert original["elements"]
+    assert [row["id"] for row in original["elements"]] == [row["id"] for row in brief["elements"]]
+    assert "center" in original["elements"][0] and "center" not in brief["elements"][0]

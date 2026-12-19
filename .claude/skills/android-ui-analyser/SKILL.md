@@ -27,7 +27,10 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
   Attach (`web` extra, no browser download): `existing-chrome` (Playwright
   Extension) or `existing-cdp` (local endpoint). Both are exclusive.
-  Read `meta.browser_diagnostics`. MCP: `--tool-profile web`.
+  Read `meta.browser_diagnostics`. For persistent agent work use
+  `aua --platform web mcp --tool-profile web-compact`. Prefer one verified
+  `flow_run` or a tap with `until`. Use `full_result=true` on reads for detail.
+  Use `--tool-profile web` for the wider browser catalogue.
 
 ## Operating loop
 

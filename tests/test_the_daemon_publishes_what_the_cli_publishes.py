@@ -158,3 +158,26 @@ def test_a_changed_diff_row_does_not_crash_publishing() -> None:
     assert diff["added"] == ["rid:bbbb"]
     assert diff["removed"] == [99], "an id that left the screen has no key here to map to"
     assert diff["changed"] == [{"id": "tx:aaaa", "text": {"from": "a", "to": "b"}}]
+
+
+def test_flow_arrival_and_terminal_frame_publish_consistent_stable_handles() -> None:
+    from android_ui_analyser.agent_compact import compact_result
+    from android_ui_analyser.schema import publish_ids
+
+    row = {"id": 14, "handle": "el:" + "a" * 32, "text": "Saved", "enabled": False}
+    payload = publish_ids({
+        "elements": [dict(row)],
+        "arrival_verified": True,
+        "arrival": {"observation": {"elements": [dict(row, id=7)]}},
+    })
+    proof = payload["arrival"]["observation"]
+    assert proof["elements"] == payload["elements"]
+    assert proof["elements"][0]["id"] == row["handle"]
+    assert "handle" not in proof["elements"][0]
+    compact = compact_result(payload)
+    assert compact["arrival"]["observation"] == {"elements_ref": "#/elements"}
+    assert compact["arrival_verified"]
+    proof["elements"][0]["text"] = "Changed"
+    second = compact_result(payload)
+    assert second["arrival"]["observation"]["elements"][0]["text"] == "Changed"
+    assert second["elements"][0]["text"] == "Saved"

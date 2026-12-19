@@ -1486,9 +1486,14 @@ daemon is down:
 make -C native/aua-fast install   # → ~/.local/bin/aua-fast (also built by ./install.sh)
 aua daemon start --quiet
 aua-fast analyze
-aua-fast tap 4
+aua-fast tap "$element_id"        # copy the stable el: id from analyze
 aua-fast has "Sign in"            # exit 0/1
 ```
+
+When using an isolated web session, set `AUA_DAEMON_SOCKET` to a unique private path
+before starting the session and use that same path for the native calls.
+Set `AUA_FAST_COMPACT=1` for smaller `analyze`, `tap` and `input` replies.
+If a daemon reply is lost, inspect the current state before repeating an action.
 
 Hot commands: `ping`, `analyze`, `devices`, `has`, `tap`, `key`, `input`, `swipe`, `wait`.
 Everything else (and any unknown flags) exec's the full Python CLI. Host-side speedups
@@ -1897,7 +1902,12 @@ user data; query only the rows needed and handle backups accordingly.
 
 `aua mcp` runs an MCP server over stdio, exposing the same tools as the CLI. It is a thin adapter over the engine — no separate perception logic.
 
-For web tasks, `aua --platform web mcp --tool-profile web` advertises a smaller catalogue of
+For repeated web interactions, run `aua --platform web mcp --tool-profile web-compact`.
+This keeps the browser warm and returns a smaller catalogue and compact observations.
+Reuse the stable ids from each result. A single `flow_run` can execute a saved journey
+and check its final state. Use `full_result=true` on a read for the standard reply.
+
+For broader diagnostics, `aua --platform web mcp --tool-profile web` advertises a smaller catalogue of
 session, UI, map/flow and browser tools. `AUA_MCP_TOOL_PROFILE=web` is the equivalent environment
 setting. The compatible default is `full`; profiles are explicit and do not select the platform.
 See [web MCP setup](docs/web.md#browser-lab-controls) for configuration and restart behavior.

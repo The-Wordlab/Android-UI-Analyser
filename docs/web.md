@@ -395,6 +395,21 @@ For agents working on web apps, start a focused MCP server:
 aua --platform web --config /absolute/path/aua-web.yaml mcp --tool-profile web
 ```
 
+For agents that repeatedly read and interact with a page, select `--tool-profile web-compact`
+or set `AUA_MCP_TOOL_PROFILE=web-compact`. This profile keeps the session, actions, checks,
+map lookup, saved flows, tab handling and browser logs. It retains every element row,
+stable ids, control states, duplicate-label bounds, OCR confidence and failed checks.
+Default flags and nulls are omitted. Use `analyze_screen(full_result=true)` for the
+regular view with coordinates and extra metadata.
+
+Start once and reuse the returned observation. If a reviewed flow fits, call
+`flow_run(name=...)` and inspect its step and arrival evidence. A flow with no
+declared arrival can finish successfully without proving a particular destination.
+Otherwise use `tap_and_analyze(id=..., until="text:Saved")` or an equivalent action.
+Read the resulting observation and readiness before continuing. Pass `phase_done`
+with the next call when a checkpoint is satisfied. End with `session_finish`.
+Check browser state after an interrupted action before considering a retry.
+
 The `web` tool profile advertises session lifecycle, semantic UI actions and assertions,
 screenshots, map/flow navigation and browser controls. It omits native device administration,
 Android accessibility actions, app databases, helpers and other unrelated tool schemas. The

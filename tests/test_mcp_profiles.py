@@ -49,6 +49,7 @@ def test_web_profile_is_exact_and_preserves_schemas():
         "swipe_and_analyze",
         "drag_and_analyze",
         "key_and_analyze",
+        "scroll_and_analyze",
         "scroll_to_and_analyze",
         "wait_and_analyze",
         "wait_changed_and_analyze",
@@ -63,6 +64,7 @@ def test_web_profile_is_exact_and_preserves_schemas():
         "goto",
         "map_find",
         "flow_list",
+        "flow_show",
         "flow_run",
         "flow_save",
         "flow_delete",
@@ -187,3 +189,51 @@ def test_invalid_cli_profile_fails_without_starting_server(monkeypatch, args, en
     assert result.exit_code == 2
     assert "unknown" in result.output
     assert "full" in result.output and "web" in result.output
+
+
+def test_compact_profile_keeps_the_verified_loop_and_rejects_unlisted_tools():
+    from android_ui_analyser.mcp_profiles import COMPACT_WEB_TOOLS
+    from conftest import FIXTURES
+
+    device = FakeDevice(hierarchy_xml=(FIXTURES / "normal_views.xml").read_text())
+    server = mcp_server.build_server(Engine(make_config(), device=device), tool_profile="web-compact")
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            assert tools.keys() == COMPACT_WEB_TOOLS < WEB_TOOL_NAMES
+            assert {"scroll_and_analyze", "goto", "flow_run", "flow_list"} <= tools.keys()
+            assert "full_result" in tools["analyze_screen"].inputSchema["properties"]
+            hidden = await client.call_tool("browser_proxy", {})
+            assert hidden.isError and "tool_profile_unavailable" in hidden.content[0].text
+            read = await client.call_tool("analyze_screen", {"no_cache": True})
+            full = await client.call_tool("analyze_screen", {"full_result": True})
+            a, b = [json.loads(x.content[0].text) for x in (read, full)]
+            assert a["elements"] and [e["id"] for e in a["elements"]] == [
+                e["id"] for e in b["elements"]
+            ]
+            assert "center" in b["elements"][0] and "center" not in a["elements"][0]
+            assert a["meta"]["observation_contract"]["evidence_fresh"]
+            assert len(read.content[0].text) < len(full.content[0].text)
+
+    anyio.run(run)
+
+
+def test_compact_results_keep_ambiguity_state_and_negative_evidence():
+    from android_ui_analyser.agent_compact import compact_result
+
+    rows = [
+        {"id": "el:a", "text": "Next", "bounds": [2, 4, 9, 8], "enabled": False},
+        {"id": "el:b", "text": "Next", "bounds": [2, 9, 9, 16], "pointer_blocked": True},
+        {"id": "el:c", "text": "Option", "checkable": True, "checked": False,
+         "source": "ocr", "confidence": 0.4, "id_reusable": False, "selector": {"rid": "box"}},
+    ]
+    error = {"status": "warning", "events": [{"message": "Request failed"}]}
+    data = {
+        "ok": True, "await_outcome": "settled-unmet",
+        "observation_contract": {"evidence_fresh": False, "readiness": "unmet"},
+        "observation": {"elements": rows, "meta": {"browser_diagnostics": error}},
+    }
+    small = compact_result(data)
+    assert small == data
+    assert compact_result({"ok": False, "error": {"result": data}})["error"]["result"] == data

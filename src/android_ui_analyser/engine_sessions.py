@@ -1432,9 +1432,10 @@ def _phase_recommended_call(
         avoid_deeplinks and plan.recommended_call.kind.startswith("deeplink")
     ):
         return plan.recommended_call.model_dump(mode="json")
-    ranked: list[tuple[int, Any]] = []
+    ranked: list[tuple[tuple[int, bool], Any]] = []
+    partial_match = False
     for element in observation.elements:
-        if not element.clickable or element.enabled is False:
+        if not element.clickable or element.enabled is False or element.pointer_blocked:
             continue
         resource_label = re.sub(
             r"(?<=[a-z0-9])(?=[A-Z])",
@@ -1480,11 +1481,29 @@ def _phase_recommended_call(
             and not explicit_control_request
         )
         if weak_one_token:
+            # Partial evidence warrants inspection, not a claim that nothing matches.
+            partial_match |= not matched_terms <= _GENERIC_MANUAL_MATCH_TERMS
             continue
         score = _match_score(target_goal, label, exactness=semantic_label)
-        ranked.append((score, element))
+        # A control id spelling the whole instruction can disambiguate duplicate
+        # labels. Never use DOM order or an ordinal to break a remaining tie.
+        exact_id = bool(resource_label) and resource_label.casefold() == ui_goal.strip().casefold()
+        ranked.append(((score, exact_id), element))
     if ranked:
-        _score, element = max(ranked, key=lambda item: (item[0], -item[1].id))
+        best = max(rank for rank, _ in ranked)
+        winners = [element for rank, element in ranked if rank == best]
+        if len(winners) != 1:
+            return {
+                "kind": "manual_observation",
+                "cli": "No call: disambiguate the visible controls first",
+                "mcp": None,
+                "reason": (
+                    f"{len(winners)} enabled controls match equally. Inspect their labels, "
+                    "surrounding rows and bounds before choosing an id."
+                ),
+                "executes": False,
+            }
+        element = winners[0]
         mcp_arguments: dict[str, Any]
         if element.resource_id:
             rid = element.resource_id.rsplit("/", 1)[-1]
@@ -1520,7 +1539,7 @@ def _phase_recommended_call(
     # A target may simply be below the fold.  An app-owned accessibility node that explicitly
     # reports scrollable=true is stronger evidence than another analyze, but it does not prove
     # which hidden row exists.  Move exactly one page and let the folded observation replan.
-    if any(
+    if not partial_match and any(
         element.scrollable is True
         and element.enabled is not False
         and element.window in {None, "app"}
