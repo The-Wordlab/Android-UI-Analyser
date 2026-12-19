@@ -8,6 +8,7 @@ cd native/aua-fast && make && make install   # → ~/.local/bin/aua-fast
 aua daemon start --quiet
 aua-fast analyze          # ~ms instead of hundreds of ms cold Python
 aua-fast click "$element_id" --until 'text:Saved,!text:Saving'
+aua-fast select-option "$choice_id" --label Second --until 'text:Updated'
 aua-fast scroll page-down --from "$panel_id" --until 'text:Next section'
 aua-fast has "Sign in"    # exit 0/1
 ```
@@ -17,8 +18,8 @@ If the daemon is down, `aua-fast` **exec's** `aua` on PATH (full CLI, all flags)
 Socket path: `$AUA_DAEMON_SOCKET` or `~/.cache/android-ui-analyser/daemon.sock`.
 
 The native commands are `ping`, `analyze`, `devices`, `has`, `tap` / `click`, `key`, `input`,
-`scroll`, `swipe` and `wait`. Use a returned element id or ordinal. Add `--until` to
-tap, click, input, key or scroll to validate and verify the action in one daemon request.
+`select-option`, `scroll`, `swipe` and `wait`. Use a returned element id or ordinal. Add `--until` to
+tap, click, input, key, select-option or scroll to validate and verify the action in one daemon request.
 The optional `--until-timeout` and `--until-poll` values use milliseconds.
 The daemon rejects malformed predicates before performing the gesture. Check
 `observation_contract.readiness` for `ready` before assuming the result arrived.

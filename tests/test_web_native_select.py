@@ -43,6 +43,7 @@ choice.addEventListener('change', () => {
   choice.outerHTML = `<select id="choice"><option value="">Choose</option>
     <option value="two" selected>Second</option></select>`;
   result.textContent = `Selected ${value}; input events ${inputCount}`;
+  setTimeout(() => { result.dataset.done = 'true'; result.setAttribute('aria-label', 'Choice applied') }, 120);
 });
 </script>''')
     server = ThreadingHTTPServer(
@@ -95,6 +96,24 @@ def test_native_select_by_stable_id_updates_choice_and_frontend_state(browser_en
     assert observed["choice"].handle == target.handle
     assert observed["other"].text == "Untouched"
     assert observed["result"].text == "Selected two; input events 1"
+
+
+def test_mcp_select_verifies_a_delayed_frontend_update_once(browser_engine, monkeypatch):
+    from android_ui_analyser.mcp_server import _dispatch, _fold_action_until, _tool_definitions
+
+    engine = browser_engine
+    schema = next(tool.inputSchema for tool in _tool_definitions() if tool.name == "select_option")
+    assert "until" in schema["properties"]
+    before = engine.analyze(source="hierarchy", with_ocr=False)
+    target = next(el for el in before.elements if el.resource_id == "choice")
+    args = {"id": target.published_id, "label": "Second", "until": "desc:Choice applied"}
+    monkeypatch.setattr(engine, "_await_post_action_ready", lambda **kw: pytest.fail("double settle"))
+    early = _dispatch(engine, "select_option", args)
+    assert early["observation_present"] is False
+    result = _fold_action_until(engine, "select_option", args, early)
+    assert result["await_outcome"] == "satisfied"
+    status = next(r for r in result["observation"]["elements"] if r.get("resource_id") == "result")
+    assert status["text"] == "Selected two; input events 1"
 
 
 @pytest.mark.parametrize("rid,choice", [

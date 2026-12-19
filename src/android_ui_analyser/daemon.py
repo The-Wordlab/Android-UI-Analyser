@@ -607,6 +607,7 @@ _LEASE_FREE_COMMANDS = frozenset(
 _VERIFIED_COMMANDS = {
     "verify_tap": "tap", "verify_input": "input",
     "verify_key": "key", "verify_scroll": "scroll",
+    "verify_select_option": "select_option",
 }
 
 

@@ -74,7 +74,8 @@ def test_native_verified_action_returns_adopted_contract_inside_one_fence():
     assert reply["result"]["observation_contract"]["readiness"] == "ready"
 
 
-def test_native_verified_input_has_normal_input_journal_privacy(tmp_path):
+@pytest.mark.parametrize("op,field", [("input", "text"), ("select_option", "value"), ("select_option", "label")])
+def test_native_verified_input_has_normal_input_journal_privacy(tmp_path, op, field):
     from conftest import make_config
 
     cfg = make_config()
@@ -83,12 +84,12 @@ def test_native_verified_input_has_normal_input_journal_privacy(tmp_path):
     value = "fictional-private-value"
     daemon._journal_dispatch(
         engine,
-        {"cmd": "verify_input", "args": {"text": value, "element_id": 1}, "until": "text:" + value},
-        {"ok": True, "result": {"ok": True, "action": "input", "note": value}},
+        {"cmd": "verify_" + op, "args": {field: value, "element_id": 1}, "until": "text:" + value},
+        {"ok": True, "result": {"ok": True, "action": op, "note": value}},
         duration_ms=80,
     )
     events = journal.read_since(cfg.cache.dir, None)
-    assert len(events) == 1 and events[0]["cmd"] == "input"
+    assert len(events) == 1 and events[0]["cmd"] == op
     assert value not in str(events)
     assert all(
         value.encode() not in path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()

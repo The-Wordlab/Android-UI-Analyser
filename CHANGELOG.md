@@ -13,6 +13,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Native dropdowns accept an arrival condition through MCP `select_option`,
+  CLI and `aua-fast select-option`. Select by exact label or value, including
+  the empty value, and get the updated page in the same response.
 - `aua-fast` now sends `tap`, `click`, `input`, `key` and `scroll` with
   `--until` and optional wait bounds in one request. A previous daemon
   rejects these commands before dispatch. Set `AUA_FAST_REQUIRE_DAEMON=1`

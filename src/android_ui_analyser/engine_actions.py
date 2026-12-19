@@ -856,6 +856,7 @@ def select_option(
     label: str | None = None,
     observe: bool = True,
     with_image: bool | str | None = None,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     """Choose one native option through the selected adapter, with normal app events."""
     if (value is None) == (label is None) or any(
@@ -868,14 +869,17 @@ def select_option(
     named = self._target(element_id, selector, verb="select-option")
     element, acting = self._acting_target(named)
     step = self._step("select-option", element)
-    with self._acting(_action_mark("select-option", element)):
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    with self._acting(
+        _action_mark("select-option", element), capture_pre_action=not defer, prefetch=not defer,
+    ):
         runtime.select_option(element, value=value, label=label)
     # Choice contents are not auto-recorded: they can contain private application values.
     self._record_action_safe(step)
     return self._observe(
         ActionResult(ok=True, action="select-option", id=_published_id(element),
                      detail="native option selected", acting=acting),
-        observe, with_image,
+        observe, with_image, defer_until=defer,
     )
 
 

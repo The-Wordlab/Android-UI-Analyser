@@ -332,8 +332,11 @@ static int build_action(int argc, char **argv, char *buf, size_t cap) {
     else if (streq(name, "input") || streq(name, "input-and-analyze")) cmd = "input";
     else if (streq(name, "key") || streq(name, "key-and-analyze")) cmd = "key";
     else if (streq(name, "scroll") || streq(name, "scroll-and-analyze")) cmd = "scroll";
+    else if (streq(name, "select-option")) cmd = "select_option";
     else return -1;
     int input = streq(cmd, "input"), scroll = streq(cmd, "scroll");
+    int select_option = streq(cmd, "select_option");
+    const char *choice = NULL, *choice_key = NULL;
     int first_flag = input ? 4 : 3;
     if (argc < first_flag || (input && argv[3][0] == '-')) return -1;
     const char *anchor = NULL, *until = NULL;
@@ -342,6 +345,11 @@ static int build_action(int argc, char **argv, char *buf, size_t cap) {
         if (i + 1 >= argc) return -1;
         const char *flag_name = argv[i], *value = argv[i + 1];
         if (streq(flag_name, "--from") && scroll && !anchor) anchor = value;
+        else if (select_option && !choice && (streq(flag_name, "--value") || streq(flag_name, "--label"))) {
+            if (!strncmp(value, "--", 2)) return -1;
+            choice_key = flag_name + 2;
+            choice = value;
+        }
         else if (streq(flag_name, "--until") && !until) until = value;
         else if (streq(flag_name, "--until-timeout") && !timeout) {
             if (decimal_arg(value, &timeout) || !timeout) return -1;
@@ -349,14 +357,14 @@ static int build_action(int argc, char **argv, char *buf, size_t cap) {
             if (decimal_arg(value, &poll) || !poll) return -1;
         } else return -1;
     }
-    if (!until && (timeout || poll)) return -1;
+    if ((!until && (timeout || poll)) || (select_option && !choice)) return -1;
 
     char target[256] = "", esc[4096], extra[4200] = "", verify[4300] = "";
-    if (streq(cmd, "tap") || input) anchor = argv[2];
+    if (streq(cmd, "tap") || input || select_option) anchor = argv[2];
     if (anchor && action_target(anchor, scroll, target, sizeof(target))) return -1;
     if (!streq(cmd, "tap")) {
-        const char *key = input ? "text" : scroll ? "direction" : "name";
-        if (json_escape(esc, sizeof(esc), argv[input ? 3 : 2]) != 0) return -1;
+        const char *key = choice_key ? choice_key : input ? "text" : scroll ? "direction" : "name";
+        if (json_escape(esc, sizeof(esc), choice ? choice : argv[input ? 3 : 2]) != 0) return -1;
         int n = snprintf(extra, sizeof(extra), "\"%s\":%s,", key, esc);
         if (n < 0 || (size_t)n >= sizeof(extra)) return -1;
     }
@@ -438,6 +446,7 @@ int main(int argc, char **argv) {
             "aua-fast — fast daemon client (no Python import)\n"
             "  aua-fast ping|analyze|devices|has <text>|tap <id>|key <name>|\n"
             "           input <id> <text>|swipe <dir>|wait [--for] <text>\n"
+            "  select-option <id> (--label <label>|--value <value>) [--until <terms>]\n"
             "  tap|click|input|key|scroll [--from id (scroll)] --until <terms>\n"
             "  [--until-timeout ms] [--until-poll ms]. AUA_FAST_COMPACT=1 for brief replies.\n"
             "Falls back to `aua` on PATH when the daemon is down.\n"

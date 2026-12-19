@@ -210,7 +210,9 @@ def test_fast_preserves_flags_and_does_not_guess_at_partial_numbers(aua_fast, tm
     assert result.stdout.splitlines()[1:] == args[1:]
 
 
-@pytest.mark.parametrize("command", ["tap", "click-and-analyze", "input", "key", "scroll-and-analyze"])
+@pytest.mark.parametrize(
+    "command", ["tap", "click-and-analyze", "input", "key", "scroll-and-analyze", "select-option"]
+)
 def test_fast_verified_actions_send_one_guarded_request(aua_fast, command):
     sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-verify.sock")
     seen = {}
@@ -220,6 +222,7 @@ def test_fast_verified_actions_send_one_guarded_request(aua_fast, command):
         "input": [handle, 'a quote " and \nnewline'],
         "key": ["ArrowRight"],
         "scroll-and-analyze": ["page-down", "--from", handle],
+        "select-option": [handle, "--value", ""],
     }
     args = values.get(command, [handle])
 
@@ -236,6 +239,9 @@ def test_fast_verified_actions_send_one_guarded_request(aua_fast, command):
     )
     assert proc.returncode == 0 and json.loads(proc.stdout)["await_outcome"] == "satisfied"
     op = "tap" if command.startswith("click") else command.split("-")[0]
+    if command == "select-option":
+        op = "select_option"
+        assert seen["args"]["value"] == ""
     assert seen["cmd"] == f"verify_{op}" and seen["compact"] is True
     assert seen["until"] == condition and seen["until_timeout"] == 2000 and seen["until_poll"] == 45
     assert seen["args"]["observe"] is True

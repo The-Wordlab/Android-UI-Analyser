@@ -363,11 +363,10 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "flags_apply": "flags_apply_and_analyze",
 }
 _ANALYZED_TOOL_BASES = {public: base for base, public in _ANALYZED_TOOL_NAMES.items()}
-_POST_ACTION_WAIT_TOOLS = frozenset({*_ANALYZED_TOOL_BASES, "app_launch_and_analyze"})
+_POST_ACTION_WAIT_TOOLS = frozenset({*_ANALYZED_TOOL_BASES, "app_launch_and_analyze", "select_option"})
 _OBSERVATION_TOOL_NAMES = frozenset(
     {
         *_POST_ACTION_WAIT_TOOLS,
-        "select_option",
         "await_and_analyze",
         "back_until_and_analyze",
         "session_start",
@@ -1341,7 +1340,7 @@ def _tool_definitions() -> list[types.Tool]:
                 "type": "object",
                 "properties": {"id": _ELEMENT_ID_PROP, "value": {"type": "string"},
                                "label": {"type": "string"}, "observe": _OBSERVE_PROP,
-                               "with_image": _WITH_IMAGE_PROP},
+                               "with_image": _WITH_IMAGE_PROP, **_UNTIL_PROPS},
                 "required": ["id"],
                 "oneOf": [{"required": ["value"], "not": {"required": ["label"]}},
                           {"required": ["label"], "not": {"required": ["value"]}}],
@@ -4155,6 +4154,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             _ordinal(args.get("id")), selector=_selector_from_args(args),
             value=args.get("value"), label=args.get("label"),
             observe=args.get("observe", True), with_image=img,
+            **({"_await_arrival": True} if args.get("until") else {}),
         ))
     if name == "input":
         return _dump(

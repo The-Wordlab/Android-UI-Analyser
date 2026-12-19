@@ -3142,7 +3142,8 @@ def select_option_cmd(
         selector = _selector(ident=ident, by=by, rid=rid, text=text, desc=desc, key=key, index=index, first=first)
         _emit(_route(engine, "select_option", element_id=_require_target("select-option", ident, selector),
                      selector=selector, value=value, label=label, observe=observe,
-                     with_image=_annotate_arg(with_image)), fmt)
+                     with_image=_annotate_arg(with_image),
+                     **({"_await_arrival": True} if _UNTIL is not None else {})), fmt)
     _run(ctx, go)
 
 
