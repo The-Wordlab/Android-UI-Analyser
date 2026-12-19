@@ -109,6 +109,25 @@ class WebRuntime(TargetRuntime):
             by=by,
         )
 
+    def find_texts(
+        self,
+        queries: Sequence[tuple[str, str]],
+        *,
+        match: MatchMode | str = MatchMode.contains,
+        ignore_case: bool = False,
+    ) -> list[Bounds | None]:
+        """One rendered frame per poll, including mixed presence/absence terms."""
+        if not queries:
+            return []
+        snapshot = web_tree.parse_snapshot(self.dump_hierarchy())
+        size = self.window_size()
+        return [
+            web_tree.find_in_snapshot(
+                snapshot, screen_size=size, query=query, match=match, ignore_case=ignore_case, by=by
+            )
+            for query, by in queries
+        ]
+
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
     ) -> str:

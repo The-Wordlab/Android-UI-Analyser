@@ -198,6 +198,21 @@ def find_bounds(
     ignore_case: bool = False,
     by: str = "text",
 ) -> Bounds | None:
+    return find_in_snapshot(
+        parse_snapshot(raw_tree), screen_size=screen_size, query=query, match=match,
+        ignore_case=ignore_case, by=by,
+    )
+
+
+def find_in_snapshot(
+    payload: dict[str, Any],
+    *,
+    screen_size: tuple[int, int],
+    query: str,
+    match: MatchMode | str,
+    ignore_case: bool,
+    by: str,
+) -> Bounds | None:
     field = (by or "text").lower()
     if field not in _BY_TOKENS:
         raise UsageError(
@@ -218,7 +233,6 @@ def find_bounds(
         subject = candidate.casefold() if ignore_case else candidate
         return subject == wanted if mode is MatchMode.exact else wanted in subject
 
-    payload = parse_snapshot(raw_tree)
     for node in payload["nodes"]:
         candidates: tuple[str | None, ...]
         if field in {"id", "rid"}:

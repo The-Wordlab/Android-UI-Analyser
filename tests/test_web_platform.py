@@ -329,8 +329,9 @@ def test_web_engine_reuses_the_shared_analysis_and_action_path(
     assert ("click", 100, 185) in connection.calls
 
 
-@pytest.mark.parametrize("action", ["tap", "input"])
-@pytest.mark.parametrize("surface", ["cli", "mcp"])
+@pytest.mark.parametrize("action,surface", [
+    ("tap", "cli"), ("click", "cli"), ("input", "cli"), ("tap", "mcp"), ("input", "mcp"),
+])
 def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatch, action, surface):
     from mcp.shared.memory import create_connected_server_and_client_session
     from typer.testing import CliRunner
@@ -392,7 +393,7 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
                 "500",
                 f"{action}-and-analyze",
                 "--rid",
-                "submit" if action == "tap" else "email",
+                "email" if action == "input" else "submit",
             ]
             if action == "input":
                 argv.append("fixture")
@@ -406,7 +407,7 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
                     build_server(engine)
                 ) as client:
                     args = {
-                        "rid": "submit" if action == "tap" else "email",
+                        "rid": "email" if action == "input" else "submit",
                         "until": "text:Arrived",
                         "until_timeout": 500,
                     }
@@ -832,3 +833,28 @@ def test_target_click_has_a_separate_budget_and_respects_explicit_settings(tmp_p
     assert platform.validate_options({"click_timeout_ms": 700})["click_timeout_ms"] == 700
     with pytest.raises(ConfigError):
         platform.validate_options({"click_timeout_ms": 0})
+
+
+def test_web_compound_queries_share_one_frame_and_refresh_each_poll(tmp_path: Path) -> None:
+    class MovingPage(FakeConnection):
+        reads = 0
+
+        def snapshot(self):
+            self.reads += 1
+            text = "Working" if self.reads == 1 else "Saved"
+            return super().snapshot().replace("Web fixture", text)
+
+    connection = MovingPage()
+    platform = _adapter(tmp_path, connection)
+    engine = Engine(_config(tmp_path), platform=platform)
+    try:
+        runtime = platform.runtime_capability("ui.query_batch", engine.device)
+        queries = [("Working", "text"), ("Saved", "text"), ("email", "rid"), ("Email", "desc")]
+        assert runtime.find_texts([]) == []
+        assert connection.reads == 0
+        assert [bool(b) for b in runtime.find_texts(queries)] == [True, False, True, True]
+        assert connection.reads == 1
+        assert [bool(b) for b in runtime.find_texts(queries)] == [False, True, True, True]
+        assert connection.reads == 2
+    finally:
+        engine.close()

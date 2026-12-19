@@ -16,6 +16,9 @@ notes, so you can check for a newer version — and read what changed — withou
 - The warm daemon honors explicit capture, screenshot, OCR, logging, memory
   and timing settings from `--config` and profiles. A different configuration
   can no longer silently inherit a previous session's observation settings.
+- `click-and-analyze` now takes the same verified path as `tap-and-analyze`.
+  Web actions check for their result sooner and evaluate combined UI conditions
+  against one browser snapshot per poll, including absence checks.
 
 ## [0.63.0] - 2026-12-19
 

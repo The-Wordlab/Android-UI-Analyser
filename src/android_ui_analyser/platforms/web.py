@@ -96,6 +96,7 @@ class WebPlatform(PlatformAdapter):
             "device.logs",
             "session.state",
             "ui.input",
+            "ui.query_batch",
             "ui.select",
             "ui.target_tap",
             "ui.read_deadline",

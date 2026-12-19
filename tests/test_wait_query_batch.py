@@ -173,3 +173,20 @@ def test_malformed_batch_is_an_explicit_error_not_false_absence(monkeypatch):
     with closing(make_batch_engine(runtime)) as engine, pytest.raises(DeviceError) as caught:
         engine.await_predicate("text:Ready,!rid:spinner", observe=False)
     assert caught.value.code == "invalid_platform_result"
+
+
+@pytest.mark.parametrize("direct,poll,expected", [(True, 500, 30), (True, 125, 125), (False, 500, 500)])
+def test_verified_action_samples_early_only_for_direct_default_poll(
+    monkeypatch, direct, poll, expected,
+):
+    runtime = BatchRuntime()
+    intervals = []
+    with closing(make_batch_engine(runtime)) as engine:
+        monkeypatch.setattr(engine.platform, "direct_arrival_wait", direct)
+        monkeypatch.setattr(engine, "_sleep_between_polls", lambda ms, deadline: intervals.append(ms))
+        monkeypatch.setattr(runtime, "find_text", lambda *args, **kwargs: (0, 0, 5, 5) if intervals else None)
+        result = engine.await_predicate(
+            "text:Ready", adopt_action=True, rich_ui=False, poll_ms=poll, observe=False
+        )
+    assert result.await_outcome == "satisfied"
+    assert intervals == [expected]

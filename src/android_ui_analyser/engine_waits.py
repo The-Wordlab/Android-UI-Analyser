@@ -1267,6 +1267,16 @@ def await_predicate(
     )
     stable_destination_identity: str | None = None
     stable_destination_checks = 0
+    stable_destination_since = 0.0
+    # A direct action skipped the normal settle. Look for positive UI evidence
+    # early, then back off. Fast probes must never make a transient intermediate
+    # screen qualify as a stable mismatch sooner than the ordinary poll would.
+    early_probes = (
+        (30, 55, 90, 150, 250)
+        if adopt_action and self.platform.direct_arrival_wait and poll_ms == 500
+        and all(term.by in {"text", "rid", "desc"} for term in terms)
+        else ()
+    )
 
     def snapshot() -> tuple[str, str]:
         if tree_device is None:
@@ -1496,7 +1506,8 @@ def await_predicate(
     origin = ("", "") if hierarchy_only else snapshot()
     deadline = read_budget.poll_deadline(started_at + max(0.0, timeout_ms / 1000.0))
     next_negative_rich_at = started_at
-    next_positive_rich_at = started_at
+    # Give a fast rendering path a chance before starting expensive visual enrichment.
+    next_positive_rich_at = started_at + min(0.20, (deadline - started_at) / 3) if early_probes else started_at
     negative_ui_terms = any(term.negated for term in ui_terms)
     checks = 0
     self._job_checkpoint()
@@ -1617,7 +1628,10 @@ def await_predicate(
                     else:
                         stable_destination_identity = identity
                         stable_destination_checks = 1
-                    if stable_destination_checks >= 2:
+                        stable_destination_since = time.monotonic()
+                    if stable_destination_checks >= 2 and (
+                        not early_probes or time.monotonic() - stable_destination_since >= 0.5
+                    ):
                         suggestions = self._arrival_predicate_suggestions(
                             destination,
                             action_baseline,
@@ -1694,7 +1708,8 @@ def await_predicate(
                 hierarchy_only=hierarchy_only,
                 capture_terms=terms,
             )
-        self._sleep_between_polls(max(10.0, float(poll_ms)), deadline)
+        interval = early_probes[checks - 1] if checks <= len(early_probes) else poll_ms
+        self._sleep_between_polls(max(10.0, float(interval)), deadline)
         if time.monotonic() < deadline:
             results = evaluate()
 

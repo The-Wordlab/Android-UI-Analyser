@@ -3001,6 +3001,7 @@ def has(
 # --------------------------------------------------------------------------- actions
 
 
+@app.command(name="click-and-analyze", cls=AnalyzeCommand)
 @app.command(name="tap-and-analyze", cls=AnalyzeCommand)
 def tap(
     ctx: typer.Context,
@@ -3247,51 +3248,6 @@ def target_cmd(
                 desc=selector.get("desc"),
                 index=selector.get("index"),
                 first=bool(selector.get("first")),
-            ),
-            fmt,
-        )
-
-    _run(ctx, go)
-
-
-@app.command(name="click-and-analyze", cls=AnalyzeCommand)
-def click_cmd(
-    ctx: typer.Context,
-    ident: str | None = typer.Argument(
-        None, metavar="[ID]", help="Element id to tap (alias of tap)."
-    ),
-    by: str | None = _SEL_BY,
-    rid: str | None = _SEL_RID,
-    text: str | None = _SEL_TEXT,
-    desc: str | None = _SEL_DESC,
-    key: str | None = _SEL_KEY,
-    index: int | None = _SEL_INDEX,
-    first: bool = _SEL_FIRST,
-    observe: bool = typer.Option(
-        True, "--observe/--no-observe", help="Also return the post-tap screen."
-    ),
-    with_image: str | None = typer.Option(
-        None,
-        "--with-image",
-        metavar="[PATH]",
-        help="Also save the raw screenshot; bare flag uses a timestamped default path.",
-        show_default=False,
-    ),
-) -> None:
-    """Alias of ``tap``."""
-
-    def go(engine: Engine, fmt: OutputFormat) -> None:
-        selector = _selector(
-            ident=ident, by=by, rid=rid, text=text, desc=desc, key=key, index=index, first=first
-        )
-        _emit(
-            _route(
-                engine,
-                "tap",
-                element_id=_require_target("tap", ident, selector),
-                selector=selector,
-                observe=observe,
-                with_image=_annotate_arg(with_image),
             ),
             fmt,
         )
