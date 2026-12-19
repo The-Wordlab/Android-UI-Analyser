@@ -2298,6 +2298,14 @@ class GuidingGroup(JournalGroup):
     place it will read anything — it carries the orientation block rather than a usage page.
     """
 
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        # The console entry point now has the actual Click tree. Reuse it for
+        # option discovery instead of constructing all commands again per flag.
+        if not args and kwargs.get("args") is None:
+            argv = alias_fields_on_actions(sys.argv[1:], root=self)
+            sys.argv[1:] = hoist_global_options(argv, root=self)
+        return super().main(*args, **kwargs)
+
     def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         # Typer renders help through rich straight to stdout rather than into `formatter`, so the
         # only way to page it is to catch what it wrote.
@@ -3093,6 +3101,7 @@ def tap(
                 selector=selector,
                 observe=observe,
                 with_image=_annotate_arg(with_image),
+                **({"_await_arrival": True} if _UNTIL is not None else {}),
             ),
             fmt,
         )
@@ -3563,6 +3572,7 @@ def input_cmd(
                 send_key=send,
                 observe=observe,
                 with_image=_annotate_arg(with_image),
+                **({"_await_arrival": True} if _UNTIL is not None else {}),
             ),
             fmt,
         )
@@ -12057,12 +12067,13 @@ _STATIC_GLOBAL_OPTS: dict[str, bool] = {  # name -> takes a value
 
 
 @lru_cache(maxsize=1)
-def _global_opts() -> dict[str, bool]:
+def _global_opts(root: click.Command | None = None) -> dict[str, bool]:
     try:
         import typer.main
 
         found = dict(_STATIC_GLOBAL_OPTS)
-        for param in typer.main.get_command(app).params:
+        command = root if root is not None else typer.main.get_command(app)
+        for param in command.params:
             takes_value = not getattr(param, "is_flag", False)
             for name in [*getattr(param, "opts", []), *getattr(param, "secondary_opts", [])]:
                 if name.startswith("--"):
@@ -12072,7 +12083,7 @@ def _global_opts() -> dict[str, bool]:
         return dict(_STATIC_GLOBAL_OPTS)
 
 
-def _defines_option(argv: list[str], name: str) -> bool:
+def _defines_option(argv: list[str], name: str, root: click.Command | None = None) -> bool:
     """Does the subcommand *argv* addresses declare *name* itself?
 
     Several commands legitimately reuse a global name for their own purpose - `emulator
@@ -12084,7 +12095,7 @@ def _defines_option(argv: list[str], name: str) -> bool:
         import click
         import typer.main
 
-        cmd: Any = typer.main.get_command(app)
+        cmd: Any = root if root is not None else typer.main.get_command(app)
         for token in argv:
             if token.startswith("-"):
                 break
@@ -12100,7 +12111,7 @@ def _defines_option(argv: list[str], name: str) -> bool:
         return True
 
 
-def _first_subcommand(head: list[str]) -> int | None:
+def _first_subcommand(head: list[str], root: click.Command | None = None) -> int | None:
     """Index of the subcommand token, skipping the *values* of value-taking globals.
 
     A bare "first token that does not start with `-`" scan lands on the value instead: in
@@ -12118,11 +12129,11 @@ def _first_subcommand(head: list[str]) -> int | None:
             return i
         base, eq, _ = tok.partition("=")
         # `--opt=value` carries its value inline; `--opt value` eats the next token.
-        i += 1 if eq or not _global_opts().get(base, False) else 2
+        i += 1 if eq or not _global_opts(root).get(base, False) else 2
     return None
 
 
-def alias_fields_on_actions(argv: list[str]) -> list[str]:
+def alias_fields_on_actions(argv: list[str], *, root: click.Command | None = None) -> list[str]:
     """`--fields` on an action means the global `--observe-fields`; accept it as that.
 
     `analyze --fields id,text` is how every caller learns to project element columns, so it is
@@ -12141,8 +12152,8 @@ def alias_fields_on_actions(argv: list[str]) -> list[str]:
     head, tail = argv[:end], argv[end:]
     if not any(a == "--fields" or a.startswith("--fields=") for a in head):
         return argv
-    start = _first_subcommand(head)
-    if start is None or _defines_option(head[start:], "--fields"):
+    start = _first_subcommand(head, root)
+    if start is None or _defines_option(head[start:], "--fields", root):
         return argv
     out: list[str] = []
     for arg in head:
@@ -12157,7 +12168,7 @@ def alias_fields_on_actions(argv: list[str]) -> list[str]:
     return out + tail
 
 
-def hoist_global_options(argv: list[str]) -> list[str]:
+def hoist_global_options(argv: list[str], *, root: click.Command | None = None) -> list[str]:
     """Move top-level options that were written after the subcommand to the front.
 
     `aua analyze --format json` is the single most repeated mistake in this project -
@@ -12174,18 +12185,18 @@ def hoist_global_options(argv: list[str]) -> list[str]:
     head, tail = argv[:end], argv[end:]
 
     # Everything before the first subcommand token is already global.
-    first_cmd = _first_subcommand(head)
+    first_cmd = _first_subcommand(head, root)
     if first_cmd is None:
         return argv
 
     hoisted: list[str] = []
     kept: list[str] = []
+    globals_ = _global_opts(root)
     i = 0
     while i < len(head):
         tok = head[i]
         base, eq, inline = tok.partition("=")
-        globals_ = _global_opts()
-        if i > first_cmd and base in globals_ and not _defines_option(head[first_cmd:], base):
+        if i > first_cmd and base in globals_ and not _defines_option(head[first_cmd:], base, root):
             takes_value = globals_[base]
             if eq:
                 hoisted.append(tok)
@@ -12313,7 +12324,6 @@ _install_command_accounting(app)
 
 def run() -> None:
     """Console-script entry point: tolerate misplaced global options, then dispatch."""
-    sys.argv[1:] = hoist_global_options(alias_fields_on_actions(sys.argv[1:]))
     app()
 
 

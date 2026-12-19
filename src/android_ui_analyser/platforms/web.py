@@ -83,6 +83,7 @@ def _positive_int(value: Any, *, field: str) -> int:
 class WebPlatform(PlatformAdapter):
     """One isolated or explicitly approved browser page normalized to AUA elements."""
 
+    direct_arrival_wait = True
     capabilities = frozenset(
         {
             "app.links",

@@ -74,8 +74,16 @@ class WebRuntime(TargetRuntime):
         return self._connection.snapshot()
 
     def screenshot(self) -> ScreenImage:
-        width, height = self.window_size()
-        return ScreenImage(self._connection.screenshot_png(), width=width, height=height)
+        # All web transports return CSS-sized PNGs. Read their header instead of
+        # asking the browser for a viewport that can resize before capture.
+        from io import BytesIO
+
+        from PIL import Image
+
+        png = self._connection.screenshot_png()
+        with Image.open(BytesIO(png)) as image:
+            width, height = image.size
+        return ScreenImage(png, width=width, height=height)
 
     def current_app(self) -> AppContext:
         parsed = urlsplit(self._connection.url)

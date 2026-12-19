@@ -377,6 +377,10 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
     connection = Connection()
     engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, connection))
     engine.config.daemon.enabled = False
+    settle_calls = []
+    monkeypatch.setattr(
+        engine, "_await_post_action_ready", lambda **kwargs: settle_calls.append(kwargs)
+    )
     try:
         if surface == "cli":
             monkeypatch.setattr(cli.GlobalOpts, "engine", lambda self: engine)
@@ -425,6 +429,9 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
         assert payload.get("ok"), payload
         assert payload["await_outcome"] == "satisfied", payload
         assert payload["observation_present"], payload
+        assert not settle_calls, "the arrival predicate already takes a fresh observation"
+        assert payload["change"]["node_count_before"] == 3
+        assert any(e.get("text") == "Arrived" for e in payload["observation"]["elements"])
         diagnostics = payload["observation"]["meta"]["browser_diagnostics"]
         assert diagnostics["status"] == "ok", diagnostics
         assert diagnostics["scope"] == "action"
@@ -434,6 +441,39 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
         assert sum(call[0] == "type" for call in connection.calls) == (action == "input")
     finally:
         engine.close()
+
+
+@pytest.mark.parametrize(
+    "labels,confirmed",
+    [
+        (["Arrived", "Arrived"], True),
+        (["Arrived", "Changed again"], False),
+        (["Loading", "Loading"], False),
+        (["Web fixture", "Web fixture"], False),
+    ],
+)
+def test_tree_confirmation_requires_new_stable_content(tmp_path, monkeypatch, labels, confirmed):
+    from android_ui_analyser.engine_observation import _confirmed_tree_change
+
+    connection = FakeConnection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, connection))
+    try:
+        engine.analyze(source="hierarchy", with_ocr=False)
+        before = engine._tree_fingerprint()
+        assert before
+        samples = iter([connection.snapshot().replace("Web fixture", text) for text in labels])
+        monkeypatch.setattr(connection, "snapshot", lambda: next(samples))
+        assert bool(_confirmed_tree_change(engine, before, 0, time.monotonic() + 1)) is confirmed
+    finally:
+        engine.close()
+
+
+def test_screenshot_size_comes_from_the_captured_frame(tmp_path: Path, monkeypatch) -> None:
+    connection = FakeConnection()
+    runtime = _adapter(tmp_path, connection).connect(URL)
+    monkeypatch.setattr(connection, "viewport_size", lambda: pytest.fail("redundant viewport read"))
+    frame = runtime.screenshot()
+    assert (frame.width, frame.height) == (360, 640)
 
 
 def test_web_runtime_routes_input_scroll_keys_and_links(tmp_path: Path) -> None:

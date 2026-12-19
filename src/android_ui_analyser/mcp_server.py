@@ -3820,6 +3820,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
+    await_arrival = internal_name in {"tap", "input"} and bool(args.get("until"))
     if internal_name is not None:
         name = internal_name
         args = {**args, "observe": True}
@@ -4104,6 +4105,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 selector=_selector_from_args(args),
                 observe=args.get("observe", True),
                 with_image=img,
+                **({"_await_arrival": True} if await_arrival else {}),
             )
         )
     if name == "select_option":
@@ -4122,6 +4124,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 send_key=args.get("send"),
                 observe=args.get("observe", True),
                 with_image=img,
+                **({"_await_arrival": True} if await_arrival else {}),
             )
         )
     if name == "swipe":

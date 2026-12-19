@@ -9,6 +9,28 @@ import pytest
 from android_ui_analyser import agent_run, cli
 
 
+def test_console_builds_the_command_tree_once_for_global_and_local_flags(monkeypatch, capsys):
+    import typer.main
+
+    original = typer.main.get_command
+    builds = []
+
+    def build(app):
+        builds.append(app)
+        return original(app)
+
+    monkeypatch.setattr(typer.main, "get_command", build)
+    monkeypatch.setattr(sys, "argv", [
+        "aua", "--platform", "web", "tap-and-analyze", "--fields", "id,text",
+        "--format", "json", "--until", "text:Ready", "--help",
+    ])
+    with pytest.raises(SystemExit) as finished:
+        cli.run()
+    assert finished.value.code == 0
+    assert "tap-and-analyze" in capsys.readouterr().out
+    assert builds == [cli.app]
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

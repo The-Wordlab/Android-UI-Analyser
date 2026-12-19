@@ -887,6 +887,7 @@ def tap(
     observe: bool = True,
     with_image: bool | str | None = None,
     _hierarchy_settle: bool = False,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     named = self._target(element_id, selector)
     # The label a caller names is often not the node that acts — see `_acting_target`.
@@ -915,8 +916,17 @@ def tap(
     cx, _ = self._tap_point(el, needle)
     _, cy = self._aim(el)
     step = self._step("tap", el)  # built pre-action: needs the cached package
-    with self._acting(_action_mark("tap", el), capture_pre_action=not _hierarchy_settle):
-        if el.source == Source.hierarchy and self.platform.supports("ui.target_tap"):
+    target_tap = el.source == Source.hierarchy and self.platform.supports("ui.target_tap")
+    # A target-aware click rechecks the live control before dispatch. When the
+    # caller is about to verify arrival, let that bounded wait take the final
+    # observation instead of first settling, capturing and discarding a screen.
+    defer = _await_arrival and target_tap and observe and self.platform.direct_arrival_wait
+    with self._acting(
+        _action_mark("tap", el),
+        capture_pre_action=not (_hierarchy_settle or defer),
+        prefetch=not defer,
+    ):
+        if target_tap:
             runtime = self.platform.runtime_capability("ui.target_tap", self.device)
             cx, cy = runtime.click_element(el, cx, cy)
         else:
@@ -928,6 +938,7 @@ def tap(
         ),
         observe,
         with_image,
+        defer_until=defer,
     )
 
 
@@ -1454,6 +1465,7 @@ def input_text(
     send_key: str | None = None,
     observe: bool = True,
     with_image: bool | str | None = None,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     if submit and send_key:
         raise UsageError(
@@ -1471,7 +1483,12 @@ def input_text(
     # (PRD §6b privacy; observe_action strips `text` defensively too).
     step = self._step("input", el, submit=submit or bool(send_key))
     before = el.text
-    with self._acting(_action_mark("input", el)):
+    # Submission and semantic send both inspect the immediate composer state.
+    defer = (
+        _await_arrival and observe and not submit and not send_key
+        and self.platform.direct_arrival_wait
+    )
+    with self._acting(_action_mark("input", el), capture_pre_action=not defer, prefetch=not defer):
         _input_runtime(self).input_text(cx, cy, text, clear=True, submit=submit)
     self._record_action_safe(step)
     verified = self._typed_text_landed(before, text, submit=submit)
@@ -1485,6 +1502,7 @@ def input_text(
         ),
         observe,
         with_image,
+        defer_until=defer and verified is not False,
     )
     if send_key:
         if verified is False:

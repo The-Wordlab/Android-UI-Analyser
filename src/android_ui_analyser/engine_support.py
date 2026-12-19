@@ -7,12 +7,31 @@ reads. Nothing here touches a device; nothing here may import ``engine`` or an `
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .errors import UsageError
 
+if TYPE_CHECKING:
+    from .schema import Element
+
 logger = logging.getLogger("android_ui_analyser.engine")
+
+
+def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
+    """Compare visible app labels and IDs using the same sample on both sides of an action."""
+    parts: list[str] = []
+    for element in elements:
+        if getattr(element, "window", None) == "system":
+            continue
+        rid = (element.resource_id or "").split("/")[-1]
+        label = (element.text or element.content_desc or "")[:40]
+        if rid or label:
+            parts.append(f"{rid}:{label}")
+            if len(parts) == 60:
+                break
+    return tuple(parts)
 
 
 _ASSIST_MAX_STEPS = 6  # bound on planner actions per recovery attempt (opt-in only)

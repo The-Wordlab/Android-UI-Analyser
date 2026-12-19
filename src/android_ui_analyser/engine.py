@@ -57,6 +57,7 @@ from .engine_support import (
     _ActionSite,
     _AwaitTerm,  # noqa: F401  (re-exported: imported from here by tests or sibling modules)
     _HandoverRefused,
+    _hierarchy_fingerprint,
     _label,
     _parse_await_terms,  # noqa: F401 (re-exported to command surfaces)
     logger,
@@ -2223,7 +2224,7 @@ class Engine:
 
     @contextlib.contextmanager
     def _acting(
-        self, label: str | None = None, *, capture_pre_action: bool = True
+        self, label: str | None = None, *, capture_pre_action: bool = True, prefetch: bool = True
     ) -> Iterator[None]:
         """Bracket a device interaction: open the log window, then drop the stale id cache.
 
@@ -2268,7 +2269,7 @@ class Engine:
         yield
         self._invalidate_cache()
         # Speculative dump while the UI is settling / the agent thinks.
-        if self.config.perf.prefetch or self.config.perf.predictive_prefetch:
+        if prefetch and (self.config.perf.prefetch or self.config.perf.predictive_prefetch):
             self._kick_hierarchy_prefetch()
 
     def _pre_action_snapshot(self) -> dict[str, Any] | None:
@@ -2358,15 +2359,7 @@ class Engine:
         cached = self._read_cache()
         if cached is None:
             return None
-        parts: list[str] = []
-        for e in cached.elements:
-            if getattr(e, "window", None) == "system":
-                continue
-            rid = (e.resource_id or "").split("/")[-1]
-            label = (e.text or e.content_desc or "")[:40]
-            if rid or label:
-                parts.append(f"{rid}:{label}")
-        return tuple(parts[:60]) if parts else None
+        return _hierarchy_fingerprint(cached.elements) or None
 
     _DISK_NOTE = (
         "read from the on-disk capture index, NOT from a live buffer: these are frames a "

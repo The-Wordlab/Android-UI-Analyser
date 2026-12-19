@@ -99,6 +99,9 @@ class PlatformAdapter(ABC):
     capabilities: ClassVar[frozenset[str]] = frozenset()
     # Opt in only when list_targets includes every target that connect can reach.
     exhaustive_target_inventory: ClassVar[bool] = False
+    # A live tree can be queried immediately after dispatch. The caller's
+    # explicit arrival condition can take the place of speculative settling.
+    direct_arrival_wait: ClassVar[bool] = False
 
     def __init__(self, config: Config) -> None:
         self.config = config

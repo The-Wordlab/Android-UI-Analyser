@@ -34,6 +34,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -284,9 +285,27 @@ def _windows_process_exists(pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
+def _linux_process(pid: int) -> tuple[str, int, int] | None:
+    """Read comm, parent and start ticks without launching ps on each lease check."""
+    if sys.platform != "linux" or pid <= 0:
+        return None
+    try:
+        # Field 2 is parenthesized and may itself contain spaces or parentheses.
+        raw = Path(f"/proc/{pid}/stat").read_bytes()
+        head, fields = raw.rsplit(b") ", 1)
+        name = head.split(b"(", 1)[1].decode(errors="replace")
+        tail = fields.split()  # Starts at field 3 (state), parent is 4 and start is 22.
+        return name, int(tail[1]), int(tail[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def _proc_name(pid: int) -> str:
     if _is_windows_host():
         return _windows_process_snapshot(pid)[0]
+    process = _linux_process(pid)
+    if process is not None:
+        return process[0].strip().rsplit("/", 1)[-1]
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "comm=", "-p", str(pid)],
@@ -300,6 +319,11 @@ def _proc_name(pid: int) -> str:
 def _proc_ppid(pid: int) -> int | None:
     if _is_windows_host():
         return _windows_process_snapshot(pid)[1]
+    if pid == os.getpid():
+        return os.getppid()
+    process = _linux_process(pid)
+    if process is not None:
+        return process[1]
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "ppid=", "-p", str(pid)],
@@ -315,6 +339,17 @@ def _proc_started(pid: int) -> str:
     """Process start time — pairs with the pid so reuse cannot alias two agents."""
     if _is_windows_host():
         return _windows_proc_started(pid)
+    process = _linux_process(pid)
+    if process is not None:
+        try:
+            # Keep the existing ps lstart suffix so a new client and an older
+            # daemon agree on the owner. Never cache a PID across checks.
+            with Path("/proc/stat").open("rb") as stats:
+                boot = next(int(line.split()[1]) for line in stats if line.startswith(b"btime "))
+            started = boot + process[2] // os.sysconf("SC_CLK_TCK")
+            return "".join(time.ctime(started).split())[-8:]
+        except (OSError, ValueError, IndexError, StopIteration, OverflowError, ZeroDivisionError):
+            pass
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "lstart=", "-p", str(pid)],

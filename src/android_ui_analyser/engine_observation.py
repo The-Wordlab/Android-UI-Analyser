@@ -12,13 +12,14 @@ from __future__ import annotations
 import contextlib
 import re
 import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from . import read_budget
-from .engine_support import _label, logger
-from .errors import AuaError
+from .engine_support import _hierarchy_fingerprint, _label, logger
+from .errors import AuaError, JobCancelledError
 from .memory import _id_tail
-from .schema import ActionResult, AnalyzeResult, AppContext
+from .schema import ActionResult, AnalyzeResult, AppContext, Element
 from .selectors import app_elements
 
 if TYPE_CHECKING:
@@ -473,6 +474,7 @@ def _observe(
     record_screen: bool = False,
     hierarchy_only: bool = False,
     adopt_action: bool = False,
+    defer_until: bool = False,
     finalize: bool = True,
 ) -> ActionResult:
     """Attach the post-action screen so callers skip a separate ``analyze`` round-trip.
@@ -491,7 +493,16 @@ def _observe(
         # when its final observation cannot finish inside the remaining budget.
         budget.check()
         budget.result = result
-    if observe:
+    if defer_until:
+        # The CLI/MCP wrapper immediately runs await_predicate(adopt_action=True).
+        # Compare its fresh frame against the original screen, without a second
+        # settle, prefetch or recording of an intermediate loading screen.
+        self._action_observation_baseline = self._pre_action_state
+        self._pre_action_state = None
+        self._pre_action_tree_fp = None
+        self._pre_action_sig = None
+        result.observation_present = False
+    elif observe:
         with contextlib.suppress(Exception):  # observation is a bonus; never fail the action
             # Read before the settle consumes the pre-action bookkeeping.
             if adopt_action:
@@ -1065,6 +1076,28 @@ def _note_empty_observation(self: Engine, result: ActionResult) -> ActionResult:
     return result
 
 
+def _confirmed_tree_change(
+    engine: Engine, before: tuple[str, ...], quiet_s: float, deadline: float,
+) -> int:
+    """Confirm a populated destination before polling screenshots on fast tree adapters."""
+    runtime = engine.platform.runtime_capability("ui.tree", engine.device)
+    compact = bool(engine.config.device.compressed_hierarchy)
+    first = engine.platform.dump_tree(runtime, compact=compact)
+    nodes = engine.platform.normalize_tree(
+        first, runtime.window_size(), geometry=runtime.display_geometry()
+    ).elements
+    after = _hierarchy_fingerprint(nodes)
+    added = len(set(after) - set(before))
+    if not added or len(after) < len(before) or _has_loading_indicator(nodes):
+        return 0
+    if time.monotonic() + quiet_s >= deadline:
+        return 0
+    engine._job_sleep(quiet_s)
+    # Compare the entire tree, including bounds, not only the label sample.
+    second = engine.platform.dump_tree(runtime, compact=compact)
+    return added if first == second and time.monotonic() < deadline else 0
+
+
 def _await_post_action_ready(
     self: Engine,
     *,
@@ -1104,6 +1137,21 @@ def _await_post_action_ready(
     t0 = time.monotonic()
     deadline = t0 + total_timeout_ms / 1000.0
     change_deadline = t0 + change_timeout_ms / 1000.0
+    if (
+        pre_tree and self.platform.direct_arrival_wait and self._last_action_kind == "tap"
+        and total_timeout_ms > max(settle_ms, 60)
+    ):
+        try:
+            added = _confirmed_tree_change(self, pre_tree, max(settle_ms, 60) / 1000, deadline)
+        except (JobCancelledError, read_budget.ReadDeadlineExceeded):
+            raise
+        except Exception:
+            added = 0  # A transient or unavailable tree still gets the regular pixel path.
+        if added:
+            return {
+                "changed": True, "masked": 0, "ms": int((time.monotonic() - t0) * 1000),
+                "timeout": False, "tree_added": added, "via": "hierarchy",
+            }
     changed = pre is None
     gs = imaging.GridSettle(streak=imaging.ANIMATION_STREAK)
     stable_since: float | None = None
@@ -1172,15 +1220,7 @@ def _await_post_action_ready(
                     (w, h),
                     geometry=tree_device.display_geometry(),
                 ).elements
-                parts: list[str] = []
-                for e in els:
-                    if getattr(e, "window", None) == "system":
-                        continue
-                    rid = (e.resource_id or "").split("/")[-1]
-                    label = (e.text or e.content_desc or "")[:40]
-                    if rid or label:
-                        parts.append(f"{rid}:{label}")
-                cur = tuple(parts[:60])
+                cur = _hierarchy_fingerprint(els)
                 if not cur:
                     pass
                 elif cur == pre_tree:
@@ -1270,7 +1310,11 @@ def _observation_is_loading(self: Engine, observation: AnalyzeResult | None) -> 
         return False
     if self._mapped_screen_state(observation) == "loading":
         return True
-    for element in observation.elements:
+    return _has_loading_indicator(observation.elements)
+
+
+def _has_loading_indicator(elements: Iterable[Element]) -> bool:
+    for element in elements:
         kind = (element.type or "").casefold()
         if kind.endswith("progressbar"):
             return True

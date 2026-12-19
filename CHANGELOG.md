@@ -11,6 +11,17 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Web taps and simple text entry with an explicit arrival condition now wait for
+  that condition directly. Ordinary web taps can confirm a stable change with
+  two matching trees. AUA still checks the target before clicking, captures fresh
+  evidence, and falls back to pixel checks for ambiguous transitions.
+- Web reads use the viewport and title from the same DOM snapshot. Screenshots
+  report their own dimensions even if the window resizes during capture.
+- The CLI builds its command list once per invocation. Linux agents use procfs
+  for lease ownership checks, including on minimal images without `ps`.
+
 ## [0.61.0] - 2026-12-19
 
 ### Fixed

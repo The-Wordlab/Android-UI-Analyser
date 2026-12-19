@@ -942,6 +942,7 @@ class PlaywrightConnection:
             self._ensure_active_page()
             top = self._page
             viewports: dict[int, _FrameViewport | None] = {id(top.main_frame): _FrameViewport()}
+            main: dict[str, Any] = {}
 
             for frame in list(top.frames):
                 try:
@@ -949,6 +950,9 @@ class PlaywrightConnection:
                     if view is None:
                         continue
                     payload = dict(_read(frame, "evaluate", _DOM_SNAPSHOT_SCRIPT, view.clip))
+                    if frame is top.main_frame:
+                        main = payload
+                    frame_url = self._safe_url(str(frame.url))
                     base = len(merged)
                     for node in payload.get("nodes") or []:
                         item = dict(node)
@@ -957,7 +961,7 @@ class PlaywrightConnection:
                             item["bounds"] = view.project(bounds)
                         parent = item.get("parent")
                         item["parent"] = base + int(parent) if isinstance(parent, int) else None
-                        item["frame_url"] = self._safe_url(str(frame.url))
+                        item["frame_url"] = frame_url
                         merged.append(item)
                         if isinstance(bounds, list) and len(bounds) == 4:
                             bindings.append(TapBinding(node, item["bounds"], frame, view.clip))
@@ -970,11 +974,15 @@ class PlaywrightConnection:
                         f"could not inspect frame: {exc}",
                         url=getattr(frame, "url", None),
                     )
+            # The main frame reports both fields with the nodes. A second pair of
+            # protocol calls can mix a new document's title or size into this tree.
+            title = main.get("title")
+            viewport = main.get("viewport")
             payload = {
                 "format": "aua-web-dom/1",
                 "url": str(top.url),
-                "title": _read(top, "title"),
-                "viewport": self._snapshot_viewport(),
+                "title": title if isinstance(title, str) else _read(top, "title"),
+                "viewport": viewport if isinstance(viewport, dict) else self._snapshot_viewport(),
                 "nodes": merged,
             }
             self._tap_bindings = bindings

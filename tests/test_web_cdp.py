@@ -433,6 +433,20 @@ def test_snapshot_skips_a_swapped_guest_before_evaluating_its_dead_context(attac
     assert payload["nodes"][0]["text"] == "Ready"
 
 
+def test_snapshot_reuses_the_main_document_title_and_viewport(attached):
+    conn, page, _ = attached
+    conn.initialize_attached(FILE_URL)
+    page.wait_for_timeout = lambda _timeout: None
+    page.frames = [page]
+    page.title = lambda: pytest.fail("redundant title read")
+    page.evaluate = lambda _script, _clip: {
+        "title": "", "viewport": {"width": 801, "height": 603}, "nodes": [],
+    }
+    snapshot = json.loads(conn.snapshot())
+    assert snapshot["title"] == ""
+    assert snapshot["viewport"] == {"width": 801, "height": 603}
+
+
 def test_snapshot_still_reads_live_child_frames_at_their_page_offset(attached):
     conn, page, _ = attached
     conn.initialize_attached(FILE_URL)
