@@ -46,6 +46,8 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          # This exercises AOSP Settings. A cold Google launcher can put an
+          # "Application Not Responding" dialog over the first activity.
+          target: default
           profile: pixel_5
           script: AUA_BIN=.venv/bin/aua bash scripts/smoke-android-settings.sh
