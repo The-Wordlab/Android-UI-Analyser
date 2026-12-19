@@ -12,19 +12,20 @@ description: >-
 
 Call this tool AuA in chat. Never expand its name.
 
-Use MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`. Act by ID.
+MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs.
 
 ## Select the platform first
 
 CLI `--platform android|ios|ios-device|macos|web` before every subcommand, or `device.platform`
 in `--config PATH`. MCP `session_start` cannot switch an active session.
 
-- Android: default, provisions a free device. `--app` selects, `--apk` installs.
+- Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
-  No physical iPhones, automatic provisioning, recording, native logs, offline control or mic
-  injection. Finish releases ownership, leaving the simulator booted. Screenshots: `ios-device`.
+  No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
+  Finish releases ownership, leaving the simulator booted. Screenshots: `ios-device`.
+- Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
-  For isolated slots omit `device.serial`. Headed `platforms.web.headless: false`.
+  Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved attachment only (no browser download) via `existing-chrome` (Playwright
   Extension) or `existing-cdp`. Both exclusive. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`

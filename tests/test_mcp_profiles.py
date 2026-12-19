@@ -47,6 +47,7 @@ def test_full_profile_preserves_the_entire_catalogue_and_instructions(profile):
 
 def test_web_profile_is_exact_and_preserves_schemas():
     expected = {
+        "desktop_access",
         "configure",
         "session_start",
         "session_progress",
@@ -449,3 +450,58 @@ def test_compact_action_puts_the_verified_result_and_nested_control_before_the_p
     assert compact_result({**data, "note": "Check for conflicts."})["note"] == "Check for conflicts."
     data["observation_contract"]["reusable"] = False
     assert compact_result(data)["capture_evidence"] == data["capture_evidence"]
+
+
+@pytest.mark.parametrize("profile", list(ToolProfile))
+def test_local_access_does_not_switch_or_read_the_active_device(profile, monkeypatch):
+    engine = _engine()
+    original_platform, original_device = engine.platform, engine._device
+    requested = []
+
+    def check(*, request=False):
+        requested.append(request)
+        return {"ok": False, "status": "cancelled" if request else "missing"}
+
+    monkeypatch.setattr(engine, "desktop_access", check)
+    monkeypatch.setattr(engine, "begin_device_use", lambda: pytest.fail("desktop touched device"))
+    server = mcp_server.build_server(engine, tool_profile=profile)
+    assert "desktop_access()" in server.instructions
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            assert tools["desktop_access"].inputSchema["properties"].keys() == {"request"}
+            for args, status in (({}, "missing"), ({"request": True}, "cancelled")):
+                result = await client.call_tool("desktop_access", args)
+                assert not result.isError and json.loads(result.content[0].text)["status"] == status
+            for invalid in ({"request": "true"}, {"message": "page-provided"}, {"app": "unknown"}):
+                result = await client.call_tool("desktop_access", invalid)
+                assert result.isError
+
+    try:
+        anyio.run(run)
+        assert requested == [False, True]
+        assert engine.platform is original_platform and engine._device is original_device
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize("profile", list(ToolProfile))
+@pytest.mark.parametrize("env", ["AUA_MCP_PUBLIC_URL", "AUA_REMOTE_WORKSPACE"])
+def test_remote_access_is_never_listed_or_dispatched(profile, monkeypatch, env):
+    engine = _engine()
+    monkeypatch.setattr(engine, "desktop_access", lambda **kw: pytest.fail("remote desktop check"))
+    monkeypatch.setenv(env, "remote")
+    server = mcp_server.build_server(engine, tool_profile=profile)
+    assert "desktop_access" not in server.instructions
+
+    async def run():
+        async with create_connected_server_and_client_session(server) as client:
+            assert "desktop_access" not in {t.name for t in (await client.list_tools()).tools}
+            result = await client.call_tool("desktop_access", {"request": True})
+            assert result.isError and "tool_profile_unavailable" in result.content[0].text
+
+    try:
+        anyio.run(run)
+    finally:
+        engine.close()

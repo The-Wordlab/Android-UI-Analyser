@@ -18,8 +18,8 @@ All three paths return the same AuA elements and action observations. CDP attach
 transport within web support. Other desktop wrappers and embedded WebViews need a compatible
 automation adapter; rendering HTML alone does not make them attachable. Native dialogs, custom
 app URL schemes and guest WebView targets are outside the current CDP contract. On a Mac,
-[`--platform macos`](macos.md) reaches what the page cannot: Chrome's own pages, file pickers and
-system permission prompts.
+check `desktop_access()` for native pickers in a visible app. Ask before opening setup or
+driving the [named Mac window](macos.md). Never repeat an uncertain web click on the desktop.
 
 ## Install and start
 

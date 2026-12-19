@@ -365,6 +365,13 @@ class Engine:
     def _connect_target(self, target_id: str | None) -> TargetRuntime:
         return self.platform.validate_runtime(self.platform.connect(target_id))
 
+    def desktop_access(self, *, request: bool = False, platform: str = "macos") -> dict[str, Any]:
+        """Check the named local desktop without changing the current device or session."""
+        selected = self._platform
+        if selected is None or selected.name != platform:
+            selected = self._platform_factory.create(platform)
+        return selected.capability("desktop_access").check(request=request)
+
     def _list_targets(self) -> list[DiscoveredTarget]:
         return self.platform.list_targets()
 

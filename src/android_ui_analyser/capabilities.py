@@ -440,6 +440,12 @@ REMOTE_FILES_INSTRUCTION = (
 )
 
 
+DESKTOP_INSTRUCTION = (
+    "For native Mac controls outside the page, check desktop_access() locally. "
+    "Ask before setup or desktop control. Never retry an uncertain web action on the desktop."
+)
+
+
 def render_mcp_instructions(*, remote: bool = False) -> str:
     """Short initialization contract for agents that never see shell help or a skill.
 
@@ -496,6 +502,6 @@ def render_mcp_instructions(*, remote: bool = False) -> str:
         "prior scales at session_finish. Use capture_sheet for a bounded timestamped PNG "
         "timeline without ffmpeg. "
         "Unsafe or destructive effects require explicit authorization. "
-        + (REMOTE_FILES_INSTRUCTION + " " if remote else host_credentials)
+        + (REMOTE_FILES_INSTRUCTION + " " if remote else DESKTOP_INSTRUCTION + " " + host_credentials)
         + "capabilities(goal) provides progressive discovery for uncommon tasks."
     )

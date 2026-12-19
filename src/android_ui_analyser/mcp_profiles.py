@@ -15,6 +15,7 @@ class ToolProfile(str, Enum):
 # Keep reusable navigation and memory alongside the basic browser interaction loop.
 WEB_TOOL_NAMES = frozenset(
     {
+        "desktop_access",
         "configure",
         "session_start",
         "session_progress",
@@ -87,6 +88,7 @@ WEB_INSTRUCTIONS = (
 # Keep the verified action loop, replay, memory and recovery. No new tool becomes
 # callable merely by adding it to the full catalogue.
 COMPACT_WEB_TOOLS = frozenset({
+    "desktop_access",
     "session_start", "session_progress", "session_finish", "session_review",
     "analyze_screen", "inspect", "screenshot", "tap_and_analyze", "input_and_analyze",
     "select_option", "key_and_analyze", "scroll_and_analyze", "scroll_to_and_analyze",

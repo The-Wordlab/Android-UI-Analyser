@@ -79,6 +79,7 @@ class FakeMac:
         self.failures: dict[str, dict[str, Any]] = {}
         self.permissions = {"Screen Recording": True, "Accessibility": True}
         self.frame_overrides: dict[str, Any] = {}
+        self.choice = "cancel"
 
     # -- the seam --------------------------------------------------------------------------
 
@@ -96,6 +97,8 @@ class FakeMac:
             return self._ok(argv, b"27.2.1\n")
         if tool == "open":
             return self._ok(argv)
+        if tool == "osascript":
+            return self._ok(argv, (self.choice + "\n").encode())
         if tool == "pbcopy":
             self.clipboard = (input_bytes or b"").decode()
             return self._ok(argv)
@@ -121,7 +124,7 @@ class FakeMac:
     def _peekaboo(self, argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
         if args == ("--version",):
             return self._ok(argv, b"Peekaboo 4.9.10\n")
-        assert args[-1] == "--json", args
+        assert args[-2:] == ("--no-remote", "--json"), args
         command = " ".join(args[:2])
         if command in self.failures:
             return self._error(argv, self.failures[command])
@@ -139,7 +142,7 @@ class FakeMac:
             return self._reply(argv, {"apps": [{"bundle_id": self.frontmost, "is_active": True}]})
         if command in {"app launch", "app quit"}:
             return self._reply(argv, {})
-        if command == "permissions --json":
+        if args[0] == "permissions":
             entries = [
                 {"name": name, "isGranted": granted} for name, granted in self.permissions.items()
             ]
@@ -289,7 +292,7 @@ def mac(monkeypatch: pytest.MonkeyPatch) -> FakeMac:
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: pytest.fail(f"real process invoked: {a!r}")
     )
-    monkeypatch.setattr("android_ui_analyser.platforms.macos.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
     monkeypatch.setattr("shutil.which", lambda name: f"/fake/bin/{name}")
     return FakeMac()
 
@@ -765,7 +768,7 @@ def test_web_errors_suggest_the_mac_only_when_peekaboo_is_there(
     monkeypatch.setattr("shutil.which", lambda name: "/fake/bin/peekaboo")
     assert "--platform macos" in macos_fallback_hint()
 
-    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("android_ui_analyser.platforms.macos_tools._installed_helper", lambda: None)
     assert macos_fallback_hint() == ""
 
 
@@ -773,6 +776,7 @@ def test_doctor_fix_opens_the_settings_pane_of_a_missing_permission(
     tmp_path: Path, mac: FakeMac
 ) -> None:
     mac.permissions["Screen Recording"] = False
+    mac.choice = "Screen Recording"
 
     report = _adapter(tmp_path, mac).doctor_fix()
 
@@ -781,3 +785,90 @@ def test_doctor_fix_opens_the_settings_pane_of_a_missing_permission(
         "open", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     )
     assert "Accessibility is already granted" in report["skipped"]
+    assert report["access"]["ok"] is False
+    assert report["access"]["status"] == "settings_opened"
+
+
+def test_approval_is_local_explicit_and_never_grants_access(tmp_path: Path, mac: FakeMac) -> None:
+    mac.permissions = {"Screen Recording": False, "Accessibility": False}
+    service = _adapter(tmp_path, mac).capability("desktop_access")
+    assert service.check()["status"] == "missing"
+    assert not mac.argv_of("osascript")
+    mac.choice = "Accessibility"
+    result = service.check(request=True)
+    assert result["status"] == "settings_opened" and not result["ok"]
+    assert result["pane"] == "accessibility"
+    assert mac.argv_of("osascript") == [("osascript", "-", "Accessibility", "Screen Recording")]
+    assert mac.argv_of("open") == [
+        ("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    ]
+    assert b'default button "Cancel"' in next(iter(mac.inputs.values()))
+    assert service.check()["status"] == "missing"
+    mac.permissions = {"Screen Recording": True, "Accessibility": True}
+    assert service.check(request=True)["status"] == "ready"
+    assert len(mac.argv_of("osascript")) == 1
+    assert not mac.argv_of("peekaboo", "permissions", "request")
+    assert not mac.argv_of("peekaboo", "see")
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected"),
+    [
+        ("cancel", "cancelled"),
+        ("timeout", "timed_out"),
+        ("Screen Recording", "setup_unavailable"),
+        ("open https://example.invalid", "setup_unavailable"),
+    ],
+)
+def test_setup_ignores_every_reply_except_a_missing_permission(
+    tmp_path: Path,
+    mac: FakeMac,
+    choice: str,
+    expected: str,
+) -> None:
+    mac.permissions["Accessibility"] = False
+    mac.choice = choice
+    result = _adapter(tmp_path, mac).doctor_fix()
+    assert not result["fixed"] and not result["access"]["ok"]
+    assert result["access"]["status"] == expected
+    assert mac.argv_of("osascript") == [("osascript", "-", "Accessibility")]
+    assert not mac.argv_of("open")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {},
+        {"Accessibility": True},
+        {"Accessibility": "false", "Screen Recording": True},
+        {"Accessibility": True, "Screen Recording": True, "Screen & System Audio Recording": False},
+    ],
+)
+def test_unverified_permissions_are_never_assumed_or_prompted(
+    tmp_path: Path, mac: FakeMac, broken: dict[str, Any]
+) -> None:
+    mac.permissions = broken
+    adapter = _adapter(tmp_path, mac)
+    assert not all(check["ok"] for check in adapter.doctor_checks().values())
+    report = adapter.doctor_fix()
+    assert report["access"]["status"] == "unknown"
+    assert "unknown" in report["access"]["permissions"].values()
+    assert not mac.argv_of("osascript") and not mac.argv_of("open")
+
+
+@pytest.mark.parametrize("env", ["AUA_MCP_PUBLIC_URL", "AUA_REMOTE_WORKSPACE"])
+def test_remote_servers_cannot_even_check_host_access(
+    tmp_path: Path, mac: FakeMac, monkeypatch: pytest.MonkeyPatch, env: str
+) -> None:
+    adapter = _adapter(tmp_path, mac)
+    monkeypatch.setenv(env, "remote")
+    for action in (
+        adapter.doctor_checks,
+        adapter.doctor_fix,
+        adapter.connect,
+        adapter.list_targets,
+    ):
+        with pytest.raises(UsageError) as exc:
+            action()
+        assert exc.value.code == "desktop_local_only"
+    assert not mac.calls

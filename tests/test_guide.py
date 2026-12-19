@@ -334,6 +334,7 @@ def test_skill_routes_platforms_before_session_start_without_promising_ios_parit
     assert "booted simulator" in ios and "--no-provision-target" in ios
     assert "No physical iPhones, automatic" in ios
     assert "leaving the simulator booted" in ios
+    assert "desktop_access()" in skill and "Ask before setup or control" in skill
     web = skill.split("- Web:", 1)[1].split("## Operating loop", 1)[0]
     assert "platforms.web.url" in web and "omit `device.serial`" in web
     assert "existing-chrome" in web and "existing-cdp" in web

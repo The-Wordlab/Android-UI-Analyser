@@ -7,11 +7,14 @@ acts in the background, the way adb serves Android and AXe serves the iOS simula
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 from ..errors import DeviceError, InterruptedInputError
+from ..mcp_http import PUBLIC_URL_ENV, WORKSPACE_ENV
 from .ios_tools import CommandResult, CommandRunner
 
 PEEKABOO_INSTALL_HINT = (
@@ -25,6 +28,26 @@ ACCESS_HINT = (
 _INPUT = frozenset({"click", "type", "press", "scroll"})
 
 
+def _installed_helper() -> str | None:
+    """GUI clients often start without the shell's Homebrew paths."""
+    on_path = shutil.which("peekaboo")
+    if on_path or sys.platform != "darwin":
+        return on_path
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    for candidate in (
+        Path("/opt/homebrew/bin/peekaboo"),
+        Path("/usr/local/bin/peekaboo"),
+        data / "android-ui-analyser/tools/peekaboo/peekaboo",
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def remote_host() -> bool:
+    return bool(os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV))
+
+
 def _interrupted() -> InterruptedInputError:
     return InterruptedInputError(
         "Mac input may have reached its target. The result is unconfirmed.",
@@ -35,11 +58,11 @@ def _interrupted() -> InterruptedInputError:
 def macos_fallback_hint() -> str:
     """Point at --platform macos when this Mac can already run it, else say nothing."""
 
-    if sys.platform != "darwin" or shutil.which("peekaboo") is None:
+    if sys.platform != "darwin" or remote_host() or _installed_helper() is None:
         return ""
     return (
-        " Chrome's own pages, system dialogs and file pickers are reachable through "
-        "`aua --platform macos` (set platforms.macos.app: com.google.Chrome)."
+        " For native Chrome controls or file pickers, check desktop_access() or "
+        "`aua --platform macos doctor` locally. Ask before switching to the named app."
     )
 
 
@@ -52,7 +75,7 @@ class MacTools:
     def resolve_peekaboo(self) -> str:
         if self._resolved:
             return self._resolved
-        path = self._peekaboo_path or shutil.which("peekaboo")
+        path = self._peekaboo_path or _installed_helper()
         if not path:
             raise DeviceError(
                 "Peekaboo is not installed", code="peekaboo_missing", hint=PEEKABOO_INSTALL_HINT
@@ -70,7 +93,9 @@ class MacTools:
 
         command = args[0]
         try:
-            result = self.run(self.resolve_peekaboo(), *args, "--json", timeout_s=timeout_s)
+            result = self.run(
+                self.resolve_peekaboo(), *args, "--no-remote", "--json", timeout_s=timeout_s
+            )
         except DeviceError as exc:
             if exc.code != "ios_tool_timeout":
                 raise
@@ -123,7 +148,12 @@ class MacTools:
         return data if isinstance(data, dict) else {}
 
     def version(self) -> str:
-        return self.run(self.resolve_peekaboo(), "--version", timeout_s=10.0).text.strip()
+        result = self.run(self.resolve_peekaboo(), "--version", timeout_s=4.0)
+        if not result.ok or not result.text.strip():
+            raise DeviceError(
+                "Peekaboo could not start.", code="peekaboo_failed", hint=PEEKABOO_INSTALL_HINT
+            )
+        return result.text.strip()
 
     def macos_version(self) -> str | None:
         result = self.run("sw_vers", "-productVersion", timeout_s=5.0)

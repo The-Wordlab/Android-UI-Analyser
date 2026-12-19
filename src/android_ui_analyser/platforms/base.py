@@ -33,6 +33,7 @@ from .runtime import TargetRuntime
 from .services import (
     CAPABILITY_METHODS,
     PROXY,
+    DesktopAccessService,
     LegacyProxyService,
     TargetSupervisionService,
     VirtualTargetsService,
@@ -609,6 +610,9 @@ class PlatformAdapter(ABC):
         self,
         capability: Literal["target_supervision"],
     ) -> TargetSupervisionService: ...
+
+    @overload
+    def capability(self, capability: Literal["desktop_access"]) -> DesktopAccessService: ...
 
     @overload
     def capability(self, capability: str) -> Any: ...

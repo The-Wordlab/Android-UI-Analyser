@@ -1335,13 +1335,15 @@ navigation. The screenshot preserves the screen currently open on the phone.
 
 ## Mac apps
 
-The built-in `macos` platform drives any app on this Mac through
-[Peekaboo](https://github.com/openclaw/Peekaboo), in the background: the cursor does not move and
-your front app stays in front.
+The local `macos` platform uses [Peekaboo](https://github.com/openclaw/Peekaboo) for native
+windows. Check `desktop_access()` in any local MCP profile. With the user's permission,
+`desktop_access(request=true)` shows a dialog for missing access. Only the user grants access
+in Settings. Recheck before continuing. These tools stay off remote HTTP servers.
 
 ```bash
 brew install openclaw/tap/peekaboo
 aua --platform macos doctor                       # Peekaboo, Screen Recording, Accessibility
+aua --platform macos doctor --fix                 # ask which missing permission to review
 aua --platform macos app launch com.apple.TextEdit
 aua --platform macos analyze
 aua --platform macos tap-and-analyze --rid NewDocumentButton
@@ -1351,8 +1353,8 @@ aua --platform macos key-and-analyze cmd+o
 When a sheet or a macOS permission prompt opens, `analyze` shows it instead of the window. Agents
 press a prompt's decline button on their own and press Allow only with
 `platforms.macos.allow_os_prompts: true`. They never type into password prompts and never drive
-terminals or agent apps. It is also the way out when `--platform web` cannot reach something:
-Chrome's own pages, file pickers and system prompts. Details: [docs/macos.md](docs/macos.md).
+terminals, agent apps or System Settings. Use a named, approved app for native pickers.
+See [Mac controls and setup](docs/macos.md).
 
 ## Web browsers
 

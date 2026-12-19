@@ -8,30 +8,25 @@ frontmost app. Peekaboo needs Screen Recording and Accessibility for the process
 
 from __future__ import annotations
 
-import os
-import platform
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..config import Config
-from ..errors import ConfigError, DeviceError, UsageError
-from ..mcp_http import PUBLIC_URL_ENV
+from ..errors import ConfigError, DeviceError
 from ..providers.base import ScreenImage
 from ..schema import TargetInfo, TargetStatus
 from . import macos_tree
 from .base import DiscoveredTarget, NormalizedTree, PlatformAdapter
 from .geometry import DisplayGeometry
 from .ios_tools import CommandRunner, HostCommandRunner
+from .macos_access import MacAccess, require_local
 from .macos_runtime import MacRuntime
-from .macos_tools import PEEKABOO_INSTALL_HINT, MacTools
+from .macos_tools import MacTools
 from .registry import register_platform
 from .runtime import TargetRuntime
+from .services import DESKTOP_ACCESS
 
 TARGET_ID = "mac"
-_PERMISSION_PANES = {
-    "Screen Recording": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-    "Accessibility": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-}
 
 
 @register_platform("macos")
@@ -41,6 +36,7 @@ class MacPlatform(PlatformAdapter):
     direct_arrival_wait = True
     capabilities = frozenset(
         {
+            DESKTOP_ACCESS,
             "app.lifecycle",
             "app.links",
             "device.clipboard",
@@ -87,9 +83,17 @@ class MacPlatform(PlatformAdapter):
             self._tools = MacTools(self._runner, peekaboo_path=self.options.get("peekaboo_path"))
         return self._tools
 
+    def load_capability(self, capability: str) -> Any | None:
+        if capability == DESKTOP_ACCESS:
+            return self.access
+        return super().load_capability(capability)
+
+    @property
+    def access(self) -> MacAccess:
+        return MacAccess(self.tools)
+
     def prepare_host(self) -> None:
-        if platform.system() != "Darwin":
-            raise DeviceError("--platform macos runs only on a Mac", code="unsupported_host")
+        require_local()
         self.tools.resolve_peekaboo()
 
     def list_targets(self) -> list[DiscoveredTarget]:
@@ -106,12 +110,6 @@ class MacPlatform(PlatformAdapter):
         ]
 
     def connect(self, target_id: str | None = None) -> TargetRuntime:
-        if os.environ.get(PUBLIC_URL_ENV):
-            raise UsageError(
-                "the macOS platform drives the server's own desktop, which aua mcp --http "
-                "does not share",
-                hint="Run aua mcp on your own Mac to test Mac apps.",
-            )
         self.prepare_host()
         if target_id not in (None, TARGET_ID):
             raise DeviceError(
@@ -153,52 +151,11 @@ class MacPlatform(PlatformAdapter):
         checks: dict[str, Any] = {
             "platform": {"ok": True, "detail": self.name, "capabilities": sorted(self.capabilities)}
         }
-        try:
-            path = self.tools.resolve_peekaboo()
-            checks["peekaboo"] = {"ok": True, "detail": f"{path} ({self.tools.version()})"}
-        except DeviceError as exc:
-            checks["peekaboo"] = {"ok": False, "detail": exc.message, "hint": exc.hint}
-            return checks
-        try:
-            permissions = (
-                self.tools.peekaboo("permissions", timeout_s=15.0).get("permissions") or []
-            )
-        except DeviceError as exc:
-            checks["permissions"] = {"ok": False, "detail": exc.message, "hint": exc.hint}
-            return checks
-        for entry in permissions:
-            name = str(entry.get("name") or "")
-            if name not in _PERMISSION_PANES:
-                continue
-            granted = bool(entry.get("isGranted"))
-            check: dict[str, Any] = {"ok": granted, "detail": "granted" if granted else "missing"}
-            if not granted:
-                check["hint"] = (
-                    f"Turn on {name} for the app that runs AuA (your terminal or agent host): "
-                    f"`open '{_PERMISSION_PANES[name]}'`, then restart that app."
-                )
-            checks[name.lower().replace(" ", "_")] = check
+        checks.update(self.access.checks())
         return checks
 
     def doctor_fix(self) -> dict[str, Any]:
-        """Open the Settings pane for each missing permission; installing stays with the person."""
-
-        fixed: list[dict[str, Any]] = []
-        skipped: list[str] = []
-        checks = self.doctor_checks()
-        if not checks["peekaboo"]["ok"]:
-            return {"fixed": fixed, "skipped": [PEEKABOO_INSTALL_HINT]}
-        for name, pane in _PERMISSION_PANES.items():
-            check = checks.get(name.lower().replace(" ", "_"))
-            if check is None or check["ok"]:
-                skipped.append(f"{name} is already granted")
-                continue
-            result = self.tools.run("open", pane, timeout_s=10.0)
-            step = {"command": f"open '{pane}'", "ok": result.returncode == 0}
-            if result.returncode != 0:
-                step["detail"] = result.error_text
-            fixed.append({"tool": f"the {name} settings pane (turn it on there)", "steps": [step]})
-        return {"fixed": fixed, "skipped": skipped}
+        return self.access.fix()
 
 
 __all__ = ["TARGET_ID", "MacPlatform"]

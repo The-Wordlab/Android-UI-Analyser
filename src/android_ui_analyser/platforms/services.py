@@ -48,6 +48,13 @@ VIRTUAL_TARGETS: Final = "virtual_targets"
 VIRTUAL_DEVICES: Final = "virtual_devices"
 WEBVIEW: Final = "webview"
 DEVELOPMENT_TOOLS: Final = "development_tools"
+DESKTOP_ACCESS: Final = "desktop_access"
+
+
+class DesktopAccessService(Protocol):
+    """Local permission readiness, independently of any connected target."""
+
+    def check(self, *, request: bool = False) -> dict[str, Any]: ...
 
 
 class ProxyProcessService(Protocol):
@@ -171,6 +178,7 @@ class TargetSupervisionService(Protocol):
 
 
 CAPABILITY_PROTOCOLS: dict[str, type[Any]] = {
+    DESKTOP_ACCESS: DesktopAccessService,
     PROXY: ProxyProcessService,
     DEVELOPMENT_TOOLS: DevelopmentToolsService,
     VIRTUAL_TARGETS: VirtualTargetsService,
@@ -178,6 +186,7 @@ CAPABILITY_PROTOCOLS: dict[str, type[Any]] = {
 }
 
 CAPABILITY_METHODS: dict[str, frozenset[str]] = {
+    DESKTOP_ACCESS: frozenset({"check"}),
     DEVELOPMENT_TOOLS: frozenset({"status", "setup", "catalogue", "validate", "execute"}),
     APP_DATABASE: frozenset(
         {
@@ -468,6 +477,8 @@ __all__ = [
     "APP_DATASTORE",
     "CAPABILITY_METHODS",
     "CAPABILITY_PROTOCOLS",
+    "DESKTOP_ACCESS",
+    "DesktopAccessService",
     "DEVELOPER_SETTINGS",
     "DEVICE_AGENT",
     "FEATURE_FLAGS",

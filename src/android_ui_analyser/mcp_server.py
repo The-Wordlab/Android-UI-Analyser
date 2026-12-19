@@ -29,6 +29,7 @@ from . import DISPLAY_NAME, __version__
 from .action_wait import adopted_action_fields, checking_dispatched_action
 from .agent_compact import compact_result
 from .capabilities import (
+    DESKTOP_INSTRUCTION,
     REMOTE_FILES_INSTRUCTION,
     capabilities_for_goal,
     capability_manifest,
@@ -492,7 +493,7 @@ def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
 
 def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
     """Give every MCP operation the same no-extra-call phase checkpoint as the CLI."""
-    if tool.name in {"session_start", "credential_request"}:
+    if tool.name in {"session_start", "credential_request", "desktop_access"}:
         return tool
     schema = dict(tool.inputSchema)
     properties = dict(schema.get("properties") or {})
@@ -523,6 +524,19 @@ def _tool_definitions() -> list[types.Tool]:
     tools = [
         *development_tool_definitions(),
         *report_tool_definitions(),
+        types.Tool(
+            name="desktop_access",
+            description=(
+                "Check local Mac permissions for native controls without reading the screen "
+                "or switching sessions. Only with user consent, request=true offers a "
+                "cancellable setup dialog. Only status=ready confirms access."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {"request": {"type": "boolean", "default": False}},
+                "additionalProperties": False,
+            },
+        ),
         types.Tool(
             name="credential_request",
             description=(
@@ -3844,6 +3858,10 @@ def _dispatch(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
 def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     """Call the engine method for ``name`` and return a JSON-serialisable payload."""
+    if name == "desktop_access":
+        if os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV):
+            raise UsageError("Desktop access is local only.", code="desktop_local_only")
+        return engine.desktop_access(request=args.get("request", False))
     if name == "credential_request":
         return _request_credential(args)
     if name == "upload_url":
@@ -5382,6 +5400,7 @@ _LEASE_FREE_TOOLS = frozenset(
         "preview_inspect", "preview_check", "journey_validate", "journey_start",
         "journey_status", "journey_record",
         "credential_request",
+        "desktop_access",
         "report_guide",
         "report_player",
         "report_publish",
@@ -5544,7 +5563,8 @@ def build_server(
     of the new one so its owner can close it.
     """
     profile = ToolProfile(tool_profile)
-    remote = bool(os.environ.get(PUBLIC_URL_ENV))
+    remote = bool(os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV))
+    local_or_remote = REMOTE_FILES_INSTRUCTION if remote else DESKTOP_INSTRUCTION
     definitions = _tool_definitions()
     if profile is ToolProfile.compact:
         definitions = [tool for tool in definitions if tool.name in COMPACT_WEB_TOOLS]
@@ -5562,16 +5582,18 @@ def build_server(
                     "type": "boolean", "description": "Use the regular response.",
                 }
             tool.inputSchema = {**tool.inputSchema, "properties": properties}
-        instructions = COMPACT_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
+        instructions = COMPACT_INSTRUCTIONS + " " + local_or_remote
     elif profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
-        instructions = WEB_INSTRUCTIONS + (" " + REMOTE_FILES_INSTRUCTION if remote else "")
+        instructions = WEB_INSTRUCTIONS + " " + local_or_remote
     else:
         instructions = render_mcp_instructions(remote=remote)
     if remote:
         # Served by `aua mcp --http`: the caller is on another machine, so files travel through
         # one-time links, and a dialog on this machine's desktop would reach nobody.
-        definitions = [tool for tool in definitions if tool.name != "credential_request"]
+        definitions = [
+            tool for tool in definitions if tool.name not in {"credential_request", "desktop_access"}
+        ]
         definitions += [upload_tool_definition(), download_tool_definition()]
     listed_names = frozenset(tool.name for tool in definitions)
     engine.capture_service_start()
@@ -5633,17 +5655,26 @@ def build_server(
                 engine = switched
                 if on_engine_change is not None:
                     on_engine_change(engine)
-        if name == "credential_request":
+        if name in {"credential_request", "desktop_access"}:
             import anyio
 
             # GUI input never enters an Engine turn, device journal, coaching, or image path.
             # A worker thread keeps unrelated MCP traffic responsive while the dialog waits.
-            result = await anyio.to_thread.run_sync(_request_credential, dict(arguments or {}))
+            try:
+                if name == "credential_request":
+                    result = await anyio.to_thread.run_sync(_request_credential, dict(arguments or {}))
+                else:
+                    result = await anyio.to_thread.run_sync(_dispatch, engine, name, dict(arguments or {}))
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
             return types.CallToolResult(
                 content=[
                     types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
                 ],
-                isError=not result.get("ok", False),
+                isError=name == "credential_request" and not result.get("ok", False),
             )
         from . import journal as journal_mod
 

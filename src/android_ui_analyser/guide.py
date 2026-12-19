@@ -1837,24 +1837,15 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("")
     p.append("## Mac apps (`--platform macos`)")
     p.append(
-        "Drives any Mac app's window through Peekaboo, in the background: no cursor moves and the "
-        "user's front app stays in front. The one target is `mac`. Name the app with "
-        "`aua --platform macos app launch <bundle-id>` (it then stays the app under test) or "
-        "`platforms.macos.app`. `aua --platform macos doctor` checks Peekaboo plus Screen "
-        "Recording and Accessibility for the app that runs AuA; `doctor --fix` opens the missing "
-        "Settings pane. Taps press the named element through Accessibility; use `--rid` for the "
-        "app's identifier, `key cmd+o` style chords work. An open sheet or a macOS permission "
-        "prompt replaces the window in `analyze` (prompt elements have `window: system`). AuA "
-        "presses a prompt's decline button on its own, never types into password prompts, and "
-        "presses Allow only with `platforms.macos.allow_os_prompts: true`; prompts about "
-        "terminals or agent apps always go to the user. Terminals and agent apps (Claude, Codex, "
-        "Terminal, iTerm, Ghostty, cmux, Warp) cannot be the app under test. One scroll step "
-        "moves as far as the app's own scroll unit, sometimes more than a screen; check what "
-        "arrived. Some apps ignore shortcuts while in the background: press the on-screen "
-        "control instead. No install, data clearing, permission granting, logs or recording. "
-        "When `--platform web` cannot reach something (Chrome's own pages, file pickers, system "
-        "prompts), switch to `--platform macos` with `platforms.macos.app: com.google.Chrome`. "
-        "Details: `docs/macos.md`."
+        "Keep page controls on web. For a native picker on a visible Mac, check "
+        "`desktop_access()` or `aua --platform macos doctor` locally. Ask before showing "
+        "`desktop_access(request=true)` or `doctor --fix`. The user chooses one pane and "
+        "grants access in Settings. Stop on Cancel. Recheck for `ready`. Ask before driving "
+        "the named app. Set `platforms.macos.app` to its bundle ID. Keep an active web session "
+        "open with a separate local CLI. Never repeat an uncertain web action on the desktop. "
+        "Use an enabled element ID, `--rid` or `key cmd+o`. An active sheet or permission "
+        "prompt replaces the app window. Leave authentication and agent permissions to the user. "
+        "See `docs/macos.md` for Peekaboo setup, scrolling and prompt safeguards."
     )
     p.append("")
     p.append("## Web browsers (`--platform web`)")
@@ -2385,19 +2376,20 @@ def render_brief() -> str:
 def render_skill_markdown() -> str:
     """Compact triggered instructions; deeper guidance stays in the CLI manual."""
     return f"# {DISPLAY_NAME}\n\n{CHAT_NAME_INSTRUCTION}\n" + """
-Use MCP or CLI (plugin adds no `aua` to `PATH`). Filter `clickable`. Act by ID.
+MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs.
 
 ## Select the platform first
 
 CLI `--platform android|ios|ios-device|macos|web` before every subcommand, or `device.platform`
 in `--config PATH`. MCP `session_start` cannot switch an active session.
 
-- Android: default, provisions a free device. `--app` selects, `--apk` installs.
+- Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
-  No physical iPhones, automatic provisioning, recording, native logs, offline control or mic
-  injection. Finish releases ownership, leaving the simulator booted. Screenshots: `ios-device`.
+  No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
+  Finish releases ownership, leaving the simulator booted. Screenshots: `ios-device`.
+- Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
-  For isolated slots omit `device.serial`. Headed `platforms.web.headless: false`.
+  Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved attachment only (no browser download) via `existing-chrome` (Playwright
   Extension) or `existing-cdp`. Both exclusive. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`

@@ -301,8 +301,9 @@ def test_android_services_satisfy_every_common_capability_contract(
     platform = AndroidPlatform(Config())
     monkeypatch.setattr(platform, "prepare_host", lambda: None)
 
-    assert set(CAPABILITY_METHODS) <= platform.capabilities
-    for capability in CAPABILITY_METHODS:
+    # Local desktop consent is explicitly outside the Android contract.
+    assert set(CAPABILITY_METHODS) - platform.capabilities == {"desktop_access"}
+    for capability in set(CAPABILITY_METHODS) & platform.capabilities:
         assert platform.capability(capability) is not None
 
 
@@ -496,3 +497,37 @@ def test_platform_selection_flows_through_env_and_combined_cli_device_overrides(
         "test-native",
         "devices",
     ]
+
+
+def test_desktop_permission_check_is_an_unconnected_service() -> None:
+    class Desktop(_InjectedPlatform):
+        name = "test-desktop"
+        capabilities = frozenset({"desktop_access"})
+
+        def load_capability(self, capability: str) -> object | None:
+            return self if capability == "desktop_access" else None
+
+        def check(self, *, request: bool = False) -> dict[str, object]:
+            self.calls.append(("check", request))
+            return {"ok": True, "status": "ready"}
+
+    config = Config()
+    adapter = Desktop(config)
+    engine = Engine(config, platform=adapter)
+    try:
+        assert engine.desktop_access(platform=adapter.name, request=True)["status"] == "ready"
+        assert adapter.calls == [("check", True)]
+        assert engine._device is None
+    finally:
+        engine.close()
+
+
+def test_desktop_permission_check_never_falls_back_to_android() -> None:
+    config = Config()
+    engine = Engine(config, platform=AndroidPlatform(config))
+    try:
+        with pytest.raises(UnsupportedPlatformCapabilityError):
+            engine.desktop_access(platform="android")
+        assert engine._device is None
+    finally:
+        engine.close()

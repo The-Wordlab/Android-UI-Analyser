@@ -1,21 +1,28 @@
 # Mac apps (`--platform macos`)
 
-AuA drives the apps on this Mac through [Peekaboo](https://github.com/openclaw/Peekaboo), the way
-it drives Android through adb and iOS simulators through AXe. Peekaboo reads each window through
-the macOS Accessibility API and acts in the background: it presses elements directly and sends
-events to the app's process, so the cursor does not move and your front app stays in front.
+AuA uses [Peekaboo](https://github.com/openclaw/Peekaboo) locally to read a window through
+macOS Accessibility. Named taps use an exact control and a fresh window snapshot. AuA
+stops on missing, ambiguous or disabled controls and does not replay uncertain input.
 
 ## Set up
 
 ```bash
 brew install openclaw/tap/peekaboo      # or unpack peekaboo-macos-arm64.tar.gz onto PATH
 aua --platform macos doctor             # Peekaboo, Screen Recording, Accessibility
-aua --platform macos doctor --fix       # opens the Settings pane of each missing permission
+aua --platform macos doctor --fix       # let the user choose a missing permission to review
 ```
 
-macOS grants Screen Recording and Accessibility to the app that runs AuA: your terminal or agent
-host, not AuA itself. Turn both on there, then restart that app. macOS asks again for Screen
-Recording about once a month.
+All local MCP profiles expose `desktop_access()`. This quiet check reads permission status
+without reading a window or changing the active browser session. With user approval,
+`desktop_access(request=true)` or `doctor --fix` offers a Mac dialog. Accessibility can read
+and operate controls across apps. Screen Recording can capture private window contents.
+Only enable access for the trusted host you use to run AuA.
+
+The dialog defaults to Cancel and expires after 45 seconds. Each choice opens one missing
+pane in Privacy & Security. Only the user can enable a permission. Stop on cancellation,
+restart the host if macOS asks and check again. Only `ready` confirms both permissions.
+If the helper cannot verify a permission, the check returns `unknown` and skips the dialog.
+AuA HTTP clients cannot inspect permissions or operate the server desktop.
 
 ## Use
 
@@ -42,7 +49,7 @@ platforms:
 ```
 
 `resource_id` is the element's accessibility identifier; AppKit's generated `_NS:` identifiers are
-left out. Screenshots are the window only, at 1x.
+left out. Bounds use the captured window's pixels, including Retina scaling.
 
 ## Sheets and macOS prompts
 
@@ -57,14 +64,21 @@ the prompt instead of the app, with `window: system` on its elements. The rules:
   is logged.
 - A prompt that names a terminal or an agent app (Claude, Codex, ChatGPT, Terminal, iTerm,
   Ghostty, cmux, Warp) always goes to the user, so one agent cannot widen its own access.
-- AuA never types into a password prompt.
+- AuA masks identified secure fields in the hierarchy and screenshot before OCR. An
+  authentication prompt hides the whole picture. Custom controls that do not mark
+  sensitive content may still expose it. Leave passwords and authentication to the user.
+- System Settings, terminals, agent apps and approval of AuA's own permissions stay off limits.
 
 ## Fallback for the web platform
 
-`--platform web` stops at the page. Chrome's own pages (`chrome://`, the Web Store), file pickers
-and system prompts are native Mac UI. On a Mac with Peekaboo, extension errors say so, and
-`aua --platform macos` with `platforms.macos.app: com.google.Chrome` reaches them. In a file
-picker, `key cmd+shift+g`, type the folder path, then `key enter`.
+Keep page controls on web. For a native picker outside a visible Chrome tab, ask before
+using the Mac window. Leave the web session open and pin the approved app in a separate
+local CLI. Never resend an uncertain web click on the desktop. A headless browser has no
+visible picker on the user's Mac.
+
+```bash
+AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
+```
 
 ## What it does not do
 

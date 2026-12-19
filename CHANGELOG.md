@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Local MCP profiles now offer `desktop_access()` to check Mac permissions while a
+  browser session stays open. With user consent, `desktop_access(request=true)`
+  or `aua --platform macos doctor --fix` offers a cancellable setup dialog.
+  Opening Settings leaves permission decisions to the user.
+
 ### Changed
 
 - The plugins, skills, MCP profiles, Chrome tab groups and CLI now use the
