@@ -2403,14 +2403,11 @@ in a task config (`--config PATH`). MCP `session_start` cannot switch platforms.
   --app <bundle-id> --no-provision-target`. No physical iPhones, automatic provisioning,
   recording, native logs, offline control or microphone injection. Finish releases ownership,
   leaving the simulator booted. iPhone screenshots: `--platform ios-device`.
-- Web: configure `platforms.web.url`; omit `device.serial` for agent slots.
-  Isolated: `web` extra + browser; headed: `platforms.web.headless: false`.
-  Attach (`web` extra, no browser download): `existing-chrome` (Playwright
-  Extension) or `existing-cdp` (local endpoint). Both are exclusive.
-  Read `meta.browser_diagnostics`. For persistent agent work use
-  `aua --platform web mcp --tool-profile web-compact`. Prefer one verified
-  `flow_run` or a tap with `until`. Use `full_result=true` on reads for detail.
-  Use `--tool-profile web` for the wider browser catalogue.
+- Web: set `platforms.web.url`, omit `device.serial` for agent slots.
+  Isolated `web` + browser. Headed `platforms.web.headless: false`.
+  Attach via `web` (no browser download) with `existing-chrome` (Playwright
+  Extension) or `existing-cdp`. Both are exclusive.
+  Read `meta.browser_diagnostics`. MCP `--tool-profile web-compact`.
 
 ## Operating loop
 
