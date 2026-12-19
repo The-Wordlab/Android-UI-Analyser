@@ -42,6 +42,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Existing Chrome now captures native pixels and resizes the image locally
+  to avoid shrinking the live tab on high-resolution displays. Web captures
+  leave editor styles, text cursors and animation timing alone.
 - A web click no longer treats an unchanged confirmation that already
   matched before dispatch as proof of a new result. Check
   `observation_contract.readiness` or include a request in `until`.

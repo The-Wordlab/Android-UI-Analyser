@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
+from PIL import Image, ImageDraw
 
 from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
@@ -63,6 +65,8 @@ class Page:
         self.frames: list = []
         self.main_frame = self
         self.captures: list[dict] = []
+        self.ratio = 1.0
+        self.native = b""
 
     def is_closed(self) -> bool:
         return self.closed
@@ -86,9 +90,20 @@ class Page:
         assert wait_until == "domcontentloaded"
         self.url = url
 
+    def evaluate(self, script):
+        assert "innerWidth" in script and "innerHeight" in script
+        return {"width": 320, "height": 240}
+
     def screenshot(self, **options) -> bytes:
         self.captures.append(options)
-        return b"png"
+        image = Image.new("RGB", (int(320 * self.ratio), int(240 * self.ratio)), "white")
+        ImageDraw.Draw(image).rectangle(
+            tuple(int(x * self.ratio) for x in (100, 100, 240, 160)), fill="blue",
+        )
+        buf = BytesIO()
+        image.save(buf, format="PNG")
+        self.native = buf.getvalue()
+        return self.native
 
 
 def _fake_playwright(monkeypatch, connect):
@@ -142,8 +157,12 @@ def test_the_token_comes_only_from_the_environment(monkeypatch):
     assert "x-playwright-extension-resume-session" not in headers
 
 
-def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finish(monkeypatch):
+@pytest.mark.parametrize("ratio", [1, 1.25, 2, 3])
+def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finish(
+    monkeypatch, ratio,
+):
     page = Page()
+    page.ratio = ratio
     context = SimpleNamespace(pages=[page], new_page=lambda: pytest.fail("reuses the blank tab"))
     calls = []
 
@@ -158,8 +177,17 @@ def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finis
     )
 
     assert page.url == URL
-    assert connection.screenshot_png() == b"png"
-    assert page.captures == [{"type": "png", "scale": "css", "timeout": 600}]
+    png = connection.screenshot_png()
+    assert page.captures == [{
+        "type": "png", "scale": "device", "timeout": 600,
+        "animations": "allow", "caret": "initial",
+    }]
+    with Image.open(BytesIO(png)) as image:
+        assert image.size == (320, 240)
+        assert image.getpixel((175, 130)) == (0, 0, 255)
+        assert image.getpixel((255, 130)) == (255, 255, 255)
+    if ratio == 1:
+        assert png == page.native
     endpoint, kwargs = calls[0]
     assert endpoint == "extension://chrome/Profile%201"
     assert kwargs["timeout"] == 45_000
@@ -171,6 +199,27 @@ def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finis
     assert summary["cleanup"][0]["result"] == {"detached": True, "tab_close_confirmed": True}
     assert page.closed
     assert stopped == [True]
+
+
+def test_extension_does_not_stretch_an_image_across_a_window_resize(monkeypatch):
+    from android_ui_analyser.errors import ScreenNotDrawnError
+
+    page = Page()
+    page.ratio = 2
+    context = SimpleNamespace(pages=[page])
+    _fake_playwright(monkeypatch, lambda *a, **kw: SimpleNamespace(contexts=[context]))
+    monkeypatch.setattr(playwright_extension.sys, "platform", "linux")
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Default", url=URL)
+    )
+    try:
+        widths = iter([320, 400])
+        monkeypatch.setattr(page, "evaluate", lambda js: {"width": next(widths), "height": 240})
+        with pytest.raises(ScreenNotDrawnError, match="viewport changed"):
+            connection.screenshot_png()
+        assert len(page.captures) == 1 and not page.closed
+    finally:
+        connection.close()
 
 
 def test_a_failed_connection_suggests_installing_the_extension(monkeypatch):

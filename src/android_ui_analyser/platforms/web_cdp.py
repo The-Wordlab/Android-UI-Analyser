@@ -12,7 +12,12 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
-from ..errors import ConfigError, DeviceError, UnsupportedPlatformCapabilityError
+from ..errors import (
+    ConfigError,
+    DeviceError,
+    ScreenNotDrawnError,
+    UnsupportedPlatformCapabilityError,
+)
 from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
 from .web_tools import PlaywrightConnection, WebLaunchOptions
@@ -128,27 +133,39 @@ class CdpConnection(PlaywrightConnection):
             element.closest('webview') || element.getRootNode().host?.closest('webview')
         )"""))
 
+    def _native_png(self) -> bytes:
+        session = _read(self._context, "new_cdp_session", self._page)
+        try:
+            result = _read(session, "send", "Page.captureScreenshot", {"format": "png"})
+        finally:
+            # Detach even if the read budget expired during capture.
+            session.detach()
+        if not isinstance(result, dict) or not isinstance(result.get("data"), str):
+            raise DeviceError("browser returned no PNG screenshot", code="screencap_failed")
+        try:
+            return base64.b64decode(result["data"], validate=True)
+        except ValueError as error:
+            raise DeviceError(
+                "browser returned an invalid PNG screenshot", code="screencap_failed"
+            ) from error
+
     def screenshot_png(self) -> bytes:
         def capture() -> bytes:
+            # Browser-side CSS scaling can briefly shrink the live tab and
+            # misplace Electron guest surfaces. Resize only the captured bytes.
             viewport = self._snapshot_viewport()
-            # Chromium's CSS-scale capture misplaces Electron guest surfaces on Retina.
-            # Capture native pixels first, then match the CSS coordinates used by the tree.
-            session = _read(self._context, "new_cdp_session", self._page)
+            data = self._native_png()
             try:
-                result = _read(session, "send", "Page.captureScreenshot", {"format": "png"})
-            finally:
-                # Detach even if the read budget expired during capture.
-                session.detach()
-            if not isinstance(result, dict) or not isinstance(result.get("data"), str):
-                raise DeviceError("browser returned no PNG screenshot", code="screencap_failed")
-            try:
-                data = base64.b64decode(result["data"], validate=True)
                 with Image.open(BytesIO(data)) as image:
                     target = (viewport["width"], viewport["height"])
                     if image.size == target:
                         return data
+                    if viewport != self._snapshot_viewport():
+                        raise ScreenNotDrawnError("The viewport changed during capture.")
                     output = BytesIO()
-                    image.resize(target, Image.Resampling.LANCZOS).save(output, format="PNG")
+                    image.resize(target, Image.Resampling.LANCZOS).save(
+                        output, format="PNG", compress_level=1
+                    )
                     return output.getvalue()
             except (OSError, ValueError) as error:
                 raise DeviceError(

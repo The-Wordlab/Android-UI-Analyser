@@ -274,6 +274,12 @@ recorder, set both `capture.enabled: true` and `capture.attached_browser: true`.
 The isolated browser keeps its usual recording defaults. The session evidence
 setting controls exported artifacts separately from the recorder.
 
+On high-resolution displays, AUA captures native pixels from the Chrome
+extension and resizes the result locally to the coordinates of the visible
+page. A capture during a window resize can be unavailable. Browser screenshots
+preserve the current caret and animation state, so two screenshots may differ
+while an animation is running.
+
 Attached mode intentionally has a narrower authority boundary:
 
 - AUA drives only the tab it opened. Your other tabs are never touched, and `browser pages`

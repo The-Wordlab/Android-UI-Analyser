@@ -129,6 +129,81 @@ def test_engine_handle_survives_reordered_controls_and_never_activates_cover(tmp
         engine.close()
 
 
+@pytest.mark.parametrize("browser_name,ratio", [
+    ("chromium", 1.25), ("chromium", 2), ("firefox", 1), ("webkit", 1),
+])
+def test_capture_preserves_editors_animations_and_control_geometry(
+    tmp_path, monkeypatch, browser_name, ratio,
+):
+    """Run the attached-tab capture path in an isolated HiDPI browser."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from android_ui_analyser.platforms import web_tools
+    from android_ui_analyser.platforms.playwright_extension import PlaywrightExtensionConnection
+
+    native = []
+
+    class HiDPI(web_tools.PlaywrightConnection):
+        screenshot_png = PlaywrightExtensionConnection.screenshot_png
+
+        def _context_kwargs(self, storage_state=None):
+            return {**super()._context_kwargs(storage_state), "device_scale_factor": ratio}
+
+        def _native_png(self):
+            data = PlaywrightExtensionConnection._native_png(self)
+            with Image.open(BytesIO(data)) as img:
+                native.append(img.size)
+            return data
+
+    if ratio != 1:
+        monkeypatch.setattr(web_tools, "PlaywrightConnection", HiDPI)
+    path = tmp_path / "edit.html"
+    path.write_text("""<!doctype html><style>
+      @keyframes fade {from{opacity:0.6} to{opacity:1}}
+      #pulse {animation:fade 120s linear both}
+      button {position:absolute;left:300px;top:200px;width:120px;height:60px;
+              background:blue;color:white;border:0}
+    </style>
+    <input autofocus><textarea></textarea><p contenteditable>Draft</p>
+    <div id="pulse">Progress</div><button id="submit">Inspect</button>
+    <p id="result">Ready</p>
+    <script>
+      let writes=0, ended=0, resized=0;
+      const start = [innerWidth,innerHeight,devicePixelRatio].join(',');
+      const watcher = new MutationObserver(list=>writes+=list.length);
+      for (const editor of document.querySelectorAll('input,textarea,[contenteditable]'))
+        watcher.observe(editor, {attributes:true,attributeFilter:['style']});
+      pulse.addEventListener('animationend',()=>ended++);
+      addEventListener('resize',()=>{
+        if ([innerWidth,innerHeight,devicePixelRatio].join(',')!==start) resized++;
+      });
+      submit.onclick=()=>result.textContent=[writes,ended,resized].join(',');
+    </script>""")
+    try:
+        conn = PlaywrightLauncher().launch(
+            path.as_uri(), WebLaunchOptions(browser=browser_name, viewport_width=800, viewport_height=600)
+        )
+    except DeviceError as exc:
+        if exc.code == "web_driver_missing" or "Executable doesn't exist" in str(exc):
+            pytest.skip(f"Playwright {browser_name} unavailable")
+        raise
+    try:
+        first = observed(conn)["submit"]
+        for _ in range(3):
+            with Image.open(BytesIO(conn.screenshot_png())) as frame:
+                assert frame.size == (800, 600)
+                assert frame.convert("RGB").getpixel((315, 220)) == (0, 0, 255)
+        if ratio != 1:
+            assert native == [(800 * ratio, 600 * ratio)] * 3
+        assert observed(conn)["submit"].bounds == first.bounds
+        conn.click_element(first, *first.center)
+        assert observed(conn)["result"].text == "0,0,0"
+    finally:
+        conn.close()
+
+
 @pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
 def test_terminal_click_checks_the_response_body_and_its_own_console_events(tmp_path, browser_name):
     """Headers arrive before the test lets the server complete its body."""

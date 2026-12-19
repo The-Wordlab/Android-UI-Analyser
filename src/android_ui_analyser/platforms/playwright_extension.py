@@ -140,9 +140,9 @@ class PlaywrightExtensionConnection(CdpConnection):
             ),
         )
 
-    def screenshot_png(self) -> bytes:
-        # The extension refuses the raw CDP session CdpConnection captures through.
-        return self._call(lambda: self._page_png(scale="css"))
+    def _native_png(self) -> bytes:
+        # The extension supports page screenshots but refuses raw CDP sessions.
+        return self._page_png()
 
     def close(self) -> None:
         def close_original() -> None:

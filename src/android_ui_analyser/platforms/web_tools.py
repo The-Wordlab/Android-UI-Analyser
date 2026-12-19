@@ -1065,13 +1065,16 @@ class PlaywrightConnection:
     def _snapshot_viewport(self) -> dict[str, int]:
         return {"width": self._options.viewport_width, "height": self._options.viewport_height}
 
-    def _page_png(self, **options: str) -> bytes:
+    def _page_png(self) -> bytes:
         # Page.screenshot waits for web fonts, even when the DOM already answers
         # the caller's question. Keep the semantic frame when pixels are late.
+        # Leave the live page alone. Hiding the caret writes inline styles
+        # on every editor. Disabling animations can fire transition events.
         try:
             data = _read(
                 self._page, "screenshot", type="png",
-                timeout=min(600, self._options.action_timeout_ms), **options,
+                timeout=min(600, self._options.action_timeout_ms),
+                scale="device", caret="initial", animations="allow",
             )
         except (AuaError, read_budget.ReadDeadlineExceeded):
             raise
@@ -1088,7 +1091,7 @@ class PlaywrightConnection:
         return data
 
     def screenshot_png(self) -> bytes:
-        return self._call(lambda: self._page_png(animations="disabled"))
+        return self._call(self._page_png)
 
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
