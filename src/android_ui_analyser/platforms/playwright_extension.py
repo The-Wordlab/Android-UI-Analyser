@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 from .. import DISPLAY_NAME, read_budget
 from ..errors import DeviceError, ScreenNotDrawnError, TargetChangedBeforeInput, TargetClosedError
@@ -31,7 +32,7 @@ from .web_extension_document import (
 )
 from .web_mac_access import ChromeAccess
 from .web_mac_fallback import ChromeFallback
-from .web_tools import UnconfirmedClick, WebLaunchOptions
+from .web_tools import _NAVIGATION_STATE, UnconfirmedClick, WebLaunchOptions
 
 ATTACHED_TARGET_ID = "existing-chrome"
 EXTENSION_ID = "mmlmfjhmonkocbjadbfplnigmagldckm"
@@ -165,6 +166,34 @@ def _chrome_fallback(requested: bool | None) -> ChromeFallback | None:
         return None
 
 
+_NAVIGATION_CONTROL = """el => {
+    const item = el.closest('a[href], [role=link], [role=tab], [role=menuitem], nav, [role=navigation]');
+    if (!item || el.closest('form, dialog, [aria-modal=true], [download], [aria-haspopup]'))
+        return false;
+    if (item.target && item.target !== '_self') return false;
+    const state = (""" + _NAVIGATION_STATE + """)();
+    return !state.modal && !state.editing;
+}"""
+
+
+def _restorable_route(source: str, destination: str) -> bool:
+    """Limit reopening to changed, same-origin paths with simple display parameters."""
+    old, new = urlsplit(source), urlsplit(destination)
+    if (new.scheme not in {"https", "http"} or old[:2] != new[:2] or not new.hostname
+            or new.username is not None or new.fragment or new.path == old.path
+            or len(destination) > 4096 or "\\" in destination):
+        return False
+    if re.search(
+        r"(?i)(?:^|[^a-z])(?:auth|login|logout|signout|callback|confirm|delete|remove|"
+        r"unsubscribe|payment|checkout|token|reset|verify|submit|publish|save|edit|"
+        r"accept|activate|cancel|approve|invite|revoke|buy|order|send|update|create)(?:$|[^a-z])",
+        unquote(new.path),
+    ):
+        return False
+    return all(key.lower() in {"page", "sort", "filter", "tab", "view", "lang", "order"}
+               for key, _ in parse_qsl(new.query, keep_blank_values=True))
+
+
 class PlaywrightExtensionConnection(CdpConnection):
     """Keep control tied to the original blank tab even when the extension loses it."""
 
@@ -178,6 +207,10 @@ class PlaywrightExtensionConnection(CdpConnection):
     _frame_drop = False
     _last_frame = 0.0
     _last_input = 0.0
+    _route_source = ""
+    _route_destination = ""
+    _route_clicked = False
+    _retired_tabs = False
 
     def open(self, url: str, *, close_on_disconnect: bool = False) -> None:
         self._close_on_disconnect = close_on_disconnect
@@ -210,7 +243,7 @@ class PlaywrightExtensionConnection(CdpConnection):
 
         self._call(navigate)
 
-    def _on_page(self, page: Any) -> None:
+    def _on_page(self, page: Any, *, recovered: bool = False) -> None:
         super()._on_page(page)
 
         def invalidate(frame: Any) -> None:
@@ -220,8 +253,19 @@ class PlaywrightExtensionConnection(CdpConnection):
                 # cannot match it, even at the same address.
                 self._identity_pending = True
                 self._identity_retries = 2
+                if self._last_input and time.monotonic() - self._last_input < 3.0:
+                    self._opening = True
+                    if self._route_source and self._route_source != page.url:
+                        self._route_destination = page.url
 
         page.on("framenavigated", invalidate)
+
+        def navigation_request(request: Any) -> None:
+            if (self._page is page and self._route_source and request.method != "GET"
+                    and request.is_navigation_request()):
+                self._route_source = ""
+
+        page.on("request", navigation_request)
 
         def frame_attached(frame: Any) -> None:
             if self._page is page:
@@ -236,7 +280,11 @@ class PlaywrightExtensionConnection(CdpConnection):
                 )
 
         self._frame_drop = False
-        self._last_frame = self._last_input = 0.0
+        self._last_frame = 0.0
+        if not recovered:
+            self._route_source = self._route_destination = ""
+            self._last_input = 0.0
+            self._route_clicked = False
         page.on("frameattached", frame_attached)
         page.on("close", closed)
 
@@ -263,8 +311,11 @@ class PlaywrightExtensionConnection(CdpConnection):
         if page.is_closed() and identity and self._browser.is_connected():
             self._identity = self._late_identity = None
             timeout = self._options.action_timeout_ms
-            if self._frame_drop and self._desktop and self._desktop.bound:
-                timeout = min(timeout, 380)
+            if self._frame_drop:
+                if self._route_source:
+                    timeout = min(timeout, 600)
+                elif self._desktop and self._desktop.bound:
+                    timeout = min(timeout, 380)
             try:
                 replacement = reannounced_page(
                     self._context, page.url, identity, min(timeout, 200) if late else timeout,
@@ -282,7 +333,9 @@ class PlaywrightExtensionConnection(CdpConnection):
                 self._tap_bindings.clear()
                 self._identity = identity
                 self._identity_pending = False
-                self._on_page(replacement)
+                # Another frame can detach the newly announced handle during
+                # this same action. Preserve its original, bounded time window.
+                self._on_page(replacement, recovered=True)
             elif self._context.pages and self._desktop:
                 self._desktop.disarm()
         if self._desktop and self._desktop.active:
@@ -308,7 +361,7 @@ class PlaywrightExtensionConnection(CdpConnection):
                     or self._context.pages or not self._frame_drop or not desktop.bound):
                 raise self._limited()
             if not desktop.active:
-                desktop.activate(self._page.url)
+                desktop.activate(self._page.url, follow_route=bool(self._route_source))
                 self._tap_bindings.clear()
                 self._late_identity = None
                 self._add_event(
@@ -320,6 +373,68 @@ class PlaywrightExtensionConnection(CdpConnection):
 
         return self._executor.submit(copy_context().run, run).result()
 
+    def _resume_route(self) -> bool:
+        # Only a successful navigation click followed by a main-frame route
+        # event on our exact Page can authorize a replacement. No search by
+        # address, no guessing what the click did and no restoration of forms.
+        budget = read_budget.current()
+        if (self._closed or not self._route_source or not self._route_clicked
+                or not self._frame_drop or not self._close_on_disconnect
+                or (budget is not None and budget.remaining() < 2.0)):
+            return False
+
+        def resume() -> bool:
+            source, self._route_source = self._route_source, ""
+            destination = self._route_destination
+            if (not self._browser.is_connected() or not self._page.is_closed()
+                    or self._context.pages or self._page.url != destination
+                    or not _restorable_route(source, destination)):
+                return False
+            return self._open_destination(destination)
+
+        return self._executor.submit(copy_context().run, resume).result()
+
+    def _open_destination(self, url: str) -> bool:
+        # Never adopt a tab found by address. Only this call's own fresh
+        # handle is eligible. Token-backed cleanup owns both tabs at finish.
+        page = None
+        arrived = False
+        try:
+            page = self._context.new_page()
+            if page.url != "about:blank" or self._context.pages != [page]:
+                return False
+            page.set_default_timeout(self._options.action_timeout_ms)
+            page.set_default_navigation_timeout(self._options.navigation_timeout_ms)
+            timeout = min(4000, self._options.action_timeout_ms)
+            if budget := read_budget.current():
+                timeout = min(timeout, int(budget.remaining() * 1000) - 150)
+                if timeout <= 0:
+                    return False
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+            if page.url != url or page.is_closed() or self._context.pages != [page]:
+                return False
+            arrived = True
+        except Exception:
+            return False
+        finally:
+            if page is not None and not arrived:
+                with contextlib.suppress(Exception):
+                    page.close()
+        self._retired_tabs = True
+        self._tap_bindings.clear()
+        self._modal_visible = False
+        self._identity = self._late_identity = None
+        self._identity_pending = True
+        self._identity_retries = 2
+        self._on_page(page)
+        if self._desktop:
+            self._desktop.clear_document()
+        self._add_event(
+            "browser_recovered", "info",
+            "Restored the verified destination in a new AuA tab. No input was repeated.",
+        )
+        return True
+
     def _observe(
         self, browser_read: Callable[[], _T], native_read: Callable[[ChromeFallback], _T],
     ) -> _T:
@@ -328,8 +443,11 @@ class PlaywrightExtensionConnection(CdpConnection):
         try:
             return browser_read()
         except TargetClosedError as exc:
-            if (exc.code != "web_target_closed" or not self._frame_drop
-                    or not self._desktop or not self._desktop.bound):
+            if exc.code != "web_target_closed" or not self._frame_drop:
+                raise
+            if self._resume_route():
+                return browser_read()
+            if not self._desktop or not self._desktop.bound:
                 raise
         return self._native(native_read)
 
@@ -442,6 +560,8 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A detach during image encoding may still be queued on the driver.
         # Drain it before sending keys or pointer input. Bound-element taps
         # already consult the live DOM and check interception before dispatch.
+        self._route_source = ""
+        self._last_input = 0.0
         if self._desktop and not self._desktop.active:
             self._desktop.disarm()
         self._read_page(lambda: read(self._page, "wait_for_timeout", 0), allow_late=False)
@@ -462,6 +582,14 @@ class PlaywrightExtensionConnection(CdpConnection):
         )
 
     def _click_target(self, target: Any, position: dict[str, float]) -> None:
+        self._route_source = self._route_destination = ""
+        self._route_clicked = False
+        self._last_input = 0.0
+        if self._identity and self._close_on_disconnect and self._context.pages == [self._page]:
+            with contextlib.suppress(Exception):
+                if (target.owner_frame() is self._page.main_frame
+                        and target.evaluate(_NAVIGATION_CONTROL)):
+                    self._route_source = self._page.url
         if self._desktop:
             self._desktop.disarm()
             if self._identity and (bounds := selected_window(self._page)):
@@ -479,6 +607,7 @@ class PlaywrightExtensionConnection(CdpConnection):
         try:
             self._last_input = time.monotonic()
             super()._click_target(target, position)
+            self._route_clicked = True
         except Exception:
             if not nonce or not self._page_retired(self._page):
                 raise
@@ -536,8 +665,8 @@ class PlaywrightExtensionConnection(CdpConnection):
         result = super().session_finish(session_id)
         # Detachment succeeds even after losing the tab. Expose what AUA
         # actually confirmed without searching for another tab by its URL.
-        result["tab_close_confirmed"] = self._tab_closed
-        if not self._tab_closed:
+        result["tab_close_confirmed"] = self._tab_closed and not self._retired_tabs
+        if not result["tab_close_confirmed"]:
             result["detail"] = (
                 "Extension cleanup requested on disconnect. Tab closure unconfirmed."
                 if self._close_on_disconnect

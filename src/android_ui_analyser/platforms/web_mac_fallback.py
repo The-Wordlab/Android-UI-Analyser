@@ -153,12 +153,20 @@ class ChromeFallback:
             self.disarm()
             raise _unavailable() from None
 
-    def activate(self, last_url: str) -> None:
+    def activate(self, last_url: str, *, follow_route: bool = False) -> None:
         # The route may have changed before the driver reported retirement.
         if not self.bound or self._origin != urlsplit(last_url)[:2]:
             raise _unavailable()
         self._url = last_url
         with self._ax.pool():
+            if follow_route:
+                # The browser can lose the debugger before reporting a route
+                # change. Both native addresses must belong to the exact
+                # original window and web area. _verify also checks selection.
+                current = self._ax.get(self._window, "AXDocument")
+                if (isinstance(current, str) and urlsplit(current)[:2] == self._origin
+                        and str(self._ax.get(self._area, "AXURL")) == current):
+                    self._url = current
             self._verify(time.monotonic() + 0.3)
 
     def viewport(self) -> tuple[int, int]:
@@ -169,6 +177,11 @@ class ChromeFallback:
     def address(self) -> str:
         self.viewport()
         return self._url
+
+    def clear_document(self) -> None:
+        """A newly owned browser page must obtain a fresh binding before input."""
+        self.disarm()
+        self._url = ""
 
     def _nodes(self, rect: Box, end: float) -> list[TapBinding]:
         ax = self._ax

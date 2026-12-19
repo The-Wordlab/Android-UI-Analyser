@@ -1116,7 +1116,6 @@ class PlaywrightConnection:
         return self._read_page(read)
 
     def snapshot(self) -> str:
-        opening = getattr(self, "_opening", False)
         loading = False
         hydrating = False
 
@@ -1177,7 +1176,9 @@ class PlaywrightConnection:
             }
             self._tap_bindings = bindings
             self._modal_visible = bool(main.get("modal"))
-            if opening:
+            # A same-document route change can arrive while the driver is
+            # collecting nodes. Check here so a new render isn't lost.
+            if getattr(self, "_opening", False):
                 loading = _opening_shell(merged)
                 hydrating = len(merged) > 50 and any(
                     "-" in str(item.get("tag", "")) for item in merged
@@ -1185,7 +1186,6 @@ class PlaywrightConnection:
             return json.dumps(payload, ensure_ascii=False)
 
         result = self._read_page(capture)
-        self._opening = False
         # Custom elements can publish temporary labels while data arrives.
         # Coalesce the initial render in the page, then take one fresh snapshot.
         if loading or hydrating:
@@ -1194,8 +1194,11 @@ class PlaywrightConnection:
             if budget is not None:
                 left = min(left, int(budget.remaining() * 1000) - 150)
             if left >= 40:
+                self._opening = False
                 self._wait_for_activity(left, quiet=450, shell=loading)
                 result = self._read_page(capture)
+        else:
+            self._opening = False
         return result
 
     def navigation_checkpoint(self, targets: Sequence[Element]) -> NavigationCheckpoint:

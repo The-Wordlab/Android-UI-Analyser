@@ -28,6 +28,10 @@ def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
             "ocr", "detection", "grounding"
         ):
             continue
+        # A persistent sidebar can fill the entire label budget before the
+        # first tab. Keep selection changes even beyond that initial sample.
+        if len(parts) >= 60 and not (element.selected or element.checked or element.indeterminate):
+            continue
         rid = (element.resource_id or "").split("/")[-1]
         label = (element.text or element.content_desc or "")[:40]
         if rid or label:
@@ -39,7 +43,7 @@ def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
             if element.selected:
                 state += "\x1fselected"
             parts.append(f"{rid}:{label}{state}")
-            if len(parts) == 60:
+            if len(parts) == 120:
                 break
     return tuple(parts)
 

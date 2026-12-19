@@ -1420,6 +1420,8 @@ aua --platform chrome session finish
 ```
 
 The shortcut uses an existing `PLAYWRIGHT_MCP_EXTENSION_TOKEN` when supplied.
+AuA tries to reconnect to the same document. For a confirmed navigation it can
+also reopen the destination in a fresh AuA tab without repeating the click.
 On macOS, if Accessibility is already granted, AuA automatically opens its tab
 in front and can use it to recover after a debugger disconnect. To opt out, add
 `--no-desktop-fallback`. See [extension attachment](docs/web.md#extension-attachment) for limits.

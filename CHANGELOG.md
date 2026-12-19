@@ -11,6 +11,20 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Start an approved local Chrome session with `aua --platform chrome open-and-analyze URL`
+  or MCP `session_start(platform="chrome", url=..., goal=...)`.
+  This release includes the Chrome shortcut and automatic Mac recovery from
+  the two earlier tags, which did not publish to the package indexes.
+- After a debugger disconnect, AuA first tries to recover the original document.
+  Token-assisted sessions can reopen a confirmed same-origin navigation in a fresh
+  AuA tab. An unchanged address keeps dialogs in place. On Macs with Accessibility
+  permission, AuA can read the original page and dismiss a verified dialog on
+  request. It never repeats the original click.
+- Notice selection changes below long navigation menus and wait for dynamic
+  pages to render their first controls. Keep the local MCP argument list in sync.
+
 ## [0.66.1] - 2026-12-19
 
 ### Changed

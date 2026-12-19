@@ -294,7 +294,8 @@ for DOMContentLoaded. Check the observation contract or assert a visible result 
 
 Chrome asks you to approve every new connection. To skip that, export the token the extension
 shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AuA runs in (for example your shell
-profile); AuA then connects without asking and keeps its tab in the background. Never put the
+profile). AuA then connects without asking. The tab stays in the background unless
+Mac recovery is enabled. Never put the
 token in AuA's config. On macOS AuA hands the connect page to Chrome through Launch Services
 (`open -a "Google Chrome"`), because a Chrome that a terminal starts cannot read its own profile.
 
@@ -314,6 +315,15 @@ accept a delayed return for up to 200 ms. AuA checks the origin, a navigation
 entry for the original document and its time origin in Playwright's isolated script world.
 An identical URL by itself is insufficient. AuA discards old element handles
 and can repeat a passive read on the recovered page.
+
+If a frame interrupts a completed navigation and the original document stays
+unavailable, a token-assisted session can open the observed destination in a new
+AuA tab. AuA requires a main-frame route change on its own page, a same-origin
+display path, and no competing tab. This recovery makes a fresh page request.
+It never repeats the click. It skips unchanged URLs, form and dialog controls,
+non-GET navigations and ambiguous targets. In-memory state such as scroll position
+may be lost. Prefer the new observation and its handles. The extension takes care
+of retired tabs on disconnect, but AuA reports their closure as unconfirmed.
 
 Local Chrome sessions on macOS automatically use existing Accessibility permission.
 AuA keeps its tab visible in this mode. It never prompts for or changes OS permissions.
