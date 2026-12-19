@@ -280,6 +280,56 @@ def test_visible_loading_state_never_becomes_arrival_mismatch(
 
 
 @pytest.mark.usefixtures("controlled_wait_clock")
+@pytest.mark.parametrize(
+    ("delay_ms", "poll_ms", "budget_ms", "expected"),
+    [
+        (0, 500, 3000, "satisfied"),
+        (130, 70, 3000, "satisfied"),
+        (920, 70, 3000, "satisfied"),
+        (920, 500, 3000, "satisfied"),
+        (920, 70, 350, "timeout"),
+        (None, 70, 3000, "settled-unmet"),
+    ],
+)
+def test_direct_wait_for_a_choice_in_a_sheet(
+    tmp_path, monkeypatch, delay_ms, poll_ms, budget_ms, expected,
+):
+    device = FakeDevice(package=PKG, activity=".MainActivity", text_index={})
+    engine = _engine(tmp_path, device)
+    _seed_action_baseline(engine)
+    monkeypatch.setattr(engine.platform, "direct_arrival_wait", True)
+    start = engine_waits.time.monotonic()
+
+    def frame():
+        elapsed = (engine_waits.time.monotonic() - start) * 1000
+        current = _observation(title="Choose a destination")
+        for element in current.elements:
+            element.window = "sheet"
+        current.elements[-1].text = "Close"
+        if delay_ms is not None and elapsed >= delay_ms:
+            current.elements.append(current.elements[-1].model_copy(update={
+                "id": 2, "text": "North", "resource_id": "destination",
+            }))
+        return current
+
+    monkeypatch.setattr(engine, "_sample_action_destination", frame)
+    monkeypatch.setattr(engine, "_analyze_post_action", lambda *args, **kwargs: frame())
+    result = engine.await_predicate(
+        "rid:destination", timeout_ms=budget_ms, poll_ms=poll_ms,
+        rich_ui=False, observe=True, adopt_action=True,
+    )
+    elapsed_ms = round((engine_waits.time.monotonic() - start) * 1000)
+    assert result.await_outcome == expected
+    assert elapsed_ms <= budget_ms
+    if expected == "satisfied":
+        assert any(el.text == "North" for el in result.observation.elements)
+        assert delay_ms <= elapsed_ms <= delay_ms + min(200, poll_ms)
+    elif expected == "settled-unmet":
+        assert 1000 <= elapsed_ms < 1200
+    assert not any(call[0] in {"click", "press", "swipe"} for call in device.calls)
+
+
+@pytest.mark.usefixtures("controlled_wait_clock")
 def test_changing_action_destination_is_not_declared_settled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

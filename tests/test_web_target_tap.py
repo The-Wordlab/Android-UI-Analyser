@@ -387,6 +387,49 @@ def test_plain_taps_wait_for_late_feedback_and_complete_dialog(tmp_path, browser
 
 
 @pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
+def test_verified_click_returns_late_choice_beside_search_and_close(tmp_path, browser_name):
+    from android_ui_analyser import daemon
+    from android_ui_analyser.engine import Engine
+    from test_web_platform import _adapter, _config
+
+    path = tmp_path / "choices.html"
+    path.write_text("""<!doctype html>
+      <button id="choose">Choose</button>
+      <dialog id="picker"><input type="search" aria-label="Filter">
+      <button>Close</button></dialog>
+      <script>
+        let clicks = 0;
+        document.addEventListener('click', () => ++clicks);
+        choose.onclick = () => {
+          picker.showModal();
+          setTimeout(() => picker.insertAdjacentHTML('beforeend',
+            '<button id="north">North</button>'), 920);
+        };
+      </script>""")
+    try:
+        conn = PlaywrightLauncher().launch(path.as_uri(), WebLaunchOptions(browser=browser_name))
+    except DeviceError as exc:
+        if exc.code == "web_driver_missing" or "Executable doesn't exist" in str(exc):
+            pytest.skip(f"Playwright {browser_name} unavailable")
+        raise
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        frame = engine.analyze(source="hierarchy", with_ocr=False, with_image=False)
+        handle = next(el.handle for el in frame.elements if el.resource_id == "choose")
+        reply = daemon.dispatch(engine, {
+            "cmd": "verify_tap", "args": {"element_id": handle, "with_image": False},
+            "until": "rid:north", "until_timeout": 4000, "compact": True,
+        })
+        assert reply["ok"], reply
+        result = reply["result"]
+        assert result["observation_contract"]["readiness"] == "ready"
+        assert any(el.get("text") == "North" for el in result["observation"]["elements"])
+        assert conn._call(lambda: conn._page.evaluate("clicks")) == 1
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
 def test_terminal_click_checks_the_response_body_and_its_own_console_events(tmp_path, browser_name):
     """Headers arrive before the test lets the server complete its body."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

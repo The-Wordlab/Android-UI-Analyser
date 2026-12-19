@@ -1763,8 +1763,15 @@ def await_predicate(
                         stable_destination_identity = identity
                         stable_destination_checks = 1
                         stable_destination_since = time.monotonic()
+                    # A newly opened sheet may show search and dismissal
+                    # controls well before its choices. Fast polling should
+                    # find a match sooner, never declare that shell final.
+                    minimum_stable_s = 0.5 if early_probes else 0.0
+                    if one_frame and all(el.window == "sheet" for el in destination.elements):
+                        minimum_stable_s = 1.0
                     if stable_destination_checks >= 2 and (
-                        not early_probes or time.monotonic() - stable_destination_since >= 0.5
+                        not minimum_stable_s
+                        or time.monotonic() - stable_destination_since >= minimum_stable_s
                     ):
                         suggestions = self._arrival_predicate_suggestions(
                             destination,

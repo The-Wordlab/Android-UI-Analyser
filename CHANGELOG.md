@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- When a click opens a dialog, keep checking for the requested control
+  while choices load. Fast polling no longer treats a search field and a
+  close button as proof that the requested choice is missing.
+
 ## [0.66.5] - 2026-12-19
 
 This release includes the Chrome recovery work from the unpublished 0.66.4 tag.

@@ -378,7 +378,10 @@ For an action with `--until`, `ok: true` alone confirms dispatch. A timeout
 with `observation_present: false` leaves arrival unverified. Look for
 `await_outcome: satisfied` and a fresh observation containing a control unique
 to the destination. Use a single uncached read if the action returned no
-screen. A modal can open without changing the address.
+screen. A modal can open without changing the address. When a dialog already
+has controls and `--until` asks for a choice that loads later, AuA returns
+as soon as the choice appears. It needs one second of stable dialog content
+before declaring a mismatch. A shorter caller deadline still takes priority.
 
 When a native modal or a focused ARIA modal opens, the observation includes
 its controls and embedded frames. Background controls return when the modal
