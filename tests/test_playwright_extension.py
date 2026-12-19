@@ -342,3 +342,20 @@ def test_stalled_font_is_an_unavailable_image_without_losing_the_tab(monkeypatch
         assert not page.closed
     finally:
         connection.close()
+
+
+@pytest.mark.parametrize("connection", ["existing-chrome", "existing-cdp", "isolated"])
+@pytest.mark.parametrize("opt_in", [False, True])
+def test_sampling_an_attached_tab_requires_opt_in(tmp_path, connection, opt_in):
+    web = {"connection": connection}
+    if connection == "existing-cdp":
+        web.update(cdp_endpoint="http://127.0.0.1:9222")
+    cfg = Config.model_validate({
+        "device": {"platform": "web"},
+        "platforms": {"web": web},
+        "capture": {"enabled": True, "attached_browser": opt_in},
+        "cache": {"dir": str(tmp_path / "cache")},
+    })
+    platform = WebPlatform(cfg)
+    assert platform.allows_automatic_capture() == (opt_in or connection == "isolated")
+    assert platform.supports("ui.screenshot")

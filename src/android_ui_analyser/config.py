@@ -559,6 +559,7 @@ class CaptureCfg(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True  # auto-start with daemon
+    attached_browser: bool = False  # opt in to continuous sampling in an existing browser
     idle_fps: float = 2.0
     burst_fps: float = 10.0  # best-effort; screencap often caps lower
     burst_ms: int = 1500
@@ -1309,6 +1310,7 @@ lease:
 
 capture:
   enabled: true           # rolling screencap while daemon is warm
+  attached_browser: false # also sample an existing Chrome or CDP tab between commands
   idle_fps: 2
   burst_fps: 10           # best-effort after actions
   burst_ms: 1500

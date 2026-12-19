@@ -308,7 +308,10 @@ def capture_service_start(self: Engine, *, restart: bool = False) -> None:
     their result and creates only the host-side buffer, so a cold server can immediately
     answer discovery and bootstrap calls without racing another device owner.
     """
-    if not self.config.capture.enabled or not self.platform.supports("ui.screenshot"):
+    if (
+        not self.config.capture.enabled or not self.platform.supports("ui.screenshot")
+        or not self.platform.allows_automatic_capture()
+    ):
         return
     with self._capture_service_lock:
         if self._capture_shutdown.is_set():
@@ -332,7 +335,10 @@ def capture_service_start(self: Engine, *, restart: bool = False) -> None:
                     return
             try:
                 with self._capture_lock:
-                    if self._capture_shutdown.is_set() or not self.config.capture.enabled:
+                    if (
+                        self._capture_shutdown.is_set() or not self.config.capture.enabled
+                        or not self.platform.allows_automatic_capture()
+                    ):
                         return
                     # Preserve an explicitly started/paused buffer and never spawn a second
                     # sampler when capture_on raced automatic initialization.

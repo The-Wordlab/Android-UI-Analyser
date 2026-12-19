@@ -135,6 +135,10 @@ class PlatformAdapter(ABC):
 
         return None
 
+    def allows_automatic_capture(self) -> bool:
+        """May a warm server sample screenshots outside caller requests?"""
+        return True
+
     def validate_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
         """Validate adapter-owned configuration and return its normalized representation.
 

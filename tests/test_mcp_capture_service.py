@@ -237,3 +237,17 @@ def test_close_waits_for_inflight_capture_initialization_before_stopping_device(
     assert not closer.is_alive()
     assert events == ["capture-started", "device-closed"]
     assert engine._capture is None
+
+
+def test_restricted_target_can_keep_on_demand_screenshots_without_a_sampler(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    monkeypatch.setattr(engine.platform, "allows_automatic_capture", lambda: False)
+    try:
+        build_server(engine)
+        assert engine._capture_initializer is None
+        assert engine._capture is None
+        assert engine.device.screenshot_calls == 0
+        assert engine.platform.capture_screenshot(engine.device)
+        assert engine.device.screenshot_calls == 1
+    finally:
+        engine.close()

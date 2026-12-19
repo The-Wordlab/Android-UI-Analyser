@@ -169,3 +169,26 @@ def test_session_with_image_default(tmp_path: Path) -> None:
     result = engine.analyze(source="hierarchy")
     assert result.meta.raw_image
     assert Path(result.meta.raw_image).is_file()
+
+
+def test_private_handle_validation_does_not_save_or_replace_a_named_screenshot(tmp_path):
+    path = tmp_path / "agent.png"
+    cfg = make_config(
+        output={"with_image": str(path)}, cache={"dir": str(tmp_path)},
+        ocr={"enabled": False}, capture={"enabled": False},
+    )
+    device = FakeDevice(hierarchy_xml=HIERARCHY_XML)
+    engine = Engine(cfg, device=device)
+    try:
+        shown = engine.analyze(source="hierarchy", with_image=False)
+        target = next(row for row in shown.elements if row.text == "Continue")
+        assert target.handle
+        before = device.screenshot_calls
+        fresh = engine._resolve_action_key(target.handle)
+        assert fresh.resource_id == target.resource_id
+        assert device.screenshot_calls == before
+        assert not path.exists()
+        assert engine.analyze(source="hierarchy").meta.raw_image == str(path)
+        assert path.read_bytes().startswith(PNG_MAGIC)
+    finally:
+        engine.close()

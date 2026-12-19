@@ -819,7 +819,10 @@ def analyze(
         # Preserve hierarchy and warm image-only OCR. Cold provider loading and vision
         # escalation have no bounded initialization contract.
         source, no_cache = "hierarchy", True
-    wi = self._effective_with_image(with_image)
+    # Private reads (handle resolution, polling) don't publish the frame.
+    # Inheriting the session output default here captured the old screen
+    # again before every verified click, and could overwrite a named file.
+    wi = self._effective_with_image(with_image) if record_ids else with_image
     if wi:
         return self._with_raw_image(
             self.analyze(

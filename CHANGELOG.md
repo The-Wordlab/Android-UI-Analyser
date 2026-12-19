@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- Continuous background screenshots in an existing Chrome or CDP tab
+  now require `capture.attached_browser: true` alongside `capture.enabled`.
+  Explicit screenshots and isolated browser recording remain available.
+  Private checks of a live element no longer save a duplicate before image.
+
 ### Added
 
 - Native dropdowns accept an arrival condition through MCP `select_option`,

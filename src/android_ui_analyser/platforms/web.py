@@ -128,6 +128,14 @@ class WebPlatform(PlatformAdapter):
             configured = self.config.platform_options(self.name).get("connection", "isolated")
         return str(configured).strip().casefold()
 
+    def allows_automatic_capture(self) -> bool:
+        # A continuous sampler in an attached browser keeps asking the
+        # user's window to render even while the agent is idle.
+        return (
+            self._connection_mode() == "isolated"
+            or self.config.capture.attached_browser
+        )
+
     def supports(self, capability: str) -> bool:
         key = normalize_capability(capability)
         if (

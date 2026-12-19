@@ -266,6 +266,13 @@ the picker can include existing tabs. If the driver loses the target, finish rep
 closure is unconfirmed. Verify the last action before starting another session. AUA never
 replays the action or picks another tab based on its address.
 
+**Background recording** is off by default for both attached modes. AUA still
+checks the live DOM before a click, reads pixels for visual evidence when needed
+and can return a screenshot of the resulting page. To opt in to the rolling
+recorder, set both `capture.enabled: true` and `capture.attached_browser: true`.
+The isolated browser keeps its usual recording defaults. The session evidence
+setting controls exported artifacts separately from the recorder.
+
 Attached mode intentionally has a narrower authority boundary:
 
 - AUA drives only the tab it opened. Your other tabs are never touched, and `browser pages`
