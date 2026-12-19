@@ -177,6 +177,27 @@ class _DelayedApple(OcrProvider):
         return [TextBox(text="Canvas value", bounds=(40, 400, 300, 450), confidence=0.99)]
 
 
+def test_fresh_flow_preview_matches_only_visual_checks_that_added_no_rows() -> None:
+    class Duplicate(_DelayedApple):
+        def recognize(self, image: ScreenImage) -> list[TextBox]:
+            return [TextBox(text="Submit", bounds=(105, 205, 295, 255), confidence=0.99)]
+
+    for provider, same in [(Duplicate(), True), (_DelayedApple(), False)]:
+        provider.release.set()
+        cfg = make_config(
+            ocr={"enabled": True, "chain": ["apple_vision"], "augment_hierarchy": True},
+            memory={"enabled": False},
+        )
+        engine = make_engine(
+            config=cfg, device=FakeDevice(hierarchy_xml=XML), factory=_Factory(provider)
+        )
+        action = engine.analyze(source="hierarchy", with_ocr=True)
+        preview = engine.analyze(source="hierarchy", with_ocr=False, no_cache=True)
+        assert "apple_vision" in action.meta.providers_used
+        assert action.meta.fingerprint and preview.meta.fingerprint
+        assert (action.meta.fingerprint == preview.meta.fingerprint) is same
+
+
 def test_stalled_augmentation_does_not_queue_more_work_or_reuse_old_pixels() -> None:
     provider = _DelayedApple()
     provider.release.set()

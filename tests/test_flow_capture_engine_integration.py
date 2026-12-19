@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from android_ui_analyser.engine import Engine, _AwaitTerm
 from android_ui_analyser.flows import FlowStore
 from android_ui_analyser.memory import AppMemoryStore, RouteStep, SessionState
@@ -30,8 +32,9 @@ def _observation(serial: str) -> AnalyzeResult:
     )
 
 
-def test_satisfied_action_until_becomes_unmapped_flow_arrival_proof(
-    monkeypatch: Any, tmp_path: Path
+@pytest.mark.parametrize("mapped", [False, True])
+def test_satisfied_action_until_becomes_specific_flow_arrival_proof(
+    monkeypatch: Any, tmp_path: Path, mapped: bool
 ) -> None:
     serial = "flow-proof-engine"
     config = make_config(
@@ -83,6 +86,11 @@ def test_satisfied_action_until_becomes_unmapped_flow_arrival_proof(
     )
     assert settled.ok is True
     assert store.load_session(serial).recent[-1].arrival_proof is not None
+
+    if mapped:
+        store.record_screen(package=PACKAGE, elements=observed.elements, name_hint="catalog")
+        observed.meta.known_screen = "catalog"
+        assert "catalog" in store.load(PACKAGE).screens
 
     monkeypatch.setattr(engine, "analyze", lambda **_kwargs: observed)
     preview = engine.flow_save("open_details", last=1)

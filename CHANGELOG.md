@@ -29,6 +29,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Recorded flows preserve a freshly verified action condition even on a
+  named page. A duplicate-only OCR read now matches a fresh hierarchy
+  preview. New visual content still changes the page fingerprint.
 - Compact replies lead with verification, changed text and unique new controls,
   even for buttons with nested labels. They omit routine coaching on success
   and preserve the full ordered page, warnings and evidence references.

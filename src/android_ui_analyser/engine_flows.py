@@ -2379,7 +2379,7 @@ def flow_save(
     # Terminal proof must describe the screen on the device now, never the cursor left by
     # an older observation.  This read also applies any foreground/context boundary before
     # the journal suffix is selected.
-    current = self.analyze(source="hierarchy", with_ocr=False)
+    current = self.analyze(source="hierarchy", with_ocr=False, no_cache=True)
     if not self._join_memory_writers(timeout_s=5.0):
         raise UsageError(
             "recorded-flow provenance is still being finalized",
@@ -2504,6 +2504,11 @@ def flow_save(
             f"current context {sess.active_context_id} does not match selected context "
             f"{context_id}"
         )
+    elif captured_predicate is not None:
+        # A page name can cover several form states and can turn stale when
+        # the caller returns to the start. Keep the specific, freshly bound
+        # postcondition that the caller actually verified on this action.
+        arrival_reason = captured_arrival.reason
     elif current.meta.known_screen:
         from .memory import LEGACY_CONTEXT_ID
 
@@ -2522,8 +2527,6 @@ def flow_save(
             )
     else:
         arrival_reason = "current destination is not a mapped known_screen"
-    if arrival_screen is None and captured_predicate is not None:
-        arrival_reason = captured_arrival.reason
 
     def arrival_payload() -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -2531,7 +2534,7 @@ def flow_save(
             "screen": arrival_screen,
             "reason": arrival_reason,
         }
-        if captured_predicate is not None and arrival_screen is None:
+        if captured_predicate is not None:
             payload.update(
                 predicate=captured_predicate,
                 source="satisfied_action_until",
@@ -2613,7 +2616,7 @@ def flow_save(
         context_id=context_id,
         description=f"Recorded from the last {len(steps)} session actions",
         arrival_screen=arrival_screen,
-        arrival=(captured_predicate if arrival_screen is None else None),
+        arrival=captured_predicate,
         arrival_status=(
             "mapped"
             if arrival_screen

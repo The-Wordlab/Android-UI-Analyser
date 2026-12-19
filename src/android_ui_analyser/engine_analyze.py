@@ -1235,9 +1235,14 @@ def _analyze_screen(
 
     from .perf import elements_fingerprint
 
+    # A visual check that added no rows describes exactly the hierarchy
+    # used by a fresh flow preview. Use the same identity in both reads.
+    # Keep visual content in the fingerprint whenever it changed the frame.
     fp = (
         None
-        if hierarchy_observation is not None and hierarchy_observation.ocr_provider
+        if hierarchy_observation is not None
+        and hierarchy_observation.ocr_provider
+        and (hierarchy_observation.ocr_elements or use_vision)
         else xml_hash
     )
     if not fp:
