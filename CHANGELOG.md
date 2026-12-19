@@ -42,6 +42,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A dedicated browser can start from its own saved test state. Tab storage
+  is ready before the first page script and scoped to the saved origin.
+  New exports use owner-only permissions on POSIX.
 - Existing Chrome now captures native pixels and resizes the image locally
   to avoid shrinking the live tab on high-resolution displays. Web captures
   leave editor styles, text cursors and animation timing alone.

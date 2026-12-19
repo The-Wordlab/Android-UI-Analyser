@@ -66,7 +66,7 @@ platforms:
     viewport_width: 1280
     viewport_height: 800
     # channel: chrome          # use an installed Chrome build
-    # storage_state: .aua/auth.json  # seed cookies/local storage; keep this file private
+    # storage_state: ~/.config/aua/test-state.json  # dedicated browser only, keep private
     # ignore_https_errors: false
     # bypass_csp: false
     # service_workers: allow       # allow | block
@@ -377,12 +377,26 @@ page state, cookies, session storage, and local storage. The context is isolated
 the daemon/runtime closes. If daemon mode is disabled, each standalone CLI invocation starts at the
 configured URL; use one `flow run` call for a multi-step journey.
 
-Without `extension_paths`, `storage_state` seeds a context from a Playwright JSON file. AUA reads it but does not write browser
-state back to disk, so ordinary web actions create no persistent device mutation and require no
-device teardown ledger entry. A goal session snapshots cookies, local/IndexedDB state,
-sessionStorage, the current URL, and AUA browser controls; `session finish` recreates the context
-from that baseline, which also clears HTTP cache. Browser state remains process-local, so use the
-default warm daemon for a session spanning several CLI calls.
+In an isolated browser, `platforms.web.storage_state` accepts a plain Playwright
+state file or an AUA test browser export. An AUA export also restores the tab's
+session storage before the first page script. The configured start URL must
+match the saved scheme, host and port. Its path may differ. The restore runs
+once per new context. Reloading after sign-out leaves cleared tab values alone.
+An explicit `browser storage-import` of an AUA file opens its saved address.
+
+For manual sign-in, use a dedicated visible browser with a test account.
+Disable recording and avoid traces and HAR capture while entering credentials.
+After signing in, use the same session or explicitly save its state before
+`session finish` to seed a separate headless test. Keep state files outside
+source control and logs. They may grant access to the entire test account.
+Delete them after use. Some sites require a fresh sign-in in a new browser.
+Attached Chrome and CDP tabs do not support storage export.
+
+AUA does not update the seed file. A goal session snapshots cookies, local
+and IndexedDB state, session storage, the current URL and AUA browser controls.
+`session finish` recreates the context from that baseline and clears the HTTP
+cache. A reset also reuses the configured seed. Remove the setting to start
+with a clean context.
 
 Snapshots also preserve the origin-private file system (OPFS) in Chromium and Firefox. Playwright's
 ephemeral WebKit contexts do not support OPFS; AUA omits it there while preserving cookies,
@@ -443,7 +457,7 @@ aua browser status
 aua browser logs --kind console --kind page_error
 aua browser storage                         # names/metadata only
 aua browser storage --include-values        # explicit sensitive-value opt-in
-aua browser storage-export .aua/login.json
+aua browser storage-export ~/.config/aua/test-state.json  # use your own private directory
 aua browser storage-clear --kind local --kind indexeddb
 aua browser cache-clear
 

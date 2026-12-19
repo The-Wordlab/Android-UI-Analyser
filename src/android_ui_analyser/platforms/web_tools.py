@@ -32,6 +32,7 @@ from ..schema import Element
 from .drag_path import drag_path
 from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
+from .web_storage import load_state, open_with_session, save_state
 from .web_tap import PICK_TARGET, POINTER_HIT_TEST, TapBinding, binding_for, refused
 from .web_tree import _bounds as _snapshot_bounds
 
@@ -557,7 +558,7 @@ class PlaywrightConnection:
         return out
 
     def initialize(self) -> None:
-        self._call(lambda: self._replace_context(storage_state=self._initial_storage_state()))
+        self._call(self._open_initial_context)
 
     def _closed_page_error(self, message: str) -> DeviceError:
         return TargetClosedError(
@@ -634,13 +635,15 @@ class PlaywrightConnection:
         pages = [item for item in self._context.pages if item is not page and not item.is_closed()]
         self._page = opener if opener in pages else (pages[-1] if pages else None)
 
-    def _initial_storage_state(self) -> str | None:
+    def _open_initial_context(self) -> None:
         if not self._options.storage_state:
-            return None
-        state = Path(self._options.storage_state).expanduser()
-        if not state.is_file():
-            raise ConfigError(f"web storage_state does not exist: {state}")
-        return str(state)
+            self._replace_context(target_url=self._home_url)
+            return
+        source = Path(self._options.storage_state).expanduser()
+        if not source.is_file():
+            raise ConfigError(f"web storage_state does not exist: {source}")
+        state, session, target = load_state(source, self._home_url, startup=True)
+        self._replace_context(storage_state=state, session_storage=session, target_url=target)
 
     def _require_ephemeral_context(self, operation: str) -> None:
         if self._options.extension_paths:
@@ -757,14 +760,10 @@ class PlaywrightConnection:
         page = self._context.pages[0] if self._context.pages else self._context.new_page()
         self._page = page
         destination = target_url or self._home_url
-        if destination:
+        if destination and session_storage:
+            open_with_session(page, destination, session_storage)
+        elif destination:
             page.goto(destination, wait_until="domcontentloaded")
-        if session_storage:
-            page.evaluate(
-                "values => { sessionStorage.clear(); for (const [key, value] of "
-                "Object.entries(values)) sessionStorage.setItem(key, value); }",
-                dict(session_storage),
-            )
 
     @staticmethod
     def _safe_url(value: str | None) -> str | None:
@@ -1385,19 +1384,16 @@ class PlaywrightConnection:
 
     def storage_export(self, path: str) -> dict[str, Any]:
         def export() -> dict[str, Any]:
-            destination = Path(path).expanduser().resolve()
+            destination = Path(path).expanduser().absolute()
             if destination.exists():
                 raise ConfigError(f"browser storage export already exists: {destination}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "format": "aua-web-storage/1",
                 "url": str(self._page.url),
                 "storage_state": self._storage_state(),
                 "session_storage": self._session_storage(),
             }
-            destination.write_text(
-                json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
+            save_state(destination, payload)
             return {
                 "ok": True,
                 "action": "browser-storage-export",
@@ -1412,20 +1408,10 @@ class PlaywrightConnection:
             source = Path(path).expanduser().resolve()
             if not source.is_file():
                 raise ConfigError(f"browser storage import does not exist: {source}")
-            payload = json.loads(source.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict):
-                raise ConfigError("browser storage import must contain a JSON object")
-            state = payload.get("storage_state", payload)
-            session = payload.get("session_storage") or {}
-            target = str(payload.get("url") or self._page.url)
-            parsed_target = urlsplit(target)
-            if parsed_target.scheme not in {"http", "https"} or not parsed_target.hostname:
-                raise ConfigError(
-                    "browser storage import URL must be an absolute http(s) URL"
-                )
+            state, session, target = load_state(source, str(self._page.url), startup=False)
             self._replace_context(
                 storage_state=state,
-                session_storage=session if isinstance(session, dict) else None,
+                session_storage=session,
                 target_url=target,
             )
             return {
@@ -1501,7 +1487,7 @@ class PlaywrightConnection:
             self._proxy = self._configured_proxy(self._options)
             self._har_record_path = None
             self._har_replay = None
-            self._replace_context(storage_state=self._initial_storage_state(), target_url=self._home_url)
+            self._open_initial_context()
             return {"ok": True, "action": "browser-reset", "url": self._safe_url(self._home_url)}
 
         return self._call(reset_context)

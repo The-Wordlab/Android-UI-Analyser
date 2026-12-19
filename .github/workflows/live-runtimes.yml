@@ -23,6 +23,7 @@ jobs:
           report="$RUNNER_TEMP/browsers.xml"
           .venv/bin/pytest -n0 --junitxml="$report" \
             tests/test_web_native_select.py \
+            tests/test_web_storage_restore.py \
             tests/test_web_scroll_to_walks_past_a_sideways_scroller.py \
             tests/test_web_icon_inside_a_button_is_not_another_control.py \
             tests/test_web_target_tap.py \
