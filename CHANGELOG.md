@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.66.4] - 2026-12-19
+
 ### Fixed
 
 - In signed-in Chrome, verify the original document earlier and try again after
@@ -2945,5 +2947,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.66.2]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.2
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.3...HEAD
 [0.66.3]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.3
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.4...HEAD
+[0.66.4]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.4
