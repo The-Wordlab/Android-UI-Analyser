@@ -57,6 +57,7 @@ class AuaError(Exception):
 
     exit_code: ExitCode = ExitCode.USAGE
     code: str = "error"
+    retry_safe: bool | None = None
 
     def __init__(self, message: str, *, hint: str | None = None, code: str | None = None) -> None:
         super().__init__(message)
@@ -69,6 +70,8 @@ class AuaError(Exception):
         err: dict[str, object] = {"code": self.code, "message": self.message}
         if self.hint:
             err["hint"] = self.hint
+        if self.retry_safe is False:
+            err["retry_safe"] = False
         return {"error": err}
 
 
@@ -101,6 +104,12 @@ class UnsupportedPlatformCapabilityError(UsageError):
 class DeviceError(AuaError):
     exit_code = ExitCode.DEVICE
     code = "device"
+
+
+class TargetClosedError(DeviceError):
+    """The selected target disappeared. An action may already have run."""
+
+    retry_safe = False
 
 
 class ScreenNotDrawnError(DeviceError):
@@ -157,6 +166,7 @@ class DaemonOutcomeUnknownError(AuaError):
 
     exit_code = ExitCode.DEVICE
     code = "daemon_outcome_unknown"
+    retry_safe = False
 
 
 class HostBusyError(AuaError):

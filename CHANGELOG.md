@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A disconnected target during readback is reported as unsafe to retry
+  across CLI, daemon and MCP. A failed observation after dispatch reports
+  unconfirmed readiness with a sanitized error code.
 - Web observations flag partially clipped controls. OCR deduplication
   recognizes garbled letters on the edge of a labelled control and preserves
   distinct item numbers when comparing similar labels.

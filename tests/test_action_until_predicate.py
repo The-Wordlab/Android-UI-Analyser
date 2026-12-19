@@ -366,6 +366,9 @@ def test_wait_read_failure_preserves_cause_and_never_asks_to_retry_the_action(
         assert err.code == ("transport_read" if known_error else "internal_error")
         assert "read failed" in err.message
         assert "rid:Destination" in err.hint and "Do not repeat" in err.hint
+        assert err.to_dict()["error"]["retry_safe"] is False
+        decoded = cli._daemon_error(err.to_dict()["error"])
+        assert decoded.to_dict()["error"]["retry_safe"] is False
 
 
 def test_failed_action_is_not_waited_on(monkeypatch) -> None:

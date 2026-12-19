@@ -74,7 +74,12 @@ def build_observation_contract(
         "timeout", "settled-unmet", "screen-changed"
     }
     if observation is None:
-        if unmet:
+        if data.get("observation_error"):
+            contract.update(
+                readiness="unconfirmed", evidence_fresh=False, elements_available=False,
+                reason="the action readback failed; check the current state before repeating it",
+            )
+        elif unmet:
             contract.update(
                 readiness="unmet",
                 reason="the wait ended without confirming the condition or returning a final observation",

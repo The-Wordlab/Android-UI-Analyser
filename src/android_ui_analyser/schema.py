@@ -877,6 +877,8 @@ class ActionResult(BaseModel):
     # action to observe. `_observe` sets `observation_present` on both of its branches, which is
     # what makes the field reliably present exactly where the contract promises it.
     observation_present: bool | None = None
+    # Sanitized code only. Raw transport exceptions may contain private page data.
+    observation_error: str | None = None
     # Route context on the action response itself.
     known_screen: str | None = None
     # Compact diff summary from the folded observation (`meta.element_diff` transformed).

@@ -25,6 +25,7 @@ from ..errors import (
     DeviceError,
     JobCancelledError,
     ScreenNotDrawnError,
+    TargetClosedError,
     UsageError,
 )
 from ..schema import Element
@@ -498,13 +499,7 @@ class _UnconfirmedClick(DeviceError):
     """No safe inference about delivery after a driver timeout."""
 
     code = "web_click_unconfirmed"
-
-    def to_dict(self) -> dict[str, object]:
-        envelope = super().to_dict()
-        error = envelope["error"]
-        if isinstance(error, dict):
-            error["retry_safe"] = False
-        return envelope
+    retry_safe = False
 
 
 class PlaywrightConnection:
@@ -563,11 +558,14 @@ class PlaywrightConnection:
         self._call(lambda: self._replace_context(storage_state=self._initial_storage_state()))
 
     def _closed_page_error(self, message: str) -> DeviceError:
-        return DeviceError(message, code="web_target_closed")
+        return TargetClosedError(
+            message, code="web_target_closed",
+            hint="Check the last action before reconnecting. Do not replay it automatically.",
+        )
 
     def _call(self, operation: Callable[[], _T]) -> _T:
         if self._closed:
-            raise DeviceError("the web target is closed", code="web_target_closed")
+            raise TargetClosedError("the web target is closed", code="web_target_closed")
 
         def run() -> _T:
             budget = read_budget.current()
@@ -622,7 +620,7 @@ class PlaywrightConnection:
             self._page = pages[-1]
         else:
             if read_budget.current() is not None:
-                raise DeviceError("no live browser page for a passive read", code="web_page_closed")
+                raise TargetClosedError("no live browser page for a passive read", code="web_page_closed")
             self._page = self._context.new_page()
             self._page.goto(self._home_url, wait_until="domcontentloaded")
 

@@ -1617,6 +1617,13 @@ _DAEMON_ONLY_METHODS = frozenset(
 
 def _daemon_error(err: dict[str, Any]) -> AuaError:
     """Reconstruct an :class:`AuaError` (with the right exit code) from a daemon error."""
+    failure = _decode_daemon_error(err)
+    if err.get("retry_safe") is False:
+        failure.retry_safe = False
+    return failure
+
+
+def _decode_daemon_error(err: dict[str, Any]) -> AuaError:
     code = err.get("code", "error")
     message = err.get("message", "daemon error")
     hint = err.get("hint")
@@ -1697,6 +1704,10 @@ def _daemon_error(err: dict[str, Any]) -> AuaError:
             followup_errors=followups,
         )
     device_error_codes = {
+        "web_click_unconfirmed",
+        "web_target_closed",
+        "web_page_closed",
+        "web_extension_disconnected",
         "app_clear_unsettled",
         "launch_observation_mismatch",
         "mic_endpoint_missing",

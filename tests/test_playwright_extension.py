@@ -239,6 +239,7 @@ def test_a_lost_page_does_not_redirect_actions_or_close_a_lookalike(monkeypatch,
     code = "web_target_closed" if connected else "web_extension_disconnected"
     assert failure.value.code == code
     assert "last action" in failure.value.hint
+    assert failure.value.to_dict()["error"]["retry_safe"] is False
     with pytest.raises(DeviceError) as later:
         connection.screenshot_png()
     assert later.value.code == code

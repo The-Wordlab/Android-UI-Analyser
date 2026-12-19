@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from ..errors import DeviceError
+from ..errors import DeviceError, TargetClosedError
 from .macos_tools import macos_fallback_hint
 from .web_bounded_reads import require_cancellable_driver
 from .web_cdp import CdpConnection
@@ -129,7 +129,7 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A debugger detachment can retire Playwright's Page while the Chrome
         # tab survives. Another page at the same URL is not proof of ownership.
         connected = self._browser.is_connected()
-        return DeviceError(
+        return TargetClosedError(
             "the Playwright Extension lost its target"
             if connected
             else "the Playwright Extension disconnected",

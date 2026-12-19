@@ -38,6 +38,7 @@ from .errors import (
     ScreenNotDrawnError,
     SelectorAmbiguousError,
     StabilityTimeout,
+    TargetClosedError,
     UsageError,
 )
 from .memory import AppStrings, _id_tail
@@ -1176,6 +1177,8 @@ def _sample_action_destination(self: Engine) -> AnalyzeResult | None:
             no_cache=True,
             record=False,
         )
+    except TargetClosedError:
+        raise
     except Exception as exc:  # noqa: BLE001 - a missed optimization must not fail the wait
         logger.debug("action arrival sample unavailable: %s", exc)
         return None
@@ -1290,6 +1293,8 @@ def await_predicate(
             return ("", "")
         try:
             info = AppContext.coerce(tree_device.current_app())
+        except TargetClosedError:
+            raise
         except Exception:  # a device hiccup must not be read as a navigation
             return ("", "")
         return (str(info.app_id or ""), str(info.surface_id or ""))
@@ -1433,6 +1438,8 @@ def await_predicate(
             return None
         try:
             observed = self.analyze(source="hierarchy", with_ocr=True, record=False)
+        except TargetClosedError:
+            raise
         except Exception:  # noqa: BLE001 - unavailable OCR preserves hierarchy semantics
             if budget is not None and self.config.ocr.enabled and self.config.ocr.augment_hierarchy:
                 unconfirmed = [

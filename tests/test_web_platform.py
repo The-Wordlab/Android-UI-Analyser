@@ -858,3 +858,41 @@ def test_web_compound_queries_share_one_frame_and_refresh_each_poll(tmp_path: Pa
         assert connection.reads == 2
     finally:
         engine.close()
+
+
+@pytest.mark.parametrize("failure", ["closed", "transient"])
+def test_failed_readback_after_a_web_click_never_claims_arrival(tmp_path, failure):
+    from android_ui_analyser import cli
+    from android_ui_analyser.errors import TargetClosedError
+    from android_ui_analyser.observation_contract import build_observation_contract
+
+    class Connection(FakeConnection):
+        def snapshot(self):
+            if any(row[0] == "click" for row in self.calls):
+                if failure == "closed":
+                    raise TargetClosedError("page closed", code="web_target_closed")
+                raise RuntimeError("private content in the transport exception")
+            return super().snapshot()
+
+    connection = Connection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, connection))
+    try:
+        shown = engine.analyze(source="hierarchy", with_ocr=False)
+        button = shown.elements[-1].published_id
+        if failure == "closed":
+            with pytest.raises(TargetClosedError) as err:
+                engine.tap(element_id=button, observe=True)
+            decoded = cli._daemon_error(err.value.to_dict()["error"])
+            assert decoded.to_dict()["error"]["retry_safe"] is False
+            assert decoded.code == "web_target_closed"
+        else:
+            result = engine.tap(element_id=button, observe=True)
+            assert result.ok and result.observation_present is False
+            assert result.observation_error == "read_failed"
+            assert "private content" not in result.model_dump_json()
+            contract = build_observation_contract(result.model_dump(mode="json"), command="tap")
+            assert contract["action_succeeded"] and not contract["reusable"]
+            assert contract["readiness"] == "unconfirmed" and not contract["evidence_fresh"]
+        assert sum(row[0] == "click" for row in connection.calls) == 1
+    finally:
+        engine.close()

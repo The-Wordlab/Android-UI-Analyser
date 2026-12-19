@@ -15,6 +15,7 @@ from .selectors import element_digest, nearest_elements
 class _ActionWaitError(AuaError):
     code = "internal_error"
     exit_code = ExitCode.INTERNAL
+    retry_safe = False
 
 
 @contextlib.contextmanager
@@ -28,6 +29,7 @@ def checking_dispatched_action(predicate: str) -> Iterator[None]:
             "Do not repeat the action. Read the current screen with `aua analyze` or MCP `analyze_screen`."
         )
         if isinstance(exc, AuaError):
+            exc.retry_safe = False
             exc.hint = f"{hint} {exc.hint}" if exc.hint else hint
             raise
         raise _ActionWaitError(f"Arrival check failed: {exc}", hint=hint) from exc
@@ -139,6 +141,7 @@ def adopted_action_fields(
             "wait_ceiling_mode",
             "observation",
             "observation_present",
+            "observation_error",
             "observation_empty",
             "settled_unmet",
             "arrival",

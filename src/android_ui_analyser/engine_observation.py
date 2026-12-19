@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import read_budget
 from .engine_support import _hierarchy_fingerprint, _label, logger
-from .errors import AuaError, JobCancelledError
+from .errors import AuaError, JobCancelledError, TargetClosedError
 from .memory import _id_tail
 from .schema import ActionResult, AnalyzeResult, AppContext, Element
 from .selectors import app_elements
@@ -506,7 +506,7 @@ def _observe(
         self._pre_action_sig = None
         result.observation_present = False
     elif observe:
-        with contextlib.suppress(Exception):  # observation is a bonus; never fail the action
+        try:
             # Read before the settle consumes the pre-action bookkeeping.
             if adopt_action:
                 before_state = self._action_observation_baseline
@@ -583,6 +583,8 @@ def _observe(
                         observe=False,
                     )
                     confirmed_stable = True
+                except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
+                    raise
                 except Exception:  # noqa: BLE001 — observation remains best-effort
                     if ready is not None:
                         ready["confirmation_timeout"] = True
@@ -918,12 +920,28 @@ def _observe(
                     "relaunch with `aua app restart-and-analyze "
                     f"{left['from']}` instead of navigating this screen. {result.note}"
                 )
+        except (TargetClosedError, JobCancelledError):
+            raise
+        except read_budget.ReadDeadlineExceeded:
+            if budget is None:
+                raise
+            # The predicate held on time. Report the missing final read below.
+        except Exception as exc:
+            # Preserve dispatch, but never let a failed read look like verified
+            # arrival. Optional telemetry after a valid frame is best-effort.
+            if result.observation is None:
+                result.observation_present = False
+                result.observation_error = exc.code if isinstance(exc, AuaError) else "read_failed"
+                result.note = (
+                    "Readback unavailable. The action may have run. "
+                    "Verify the current state before repeating it."
+                )
     else:
         self._pre_action_sig = None
         if self.config.perf.prefetch:
             self._kick_hierarchy_prefetch()
         result.observation_present = False
-    if budget is not None and observe:
+    if budget is not None and observe and not result.observation_error:
         if result.observation is None:
             result.observation_present = False
             result.note = (
@@ -1165,7 +1183,7 @@ def _await_post_action_ready(
     ):
         try:
             added = _confirmed_tree_change(self, pre_tree, max(settle_ms, 60) / 1000, deadline)
-        except (JobCancelledError, read_budget.ReadDeadlineExceeded):
+        except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
             raise
         except Exception:
             added = 0  # A transient or unavailable tree still gets the regular pixel path.
@@ -1188,6 +1206,8 @@ def _await_post_action_ready(
             # Fresh frames only — reusing a capture-buffer JPEG (~2 fps) falsely
             # reports idle / change and stretches same-screen taps.
             img = screenshots.capture_screenshot(device)
+        except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
+            raise
         except Exception:
             break
         now = time.monotonic()
