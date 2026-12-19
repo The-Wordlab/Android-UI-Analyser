@@ -81,6 +81,44 @@ URLs and refuses credentials embedded in a URL. Do not put secret query paramete
 URL: target identities appear in local lease and journal metadata. Use a private Playwright
 `storage_state` file for authentication.
 
+## Verify a web action in one call
+
+Start with `aua --platform web --config /absolute/path/to/qa.yaml mcp --tool-profile web-compact`.
+Use `session_start` once with the goal and page URL. Choose a verified route or a
+saved flow when it matches the current page. For an individual save, send a
+`tap_and_analyze` call with the button ID from the latest observation.
+
+```json
+{"id":"el:<returned-id>","until":"text:Saved,!text:Saving"}
+```
+
+Choose a **new, specific** success label. A label that was already present can
+satisfy a wait before the page changes. Use `rid:` for a test ID or `text:` for
+visible text. The terms are combined with AND. Escape a literal comma as `\,`
+(`\\,` in JSON). A negative condition alone cannot confirm a destination.
+
+1. Check `observation_contract.readiness`. Only `ready` confirms the expected outcome.
+   The action's `ok` field describes dispatch. For `unmet` or `unconfirmed`, inspect
+   the returned status, `change`, `await_terms` and `browser_issues`. Use `browser_logs`
+   for details. Verify a disconnected action before attempting another submission.
+2. Use `new_controls` or the full ordered `observation.elements` when `reusable` is
+   true. A nested text label and its owning button can describe the same control.
+   Ambiguous labels, busy rows and clipped controls stay out of the suggestions.
+3. Use `scroll_and_analyze(direction="page-down",id="<panel-id>")` for later
+   rows or `page-up` for earlier rows. A visible child ID can anchor its panel.
+   Use `scroll_to_and_analyze` when you know the target label. The original
+   `up` and `down` arguments still describe finger movement.
+4. Include `phase_done` with the next call and `session_finish` at the end.
+   `full_result=true` on a supported tool requests its regular response.
+
+The CLI equivalent is `aua --platform web --config /absolute/path/to/qa.yaml
+click-and-analyze "$button_id" --until 'text:Saved,!text:Saving'`. For repeated
+shell actions, the [native client](../native/aua-fast/README.md) can send the
+gesture and its check in a single request to a warm daemon. Set a private
+per-worker `AUA_DAEMON_SOCKET` before starting the session and keep it throughout.
+For attached work, `AUA_FAST_REQUIRE_DAEMON=1` prevents falling back to a
+second client. `AUA_FAST_COMPACT=1` requests the compact response.
+
 ## Connections and sessions
 
 On a page with labelled controls, automatic text recognition waits up to 500 ms by

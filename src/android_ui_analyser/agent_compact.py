@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -94,8 +95,23 @@ def _new_controls(
     if not added and not labels_added:
         return []
     rows = [r for r in frame.get("elements", []) if isinstance(r, dict)]
-    labels = [str(r.get("text") or r.get("content_desc") or "").strip() for r in rows]
-    counts = Counter(label.casefold() for label in labels)
+    labels = [
+        str(r.get("text") or r.get("content_desc") or r.get("desc") or "").strip()
+        for r in rows
+    ]
+    # A nested span repeats the label of its own button. It is not a
+    # competing target. Keep the span in the full observation and count
+    # unrelated rows, including blocked lookalikes, as ambiguous.
+    by_id = {r["id"]: (r, label) for r, label in zip(rows, labels, strict=True) if r.get("id")}
+    counts: Counter[str] = Counter()
+    for row, label in zip(rows, labels, strict=True):
+        parent = by_id.get(row.get("parent"))
+        if (
+            parent and parent[0].get("clickable") and parent[1].casefold() == label.casefold()
+            and not any(row.get(k) for k in ("clickable", "pointer_blocked", "checkable"))
+        ):
+            continue
+        counts[label.casefold()] += 1
     controls = []
     for row, label in zip(rows, labels, strict=True):
         key = row.get("id")
@@ -103,6 +119,7 @@ def _new_controls(
             isinstance(key, str) and key.startswith("el:")
             and (key in added or label in labels_added)
             and not row.get("pointer_blocked") and row.get("source", "hierarchy") == "hierarchy"
+            and not row.get("busy") and not row.get("clipped")
             and row.get("clickable") and row.get("enabled", True)
             and row.get("id_reusable", True) and not row.get("password")
             and 0 < len(label) <= 80 and counts[label.casefold()] == 1
@@ -118,6 +135,7 @@ def _action_context(result: dict[str, Any]) -> None:
     meta = frame.get("meta")
     if not isinstance(meta, dict):
         return
+    result.pop("new_controls", None)
     diagnostics = meta.get("browser_diagnostics")
     if isinstance(diagnostics, dict) and (issues := _issues(diagnostics)):
         result["browser_issues"] = issues
@@ -132,6 +150,32 @@ def _action_context(result: dict[str, Any]) -> None:
         result["new_controls"] = controls
 
 
+def _trim_verified_action(result: dict[str, Any]) -> None:
+    """Keep the evidence and exact rows, shorten only routine success bookkeeping."""
+    contract = result.get("observation_contract")
+    if not (
+        isinstance(contract, dict) and contract.get("readiness") == "ready"
+        and contract.get("reusable") and contract.get("evidence_fresh")
+        and not result.get("browser_issues") and not result.get("stale_risk")
+    ):
+        return
+    note = result.get("note")
+    if isinstance(note, str) and re.fullmatch(
+        r"No separate analyze needed; state is in observation\."
+        r"(?: Bounded wait observation uses accessibility and available warm OCR; "
+        r"cold providers and native log enrichment were omitted\.)?"
+        r"(?: Wait capped from \d+ms to \d+ms \(perf\.max_wait_ms\)\.)?",
+        note,
+    ):
+        # The structured contract and wait bounds above already say this.
+        result.pop("note")
+    capture = result.get("capture_evidence")
+    if isinstance(capture, dict) and capture.get("ref") and capture.get("state") == "recording":
+        result["capture_evidence"] = {
+            k: v for k, v in capture.items() if k in {"ref", "state", "expires_ms"}
+        }
+
+
 def compact_result(data: dict[str, Any]) -> dict[str, Any]:
     """Suppress redundant formatting, keeping evidence, recovery and negative outcomes."""
     if data.get("error") or data.get("ok") is False:
@@ -141,6 +185,7 @@ def compact_result(data: dict[str, Any]) -> dict[str, Any]:
         result["observation"] = _frame(data["observation"])
         if result.get("action"):
             _action_context(result)
+            _trim_verified_action(result)
     arrival = data.get("arrival")
     if isinstance(arrival, dict) and isinstance(arrival.get("observation"), dict):
         proof = {k: v for k, v in arrival.items() if v is not None}
@@ -169,5 +214,13 @@ def compact_result(data: dict[str, Any]) -> dict[str, Any]:
             }
         if "recommended_call" in result and brief.get("next_call") == result["recommended_call"]:
             brief.pop("next_call", None)
+        next_call = brief.get("next_call")
+        if (
+            isinstance(next_call, dict) and next_call.get("kind") == "manual_observation"
+            and next_call.get("executes") is False
+        ):
+            brief["next_call"] = {"kind": "manual_observation", "executes": False}
+        if brief.get("upcoming") == []:
+            brief.pop("upcoming")
         result["goal_progress"] = brief
     return prioritize_action(result)

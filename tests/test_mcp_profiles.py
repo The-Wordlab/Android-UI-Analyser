@@ -328,3 +328,43 @@ def test_context_change_scopes_diagnostics_to_the_new_page(monkeypatch):
     mcp_server._observe_context_change(engine, result, since_ms=2000)
     assert boundaries == [2000]
     assert result["observation_present"]
+
+
+def test_compact_action_puts_the_verified_result_and_nested_control_before_the_page():
+    from android_ui_analyser.agent_compact import compact_result
+
+    rows = [
+        {"id": "el:save", "text": "Review", "clickable": True},
+        {"id": "el:label", "text": "Review", "parent": "el:save"},
+        {"id": "el:edge", "text": "Next", "clickable": True, "clipped": True},
+        {"id": "el:busy", "text": "More", "clickable": True, "busy": True},
+    ]
+    meta = {"raw_image": "qa.png", "fingerprint": "page-id"}
+    data = {
+        "ok": True, "action": "tap", "observation": {"elements": rows, "meta": meta},
+        "observation_contract": {
+            "evidence_fresh": True, "reusable": True, "readiness": "ready", "image_path": "qa.png",
+        },
+        "await_outcome": "satisfied", "await_terms": [{"term": "text:Review", "satisfied": True}],
+        "change": {"text_added": ["Review", "Next", "More"]},
+        "note": "No separate analyze needed; state is in observation.",
+        "capture_evidence": {"state": "recording", "ref": "cap:1", "owner": "worker", "expires_ms": 8},
+        "goal_progress": {"next_call": {
+            "kind": "manual_observation", "executes": False, "cli": "No call", "reason": "Inspect",
+        }},
+    }
+    out = compact_result(data)
+    assert out["new_controls"] == [{"id": "el:save", "label": "Review"}]
+    assert out["observation"]["elements"] == rows
+    assert out["observation"]["meta"] == meta
+    assert "note" not in out
+    assert out["capture_evidence"] == {"ref": "cap:1", "state": "recording", "expires_ms": 8}
+    assert out["goal_progress"]["next_call"] == {"kind": "manual_observation", "executes": False}
+    assert compact_result(out) == out
+    for field in ("new_controls", "await_terms", "change"):
+        assert list(out).index(field) < list(out).index("observation")
+    rows.append({"id": "el:another", "text": "Review", "clickable": True})
+    assert "new_controls" not in compact_result(data)
+    assert compact_result({**data, "note": "Check for conflicts."})["note"] == "Check for conflicts."
+    data["observation_contract"]["reusable"] = False
+    assert compact_result(data)["capture_evidence"] == data["capture_evidence"]

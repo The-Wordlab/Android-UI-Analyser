@@ -94,25 +94,28 @@ COMPACT_WEB_TOOLS = frozenset({
 })
 
 COMPACT_INSTRUCTIONS = (
-    "Start once with session_start(platform='web', url=..., goal=...). Prefer a verified route "
-    "or flow_run with saved steps or inline YAML. Otherwise use a unique returned id and "
-    "until for the expected result. Read observation_contract first. Reuse fresh ids without "
-    "analyze_screen. Never guess or repeat uncertain input. Pass phase_done on the next call. "
-    "Check browser_issues, then browser_logs if needed. Proxy changes restart the context. "
-    "Storage values, unsafe or destructive actions require explicit authorization. "
-    "Omitted flags default false except enabled. Use full_result=true for detail. "
-    "End with session_finish."
+    "Start once with session_start(platform='web', url=..., goal=...). Prefer verified goto "
+    "or flow_run. Use a unique id with until='text:Saved,!text:Saving' for a new outcome. "
+    "Only observation_contract.readiness=ready confirms arrival. Use change, new_controls "
+    "and fresh ids without analyze_screen. Never replay uncertain input. Scroll page-down "
+    "for later rows, id for a panel. Check browser_issues before browser_logs. Proxy changes "
+    "restart the context. Storage values and unsafe actions need approval. Omitted flags "
+    "default false except enabled. Pass phase_done on the next call. End with session_finish."
 )
 
 
 # These descriptions otherwise repeat across every tool in the discovery response.
 COMPACT_FIELD_HELP = {
+    "id": "Latest element id (el:…). For scrolling, the panel or a row inside it.",
+    "rid": "Page resource/test id.",
+    "stable_key": "Reusable selector fingerprint from the observation.",
+    "bounds": "Resolve duplicate stable keys with [x1,y1,x2,y2].",
     "expect_error": "Exact code of an intentional negative check.",
     "phase_done": "Previous checkpoint id and evidence.",
     "observe_fields": "Observation columns, or all.",
     "observe_meta": "Observation metadata keys, or all.",
     "with_image": "Also return a frame or save it at this path.",
-    "until": "Verify arrival, e.g. rid:result,!text:Loading. Include a positive term.",
+    "until": "New positive result, e.g. rid:receipt,!text:Loading.",
     "until_timeout": "Arrival budget in ms.",
     "until_poll": "Poll interval in ms.",
 }

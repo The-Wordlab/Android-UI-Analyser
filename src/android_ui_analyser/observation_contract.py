@@ -192,7 +192,8 @@ def prioritize_action(data: dict[str, Any]) -> dict[str, Any]:
         return data
     result = _first(
         data, "ok", "action", "await_outcome", "browser_issues", "observation_contract",
-        "submitted", "note", "new_controls", "action_diff_summary", "change",
+        "observation_error", "submitted", "await_terms", "new_controls", "change", "note",
+        "arrival_mismatch", "action_diff_summary",
     )
     contract = data.get("observation_contract")
     if isinstance(contract, dict):

@@ -26,6 +26,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Compact replies lead with verification, changed text and unique new controls,
+  even for buttons with nested labels. They omit routine coaching on success
+  and preserve the full ordered page, warnings and evidence references.
 - Combined web clicks and checks use one tree per poll, without writing
   intermediate screenshots or exposing temporary handles. Mismatch advice
   skips fields from the original form. MCP page and proxy changes report
