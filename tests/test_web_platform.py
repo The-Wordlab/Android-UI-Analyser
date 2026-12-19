@@ -456,6 +456,7 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
 def test_tree_confirmation_requires_new_stable_content(tmp_path, monkeypatch, labels, confirmed):
     from android_ui_analyser.engine_observation import _confirmed_tree_change
 
+    monkeypatch.setenv("AUA_ARRIVAL_EXTENSION_MS", "0")
     connection = FakeConnection()
     engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, connection))
     try:
@@ -465,6 +466,76 @@ def test_tree_confirmation_requires_new_stable_content(tmp_path, monkeypatch, la
         samples = iter([connection.snapshot().replace("Web fixture", text) for text in labels])
         monkeypatch.setattr(connection, "snapshot", lambda: next(samples))
         assert bool(_confirmed_tree_change(engine, before, 0, time.monotonic() + 1)) is confirmed
+    finally:
+        engine.close()
+
+
+def test_plain_click_returns_the_confirmed_tree_without_older_prefetch(tmp_path, monkeypatch):
+    class Connection(FakeConnection):
+        samples = 0
+
+        def snapshot(self):
+            page = super().snapshot()
+            if not self.calls:
+                return page
+            self.samples += 1
+            return page.replace("Web fixture", "Saving" if self.samples < 3 else "Saved")
+
+    conn = Connection()
+    cfg = _config(tmp_path)
+    cfg.perf.prefetch = True
+    engine = Engine(cfg, platform=_adapter(tmp_path, conn))
+    try:
+        # A fresh dispatch sample can be younger than 350ms and already
+        # obsolete by the time the destination has been confirmed twice.
+        started = []
+        monkeypatch.setattr(engine._prefetch, "kick", lambda *a: started.append(True))
+        monkeypatch.setattr(engine._prefetch, "take", lambda: pytest.fail("stale dispatch frame"))
+        first = engine.analyze(source="hierarchy", with_ocr=False)
+        out = engine.tap(element_id=first.elements[-1].published_id, observe=True)
+        assert out.ok and not out.stale_risk and out.observation
+        assert out.observation.elements[0].text == "Saved"
+        assert out.settle["via"] == "hierarchy" and "content_ms" not in out.settle
+        assert not started
+        assert sum(c[0] == "click" for c in conn.calls) == 1
+    finally:
+        engine.close()
+
+
+def test_progress_does_not_settle_on_static_pixels_or_retry_the_click(tmp_path, monkeypatch):
+    class Connection(FakeConnection):
+        def snapshot(self):
+            page = super().snapshot()
+            return page.replace("Web fixture", "Saving") if self.calls else page
+
+    conn = Connection()
+    monkeypatch.setenv("AUA_ARRIVAL_EXTENSION_MS", "75")
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        first = engine.analyze(source="hierarchy", with_ocr=False)
+        out = engine.tap(element_id=first.elements[-1].published_id, observe=True)
+        assert out.ok and out.stale_risk
+        assert out.arrival["state"] == "loading"
+        assert out.settle["via"] == "progress"
+        assert sum(c[0] == "click" for c in conn.calls) == 1
+    finally:
+        engine.close()
+
+
+def test_closed_tab_ends_the_content_wait_immediately(tmp_path, monkeypatch):
+    from android_ui_analyser.errors import TargetClosedError
+
+    conn = FakeConnection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        initial = engine.analyze(source="hierarchy", with_ocr=False)
+
+        def closed(**kw):
+            raise TargetClosedError("page closed", code="web_target_closed")
+
+        monkeypatch.setattr(engine, "analyze", closed)
+        with pytest.raises(TargetClosedError):
+            engine._await_rendered_destination(initial, {}, budget_ms=150, poll_ms=1)
     finally:
         engine.close()
 

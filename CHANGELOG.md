@@ -41,6 +41,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- An ordinary web click now checks visible progress before relying on
+  still pixels. A background snapshot taken during the click can no
+  longer replace a newer confirmed result. A closed tab ends the wait.
 - Web flows with a new positive arrival after their final targeted click
   wait directly for that result. A confirmation already on the source
   page keeps normal settling. Compact results put arrival evidence first

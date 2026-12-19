@@ -330,7 +330,7 @@ def _await_rendered_destination(
         if remaining <= 0:
             return None
         self._job_sleep(min(poll_ms / 1000.0, remaining))
-        with contextlib.suppress(Exception):
+        try:
             candidate = self.analyze(
                 source="hierarchy",
                 with_ocr=False,
@@ -353,7 +353,11 @@ def _await_rendered_destination(
                 continue
             if self._destination_rendered(candidate, before_labels, before_rids):
                 return candidate
-    return None
+        except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
+            raise
+        except Exception:
+            # A transient hierarchy read can recover on the next poll.
+            continue
 
 
 def _readable_label(label: str) -> bool:
@@ -539,6 +543,13 @@ def _observe(
                         self._last_action_kind,
                         total_max_ms=self.config.perf.settle_total_max_ms,
                     )
+                    if self.platform.direct_arrival_wait and self._last_action_kind == "tap":
+                        # Previous instant clicks cannot predict a pending save.
+                        # Keep the cold settle allowance for the tree probe.
+                        # An idle destination still exits on the second sample.
+                        total_ms = min(
+                            self.config.perf.settle_total_max_ms, max(1100, total_ms)
+                        )
                 # A control with its own history overrides the per-kind guess. This is the
                 # only path that can exceed `settle_total_max_ms`: that ceiling exists to stop
                 # a *blind* timer taxing every same-screen tap, and it is the wrong instrument
@@ -1118,17 +1129,34 @@ def _note_empty_observation(self: Engine, result: ActionResult) -> ActionResult:
 
 def _confirmed_tree_change(
     engine: Engine, before: tuple[str, ...], quiet_s: float, deadline: float,
-) -> int:
-    """Confirm a populated destination before polling screenshots on fast tree adapters."""
+) -> int | None:
+    """Count additions, return zero for pixel fallback or None for ongoing progress."""
+    from .perf import arrival_extension_for
+
     runtime = engine.platform.runtime_capability("ui.tree", engine.device)
     compact = bool(engine.config.device.compressed_hierarchy)
-    first = engine.platform.dump_tree(runtime, compact=compact)
-    nodes = engine.platform.normalize_tree(
-        first, runtime.window_size(), geometry=runtime.display_geometry()
-    ).elements
+    # A perfectly still "Saving" status is not a settled page. Spend the
+    # existing settle window on cheap tree reads while progress is visible.
+    # Reserve time for the normal fallback and never inherit a long learned
+    # timeout from a previous action on the same control.
+    busy_ms = min(1000, arrival_extension_for(engine.config))
+    busy_deadline = min(deadline - quiet_s - 0.025, time.monotonic() + busy_ms / 1000)
+    interval = 0.035
+    while True:
+        first = engine.platform.dump_tree(runtime, compact=compact)
+        nodes = engine.platform.normalize_tree(
+            first, runtime.window_size(), geometry=runtime.display_geometry()
+        ).elements
+        if not _has_loading_indicator(nodes):
+            break
+        remaining = busy_deadline - time.monotonic()
+        if remaining <= 0:
+            return None if busy_ms and _hierarchy_fingerprint(nodes) != before else 0
+        engine._job_sleep(min(remaining, interval))
+        interval = min(0.1, interval * 1.5)
     after = _hierarchy_fingerprint(nodes)
     added = len(set(after) - set(before))
-    if not added or len(after) < len(before) or _has_loading_indicator(nodes):
+    if not added or len(after) < len(before):
         return 0
     if time.monotonic() + quiet_s >= deadline:
         return 0
@@ -1187,6 +1215,13 @@ def _await_post_action_ready(
             raise
         except Exception:
             added = 0  # A transient or unavailable tree still gets the regular pixel path.
+        if added is None:
+            # A changed tree explicitly says it is still busy. Let the
+            # content wait handle it. Idle pixels cannot confirm completion.
+            return {
+                "changed": True, "masked": 0, "ms": int((time.monotonic() - t0) * 1000),
+                "timeout": True, "via": "progress",
+            }
         if added:
             return {
                 "changed": True, "masked": 0, "ms": int((time.monotonic() - t0) * 1000),

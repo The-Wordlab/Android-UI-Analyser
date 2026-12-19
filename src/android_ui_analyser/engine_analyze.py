@@ -133,7 +133,7 @@ def _capture_hierarchy(
     self: Engine, device: Device, w: int, h: int
 ) -> tuple[list[Element], str | None, str | None, str]:
     perf = self.config.perf
-    if perf.prefetch and read_budget.current() is None:
+    if perf.prefetch and not self.platform.direct_arrival_wait and read_budget.current() is None:
         slot = self._prefetch.take()
         if slot is not None:
             xml_hash = hashlib.sha1(slot.xml.encode()).hexdigest()
@@ -153,7 +153,13 @@ def _capture_hierarchy(
 
 def _kick_hierarchy_prefetch(self: Engine) -> None:
     """Speculatively dump+parse the hierarchy for the next analyze."""
-    if not self.config.perf.prefetch or read_budget.current() is not None:
+    # A speculative sample from dispatch can be older than a confirmed
+    # destination. Live tree adapters can query it directly and cheaply.
+    if (
+        not self.config.perf.prefetch
+        or self.platform.direct_arrival_wait
+        or read_budget.current() is not None
+    ):
         return
     if self._device is None:
         return
