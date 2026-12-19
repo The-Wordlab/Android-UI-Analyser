@@ -746,7 +746,7 @@ def _tool_definitions() -> list[types.Tool]:
                     "launch_app": {
                         "type": "boolean",
                         "default": True,
-                        "description": "Launch the selected package during bootstrap.",
+                        "description": "Launch the selected package. On Mac, false binds the named running app without launching it.",
                     },
                     "helper": {
                         "type": "boolean",
@@ -5563,8 +5563,9 @@ def build_server(
     of the new one so its owner can close it.
     """
     profile = ToolProfile(tool_profile)
-    remote = bool(os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV))
-    local_or_remote = REMOTE_FILES_INSTRUCTION if remote else DESKTOP_INSTRUCTION
+    remote = bool(os.environ.get(PUBLIC_URL_ENV))
+    desktop = not remote and not os.environ.get(WORKSPACE_ENV)
+    extra = REMOTE_FILES_INSTRUCTION if remote else DESKTOP_INSTRUCTION if desktop else ""
     definitions = _tool_definitions()
     if profile is ToolProfile.compact:
         definitions = [tool for tool in definitions if tool.name in COMPACT_WEB_TOOLS]
@@ -5582,18 +5583,18 @@ def build_server(
                     "type": "boolean", "description": "Use the regular response.",
                 }
             tool.inputSchema = {**tool.inputSchema, "properties": properties}
-        instructions = COMPACT_INSTRUCTIONS + " " + local_or_remote
+        instructions = (COMPACT_INSTRUCTIONS + " " + extra).rstrip()
     elif profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
-        instructions = WEB_INSTRUCTIONS + " " + local_or_remote
+        instructions = (WEB_INSTRUCTIONS + " " + extra).rstrip()
     else:
-        instructions = render_mcp_instructions(remote=remote)
+        instructions = render_mcp_instructions(remote=remote, desktop=desktop)
+    if not desktop:
+        definitions = [tool for tool in definitions if tool.name != "desktop_access"]
     if remote:
         # Served by `aua mcp --http`: the caller is on another machine, so files travel through
         # one-time links, and a dialog on this machine's desktop would reach nobody.
-        definitions = [
-            tool for tool in definitions if tool.name not in {"credential_request", "desktop_access"}
-        ]
+        definitions = [tool for tool in definitions if tool.name != "credential_request"]
         definitions += [upload_tool_definition(), download_tool_definition()]
     listed_names = frozenset(tool.name for tool in definitions)
     engine.capture_service_start()
@@ -5608,7 +5609,7 @@ def build_server(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
         nonlocal engine
-        if (profile is not ToolProfile.full or remote) and name not in listed_names:
+        if (profile is not ToolProfile.full or remote or not desktop) and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
             return types.CallToolResult(

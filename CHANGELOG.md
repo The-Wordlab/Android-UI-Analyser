@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Attach to an approved, already-running Mac app with
+  `session_start(platform="macos", package=..., launch_app=false, goal=...)`.
+  Name the app explicitly to prevent changing targets when focus moves.
+
 - Local MCP profiles now offer `desktop_access()` to check Mac permissions while a
   browser session stays open. With user consent, `desktop_access(request=true)`
   or `aua --platform macos doctor --fix` offers a cancellable setup dialog.
@@ -26,6 +30,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Isolated Mac sheets use their own window identity. Two matching reads can
+  supply the action response without another capture. Ambiguous sheets stop safely.
+- A local workspace can still use its usual files. Desktop access stays unavailable
+  to remote MCP workers.
 - Mac taps from an element handle now follow the exact Accessibility control,
   even on overlapping buttons. AuA checks the active window and snapshot,
   returns the resulting sheet in the same action and stops on uncertain input.

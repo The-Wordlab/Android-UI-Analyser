@@ -442,6 +442,10 @@ class TargetRuntime(ABC):
 
     # -- optional application operations ---------------------------------
 
+    def attach_app(self, app_id: str) -> None:
+        """Bind reads and input to a named, running app without launching or activating it."""
+        raise DeviceError("application attachment is unsupported", code="unsupported_capability")
+
     def launch_app(
         self, app_id: str, *, activity: str | None = None, arguments: Sequence[str] = ()
     ) -> None:

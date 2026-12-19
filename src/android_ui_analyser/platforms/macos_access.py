@@ -45,7 +45,7 @@ end run
 def require_local() -> None:
     if remote_host():
         raise UsageError(
-            "AuA does not share the server's desktop over HTTP.",
+            "AuA does not share the server's macOS desktop over HTTP.",
             code="desktop_local_only",
             hint="Use AuA locally on the Mac that owns the window.",
         )

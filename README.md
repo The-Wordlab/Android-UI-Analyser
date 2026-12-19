@@ -1344,6 +1344,7 @@ in Settings. Recheck before continuing. These tools stay off remote HTTP servers
 brew install openclaw/tap/peekaboo
 aua --platform macos doctor                       # Peekaboo, Screen Recording, Accessibility
 aua --platform macos doctor --fix                 # ask which missing permission to review
+export AUA_PLATFORMS__MACOS__APP=com.apple.TextEdit
 aua --platform macos app launch com.apple.TextEdit
 aua --platform macos analyze
 aua --platform macos tap-and-analyze --rid NewDocumentButton

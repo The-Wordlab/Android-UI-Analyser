@@ -279,7 +279,7 @@ def _config(tmp_path: Path, **platform_options: Any) -> Config:
             "platforms": {"macos": platform_options},
             "cache": {"dir": str(tmp_path / "cache")},
             "memory": {"enabled": False},
-            "lease": {"enabled": False},
+            "lease": {"enabled": False, "registry_dir": str(tmp_path / "leases")},
             "teardown": {"enabled": False},
             "ocr": {"enabled": False},
             "perf": {"prefetch": False, "predictive_prefetch": False, "auto_daemon": False},
@@ -389,10 +389,12 @@ def test_a_swipe_up_scrolls_the_content_down(tmp_path: Path, mac: FakeMac) -> No
     assert scroll[scroll.index("--on") + 1] == "elem_3"
 
 
+@pytest.mark.parametrize("with_until", [False, True])
 def test_verified_action_uses_the_named_item_and_returns_the_sheet_once(
     tmp_path: Path,
     mac: FakeMac,
     monkeypatch: pytest.MonkeyPatch,
+    with_until: bool,
 ) -> None:
     from android_ui_analyser.mcp_server import _dispatch, _fold_action_until
 
@@ -422,9 +424,13 @@ def test_verified_action_uses_the_named_item_and_returns_the_sheet_once(
         for label, size in (("Delete", (400, 240)), ("Continue", (800, 600))):
             mac.calls.clear()
             name = "tap_and_analyze"
-            args = {"id": button.handle, "with_image": False, "until": f"text:{label}"}
+            args = {"id": button.handle, "with_image": False}
+            if with_until:
+                args["until"] = f"text:{label}"
             result = _fold_action_until(engine, name, args, _dispatch(engine, name, args))
-            assert result["ok"] and result["await_outcome"] == "satisfied"
+            assert result["ok"]
+            if with_until:
+                assert result["await_outcome"] == "satisfied"
             observation = result["observation"]
             assert tuple(observation["screen"][k] for k in ("width", "height")) == size
             assert any(row.get("text") == label for row in observation["elements"])
@@ -433,8 +439,10 @@ def test_verified_action_uses_the_named_item_and_returns_the_sheet_once(
             assert "--snapshot" in click
             # One live resolution and the arrival reads. No speculative frame polling.
             assert len(mac.argv_of("peekaboo", "see")) <= 5
+            assert len(mac.calls) <= 11
             assert engine._last_analyze_result is not None
             button = next(el for el in engine._last_analyze_result.elements if el.text == label)
+            assert button.window == ("sheet" if label == "Delete" else "app")
     finally:
         engine.close()
 
@@ -492,10 +500,100 @@ def test_external_sheet_replaces_the_whole_frame_without_a_second_capture(
         engine.close()
 
 
+@pytest.mark.parametrize("app", [None, "frontmost", "menubar", "--unsafe"])
+def test_unbound_mac_never_follows_the_frontmost_app(
+    tmp_path: Path,
+    mac: FakeMac,
+    app: str | None,
+) -> None:
+    runtime = _runtime(tmp_path, mac, app=app)
+    with pytest.raises(DeviceError) as error:
+        runtime.dump_hierarchy()
+    assert error.value.code == "no_target"
+    assert not mac.calls
+
+
+@pytest.mark.parametrize("leasing", [False, True])
+def test_session_start_pins_existing_app_without_activating_it(
+    tmp_path: Path,
+    mac: FakeMac,
+    monkeypatch: pytest.MonkeyPatch,
+    leasing: bool,
+) -> None:
+    from android_ui_analyser import host
+
+    monkeypatch.setattr(host, "measure", lambda: host.HostSnapshot(16, 8, "/", 120, 45))
+    monkeypatch.setattr("android_ui_analyser.leases._proc_started", lambda pid: "test-start")
+    monkeypatch.setattr("android_ui_analyser.leases.resolve_owner", lambda *_: "mac-test")
+    config = _config(tmp_path)
+    config.lease.enabled = leasing
+    engine = Engine(config, platform=_adapter(tmp_path, mac, app=None))
+    try:
+        result = engine.session_start(
+            goal="Find Continue",
+            package=APP_ID,
+            launch_app=False,
+            provision_target=False,
+        )
+        assert result["attached"] is True and not result.get("launch_deferred")
+        assert result["package"] == APP_ID
+        assert mac.argv_of("peekaboo", "see", "--app", APP_ID)
+        assert not mac.argv_of("peekaboo", "app")
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize("number", [0, 2])
+def test_missing_or_ambiguous_sheet_never_exposes_parent_controls(
+    tmp_path: Path,
+    mac: FakeMac,
+    monkeypatch: pytest.MonkeyPatch,
+    number: int,
+) -> None:
+    mac.sheet = True
+    dispatch = mac._peekaboo
+
+    def windows(argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
+        if args[:2] == ("window", "list"):
+            bounds = {"x": 200, "y": 80, "width": 200, "height": 120}
+            return mac._reply(
+                argv, {"windows": [{"window_id": 91 + i, "bounds": bounds} for i in range(number)]}
+            )
+        return dispatch(argv, args)
+
+    monkeypatch.setattr(mac, "_peekaboo", windows)
+    runtime = _runtime(tmp_path, mac)
+    with pytest.raises(DeviceError) as error:
+        runtime.click(90, 120)
+    assert error.value.code == "macos_frame_changed"
+    assert not mac.argv_of("peekaboo", "click")
+
+
+def test_confirmation_reuse_is_one_shot_and_never_escapes_its_call(
+    tmp_path: Path,
+    mac: FakeMac,
+) -> None:
+    runtime = _runtime(tmp_path, mac)
+    runtime.dump_hierarchy()
+    with runtime.confirmed_observation():
+        runtime.begin_observation()
+        runtime.dump_hierarchy()
+        assert mac.snapshots == 1
+        mac.sheet = True
+        assert runtime.begin_observation() == (400, 240)
+        assert "Delete" in runtime.dump_hierarchy()
+    with runtime.confirmed_observation():
+        pass
+    mac.sheet = False
+    assert runtime.begin_observation() == (800, 600)
+    assert "Continue" in runtime.dump_hierarchy()
+    assert mac.snapshots == 4
+
+
 def test_agent_hosts_and_terminals_are_never_driven(tmp_path: Path, mac: FakeMac) -> None:
     mac.frontmost = "com.cmuxterm.app"
     runtime = _adapter(tmp_path, mac).connect("mac")
-    runtime._app = None  # type: ignore[attr-defined]
+    runtime._app = mac.frontmost  # type: ignore[attr-defined]
 
     with pytest.raises(DeviceError) as observed:
         runtime.dump_hierarchy()

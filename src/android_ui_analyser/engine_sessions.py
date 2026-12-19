@@ -496,6 +496,11 @@ def _session_start_impl(
                     f"could not grant runtime permissions to {package}",
                     code="app_grant_failed",
                 )
+        attach_running = bool(
+            observation is None and package and not launch_app and self.platform.supports("app.attach")
+        )
+        if attach_running and package:
+            self.platform.runtime_capability("app.attach", self.device).attach_app(package)
         if observation is None and package and launch_app:
             launched = self.app(
                 "launch",
@@ -521,7 +526,13 @@ def _session_start_impl(
                 self._adopt_recovered_launch_observation(launched, observation)
                 self._finish_launch_content_observation(launched)
                 observation = launched.observation
-        observed = observation or _session_observation(self)
+        observed = observation or _session_observation(self, no_cache=attach_running)
+        if attach_running and observed.screen.package != package:
+            raise DeviceError(
+                "The running application did not match the requested target.",
+                code="app_attach_mismatch",
+                hint="Check that the named app has an open window and no system prompt is blocking it.",
+            )
         # A direct action can go from this hierarchy-only bootstrap straight
         # to a bounded visual check. Prime just the lightweight augmenter here:
         # the wait deliberately cannot import providers or build models. No
@@ -716,7 +727,10 @@ def _session_start_impl(
                 call=call,
             )
     out = plan.model_dump(mode="json")
-    if package and not launch_app:
+    if package and attach_running:
+        out["package"] = package
+        out["attached"] = True
+    elif package and not launch_app:
         # The current observation can legitimately belong to the launcher while a harness starts
         # recording. Preserve the app selected for the deferred deterministic launch.
         out["package"] = package

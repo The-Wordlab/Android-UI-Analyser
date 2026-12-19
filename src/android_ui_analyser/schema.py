@@ -223,7 +223,7 @@ class Element(BaseModel):
     # addresses the current screen (including its reading-order index), not a durable item.
     id_reusable: bool | None = None
     selector: dict[str, str | int] | None = None
-    # Window layer: app | ime | system | overlay (hierarchy package heuristics).
+    # Window layer: app | ime | system | overlay | sheet (an isolated modal window).
     window: str | None = None
     # ``id`` of the nearest *collected* ancestor, or None for a root / vision element. Kept
     # because the acting control is often not a geometric container of the label that names

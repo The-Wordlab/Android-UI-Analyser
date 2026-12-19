@@ -35,12 +35,16 @@ def envelope(
     app_id: str | None,
     window: tuple[float, float, float, float],
     system: bool = False,
+    sheet: bool = False,
+    window_id: int | None = None,
 ) -> str:
     return json.dumps(
         {
             "format": TREE_FORMAT,
             "app_id": app_id,
             "system": system,
+            "sheet": sheet,
+            "window_id": window_id,
             "window": list(window),
             "elements": [public_node(node) for node in elements],
         }
@@ -154,10 +158,15 @@ def _element(node: dict[str, Any], bounds: Bounds, window: str) -> Element | Non
 
 
 def resolve_target(
-    nodes: Sequence[dict[str, Any]], element: Element, geometry: DisplayGeometry, *, system: bool
+    nodes: Sequence[dict[str, Any]],
+    element: Element,
+    geometry: DisplayGeometry,
+    *,
+    system: bool,
+    sheet: bool = False,
 ) -> dict[str, Any] | None:
     """Never infer an accessibility action from the smallest rectangle under a point."""
-    window = "system" if system else "app"
+    window = "system" if system else "sheet" if sheet else "app"
     if not element.enabled or not element.clickable or element.window != window:
         return None
     match = None
@@ -191,7 +200,7 @@ def normalize(
 ) -> NormalizedTree:
     del ignored_app_ids  # one app's window is observed at a time
     tree = parse_envelope(raw_tree)
-    window = "system" if tree.get("system") else "app"
+    window = "system" if tree.get("system") else "sheet" if tree.get("sheet") else "app"
     width, height = screen_size
     collected: list[Element] = []
     for node in tree.get("elements") or []:
@@ -215,7 +224,12 @@ def normalize(
             for element in numbered
         ]
     )
-    return NormalizedTree(elements=elements, app_id=_text(tree.get("app_id")))
+    window_id = tree.get("window_id")
+    return NormalizedTree(
+        elements=elements,
+        app_id=_text(tree.get("app_id")),
+        surface_id=f"{window}:{window_id}" if isinstance(window_id, int) else None,
+    )
 
 
 def _area(bounds: Bounds) -> int:

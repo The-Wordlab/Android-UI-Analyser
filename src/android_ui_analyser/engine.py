@@ -588,7 +588,7 @@ class Engine:
         cfg = self.config
         explicit = cfg.device.serial
         if not getattr(cfg.lease, "enabled", True):
-            return explicit
+            return explicit or self.platform.single_target_id
 
         from . import leases
 
@@ -793,6 +793,10 @@ class Engine:
             requested_needs.append("audio")
         self._lease_needs = requested_needs
         required_app = package if package and not app_will_be_installed else None
+        # A window-only adapter verifies its app at attachment/launch. It has no
+        # package inventory to probe while choosing among multiple devices.
+        if required_app and self.platform.supports("app.attach") and not self.platform.supports("app.status"):
+            required_app = None
         excluded_for_missing_app: set[str] = set()
         avoided = {str(serial) for serial in avoid_targets if str(serial).strip()}
         selection_error: DeviceLeasedError | None = None

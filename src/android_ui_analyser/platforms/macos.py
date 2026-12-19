@@ -1,13 +1,14 @@
 """Built-in macOS platform: drive any Mac app's window through Peekaboo.
 
 Select it with ``--platform macos``. The single target is this Mac's logged-in session; the app
-under test is ``platforms.macos.app`` (a bundle id or name), the last app AUA launched, or the
-frontmost app. Peekaboo needs Screen Recording and Accessibility for the process that runs AUA
+under test is ``platforms.macos.app`` (a bundle id or name) or the app bound to the session.
+Peekaboo needs Screen Recording and Accessibility for the process that runs AuA
 (your terminal or agent host); ``aua --platform macos doctor`` checks both.
 """
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -34,9 +35,11 @@ class MacPlatform(PlatformAdapter):
     """This Mac's apps through Peekaboo's Accessibility and screen-capture CLI."""
 
     direct_arrival_wait = True
+    single_target_id = TARGET_ID
     capabilities = frozenset(
         {
             DESKTOP_ACCESS,
+            "app.attach",
             "app.lifecycle",
             "app.links",
             "device.clipboard",
@@ -128,6 +131,13 @@ class MacPlatform(PlatformAdapter):
         if isinstance(runtime, MacRuntime):
             return runtime.begin_observation()
         return super().begin_observation(runtime)
+
+    def confirmed_observation(
+        self, runtime: TargetRuntime
+    ) -> contextlib.AbstractContextManager[None]:
+        if isinstance(runtime, MacRuntime):
+            return runtime.confirmed_observation()
+        return super().confirmed_observation(runtime)
 
     def normalize_tree(
         self,

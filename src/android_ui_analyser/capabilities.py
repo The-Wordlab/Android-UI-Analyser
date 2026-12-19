@@ -446,7 +446,7 @@ DESKTOP_INSTRUCTION = (
 )
 
 
-def render_mcp_instructions(*, remote: bool = False) -> str:
+def render_mcp_instructions(*, remote: bool = False, desktop: bool = True) -> str:
     """Short initialization contract for agents that never see shell help or a skill.
 
     ``remote`` is ``aua mcp --http``: the caller has no terminal and no desktop on this machine.
@@ -502,6 +502,7 @@ def render_mcp_instructions(*, remote: bool = False) -> str:
         "prior scales at session_finish. Use capture_sheet for a bounded timestamped PNG "
         "timeline without ffmpeg. "
         "Unsafe or destructive effects require explicit authorization. "
-        + (REMOTE_FILES_INSTRUCTION + " " if remote else DESKTOP_INSTRUCTION + " " + host_credentials)
+        + (DESKTOP_INSTRUCTION + " " if desktop and not remote else "")
+        + (REMOTE_FILES_INSTRUCTION + " " if remote else host_credentials)
         + "capabilities(goal) provides progressive discovery for uncommon tasks."
     )

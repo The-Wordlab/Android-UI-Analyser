@@ -13,7 +13,7 @@ import logging
 import math
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -171,6 +171,7 @@ class _Observation:
     png: bytes
     geometry: DisplayGeometry
     prompt: _Prompt | None
+    sheet: bool
 
 
 class MacRuntime(TargetRuntime):
@@ -191,6 +192,7 @@ class MacRuntime(TargetRuntime):
         self._last: _Observation | None = None
         self._fresh = False
         self._pending_tree: _Observation | None = None
+        self._confirmed: _Observation | None = None
 
     # -- observation ------------------------------------------------------------------------
 
@@ -199,19 +201,13 @@ class MacRuntime(TargetRuntime):
     ) -> contextlib.AbstractContextManager[None]:
         return read_budget.activate(budget)
 
-    def _frontmost_app(self) -> str | None:
-        apps = self._tools.peekaboo("app", "list").get("apps") or []
-        active = [app for app in apps if isinstance(app, dict) and app.get("is_active")]
-        bundle = str(active[0].get("bundle_id") or "") if active else ""
-        return bundle or None
-
     def _target_app(self) -> str:
-        app = self._app or self._frontmost_app()
-        if not app:
+        app = self._app
+        if not app or _bundle(app) in {"frontmost", "menubar"} or app.startswith("-"):
             raise DeviceError(
-                "no Mac app to observe",
+                "Name the Mac app to observe.",
                 code="no_target",
-                hint="Launch one (`aua app launch <bundle-id>`) or set platforms.macos.app.",
+                hint="Set platforms.macos.app or pass package with launch_app=false in session_start.",
             )
         if _denied(app):
             raise DeviceError(
@@ -272,33 +268,37 @@ class MacRuntime(TargetRuntime):
             for node in data.get("ui_elements") or []
             if isinstance(node, dict) and node.get("ax_role") == "AXSheet"
         ]
-        rect = macos_tree.native_rect(sheets[0]) if sheets else None
-        if rect is None:
+        if not sheets:
             return None
+        rect = macos_tree.native_rect(sheets[0]) if len(sheets) == 1 else None
+        if rect is None:
+            raise DeviceError("Cannot identify one Mac sheet.", code="macos_frame_changed")
         windows = self._tools.peekaboo("window", "list", "--app", app, timeout_s=10.0).get(
             "windows"
         )
+        matches = set()
         for window in windows or []:
-            bounds = window.get("bounds") or {}
-            edges = (
-                bounds.get("x", 0),
-                bounds.get("y", 0),
-                bounds.get("x", 0) + bounds.get("width", 0),
-                bounds.get("y", 0) + bounds.get("height", 0),
-            )
+            if not isinstance(window, dict):
+                continue
+            edges = macos_tree.native_rect(window)
             window_id = window.get("window_id")
-            if isinstance(window_id, int) and all(
-                abs(a - b) <= 4 for a, b in zip(edges, rect, strict=True)
+            if (
+                edges
+                and type(window_id) is int
+                and all(abs(a - b) <= 4 for a, b in zip(edges, rect, strict=True))
             ):
-                return window_id
-        return None
+                matches.add(window_id)
+        if len(matches) != 1:
+            raise DeviceError("The Mac sheet is missing or ambiguous.", code="macos_frame_changed")
+        return matches.pop()
 
     def _observe(self) -> _Observation:
         # A failed refresh must never leave the previous window eligible for input.
+        self._confirmed = None
         self._pending_tree = None
         self._fresh = False
+        app = self._target_app()
         prompt = self._prompt()
-        app = None if prompt else self._target_app()
         sheet_id: int | None = None
         with tempfile.TemporaryDirectory(prefix="aua-macos-") as tmp:
             path = Path(tmp) / "window.png"
@@ -394,6 +394,7 @@ class MacRuntime(TargetRuntime):
             png=png,
             geometry=geometry,
             prompt=prompt,
+            sheet=sheet_id is not None,
         )
         self._fresh = True
         return self._last
@@ -401,10 +402,21 @@ class MacRuntime(TargetRuntime):
     def _current(self) -> _Observation:
         return self._last if self._last is not None and self._fresh else self._observe()
 
+    @contextlib.contextmanager
+    def confirmed_observation(self) -> Iterator[None]:
+        # A second matching read already includes a complete image, tree and
+        # window receipt. Never carry it over into another caller turn.
+        self._confirmed = self._last if self._fresh else None
+        try:
+            yield
+        finally:
+            self._confirmed = None
+
     def begin_observation(self) -> tuple[int, int]:
         # One Peekaboo frame contains all three. Sheets can change both scale
         # and dimensions. Never pair a new tree with the previous window's size.
-        self._pending_tree = self._observe()
+        self._pending_tree = self._confirmed or self._observe()
+        self._confirmed = None
         return self._pending_tree.geometry.canonical_size
 
     def display_geometry(self) -> DisplayGeometry:
@@ -422,6 +434,8 @@ class MacRuntime(TargetRuntime):
             app_id=observed.app_id,
             window=observed.window,
             system=observed.prompt is not None,
+            sheet=observed.sheet,
+            window_id=observed.window_id,
         )
 
     def screenshot(self) -> ScreenImage:
@@ -451,11 +465,12 @@ class MacRuntime(TargetRuntime):
     def current_app(self) -> AppContext:
         if self._last is not None and self._fresh:
             return AppContext(app_id=self._last.app_id)
-        return AppContext(app_id=self._app or self._frontmost_app())
+        return AppContext(app_id=self._app)
 
     # -- input --------------------------------------------------------------------------------
 
     def _acted(self) -> None:
+        self._confirmed = None
         self._pending_tree = None
         self._fresh = False
 
@@ -565,7 +580,11 @@ class MacRuntime(TargetRuntime):
         """Press the AX item the engine just resolved, even when controls overlap."""
         observed = self._input_frame(button=True)
         node = macos_tree.resolve_target(
-            observed.elements, element, observed.geometry, system=observed.prompt is not None
+            observed.elements,
+            element,
+            observed.geometry,
+            system=observed.prompt is not None,
+            sheet=observed.sheet,
         )
         if node is None:
             raise UsageError(
@@ -656,6 +675,12 @@ class MacRuntime(TargetRuntime):
         self._send(self._input_frame(), "press", key_chord(key))
 
     # -- apps ---------------------------------------------------------------------------------
+
+    def attach_app(self, app_id: str) -> None:
+        self._acted()
+        self._last = None
+        self._app = app_id.strip()
+        self._target_app()
 
     def launch_app(
         self, app_id: str, *, activity: str | None = None, arguments: Sequence[str] = ()

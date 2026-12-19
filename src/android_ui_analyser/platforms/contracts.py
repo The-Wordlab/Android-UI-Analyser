@@ -88,6 +88,7 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.back_gesture": _spec(
         "ui.back_gesture", CapabilityScope.RUNTIME, "back_gesture"
     ),
+    "app.attach": _spec("app.attach", CapabilityScope.RUNTIME, "attach_app"),
     "app.lifecycle": _spec(
         "app.lifecycle",
         CapabilityScope.RUNTIME,

@@ -61,6 +61,11 @@ def _compact_action_diff(element_diff: dict[str, Any] | None) -> dict[str, Any] 
 
 def _focused_dialog(elements: Sequence[Element]) -> bool:
     """A usable dialog can be much smaller than the screen it replaced."""
+    # Some adapters isolate a modal as a window in its own right. One named
+    # control suffices there. The settle path still compares two complete reads,
+    # including the window identity, and still rejects progress indicators.
+    if elements and all(el.window == "sheet" for el in elements):
+        return any(el.enabled and el.clickable and (el.text or el.content_desc) for el in elements)
     roots = {el.id for el in elements if el.type == "Dialog"}
     if not roots:
         return False
@@ -651,7 +656,18 @@ def _observe(
                     with_image=False,
                 )
             else:
-                obs = self._analyze_post_action(with_image, record_screen=record_screen)
+                # Only a complete, double-sampled change can supply the frame.
+                # Predicate waits still re-read and verify the returned result independently.
+                confirmed = (
+                    ready and ready.get("via") == "hierarchy" and ready.get("tree_added")
+                    and not ready.get("timeout") and self.platform.direct_arrival_wait
+                )
+                capture = (
+                    self.platform.confirmed_observation(self.device) if confirmed
+                    else contextlib.nullcontext()
+                )
+                with capture:
+                    obs = self._analyze_post_action(with_image, record_screen=record_screen)
             launch_content_wait_ms = 0
             if (
                 result.action == "app-launch"

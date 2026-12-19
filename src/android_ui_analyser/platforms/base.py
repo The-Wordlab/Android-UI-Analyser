@@ -6,6 +6,7 @@ native UI tree into AUA's canonical ``Element`` schema.
 
 from __future__ import annotations
 
+import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -122,6 +123,8 @@ class PlatformAdapter(ABC):
     capabilities: ClassVar[frozenset[str]] = frozenset()
     # Opt in only when list_targets includes every target that connect can reach.
     exhaustive_target_inventory: ClassVar[bool] = False
+    # A singleton attached host can name its sole target even with leasing disabled.
+    single_target_id: ClassVar[str | None] = None
     # A live tree can be queried immediately after dispatch. The caller's
     # explicit arrival condition can take the place of speculative settling.
     direct_arrival_wait: ClassVar[bool] = False
@@ -245,6 +248,10 @@ class PlatformAdapter(ABC):
     def begin_observation(self, runtime: TargetRuntime) -> tuple[int, int]:
         """Return frame dimensions. A combined capture can prime its tree and image here."""
         return runtime.window_size()
+
+    def confirmed_observation(self, runtime: TargetRuntime) -> contextlib.AbstractContextManager[None]:
+        """Allow one just-verified, combined tree/image to supply this action's response."""
+        return contextlib.nullcontext()
 
     def dump_tree(self, runtime: TargetRuntime, *, compact: bool = False) -> str:
         """Capture the platform-native UI tree from an already connected runtime."""

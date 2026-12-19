@@ -26,11 +26,14 @@ AuA HTTP clients cannot inspect permissions or operate the server desktop.
 
 ## Use
 
-There is one target, `mac`. The app under test is the one you launch, or `platforms.macos.app`
-(a bundle id or name). AuA never falls back to whatever app is in front.
+There is one target, `mac`. Pin an approved app by bundle ID. To attach without launching or
+activating it, use `session_start(platform="macos", package="com.apple.TextEdit", launch_app=false, goal="Check the document window")`
+in a local MCP session. A missing target fails before reading the frontmost app.
+For separate CLI calls, set the app once in your shell or configuration.
 
 ```bash
-aua --platform macos app launch com.apple.TextEdit     # it stays the app under test
+export AUA_PLATFORMS__MACOS__APP=com.apple.TextEdit
+aua --platform macos app launch com.apple.TextEdit     # only if you intend to launch the app
 aua --platform macos analyze
 aua --platform macos tap-and-analyze --rid NewDocumentButton
 aua --platform macos input-and-analyze --rid "First Text View" "Hello"
@@ -43,7 +46,7 @@ aua --platform macos app stop com.apple.TextEdit
 # ~/.config/android-ui-analyser/config.yaml
 platforms:
   macos:
-    app: com.apple.TextEdit         # optional: the app under test
+    app: com.apple.TextEdit         # the app under test
     allow_os_prompts: false         # true lets agents press Allow on macOS permission prompts
     peekaboo_path: /opt/bin/peekaboo   # optional, when it is not on PATH
 ```
@@ -53,8 +56,8 @@ left out. Bounds use the captured window's pixels, including Retina scaling.
 
 ## Sheets and macOS prompts
 
-When the window has a sheet open (a save or keep-document question), `analyze` shows the sheet
-instead of the window, because a window picture leaves sheets out.
+When the window has a sheet open, `analyze` shows the sheet with `window: sheet`.
+A missing or ambiguous sheet stops the operation before AuA can touch the underlying window.
 
 When macOS shows a permission prompt (`UserNotificationCenter`, `SecurityAgent`), `analyze` shows
 the prompt instead of the app, with `window: system` on its elements. The rules:
