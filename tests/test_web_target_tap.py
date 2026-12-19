@@ -127,3 +127,99 @@ def test_engine_handle_survives_reordered_controls_and_never_activates_cover(tmp
         assert observed(conn)["result"].text == "partial"
     finally:
         engine.close()
+
+
+@pytest.mark.parametrize("browser_name", ["chromium", "firefox", "webkit"])
+def test_terminal_click_checks_the_response_body_and_its_own_console_events(tmp_path, browser_name):
+    """Headers arrive before the test lets the server complete its body."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Event, Thread
+
+    from android_ui_analyser.config import Config
+    from android_ui_analyser.engine import Engine
+
+    release = Event()
+    headers = Event()
+    writes = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/drafts?"):
+                writes.append("write")
+                self.send_response(201)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"O")
+                self.wfile.flush()
+                headers.set()
+                if release.wait(timeout=10):
+                    self.wfile.write(b"K")
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"""<button id="submit">Save</button><p id="result">Ready</p>
+                <script>
+                submit.onclick=async()=>{
+                  console.log('Submitting draft')
+                  const res=await fetch('/drafts?token=omitThisValue')
+                  result.textContent=(await res.text())==='OK'?'Saved':'Failed'
+                }
+                </script>""")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    cfg = Config.model_validate({
+        "device": {"platform": "web"},
+        "platforms": {"web": {"url": f"http://127.0.0.1:{server.server_port}/", "browser": browser_name}},
+        "cache": {"dir": str(tmp_path / "cache")},
+        "lease": {"registry_dir": str(tmp_path / "leases")},
+        "memory": {"enabled": False}, "capture": {"enabled": False},
+        "teardown": {"enabled": False}, "ocr": {"enabled": False},
+        "output": {"with_image": False}, "perf": {"auto_daemon": False},
+    })
+    eng = Engine(cfg)
+    active = False
+    try:
+        try:
+            eng.session_start("Verify save completion", provision_target=False)
+            active = True
+        except DeviceError as exc:
+            if "Executable doesn't exist" in str(exc) or exc.code == "web_driver_missing":
+                pytest.skip(f"Playwright {browser_name} is unavailable")
+            raise
+        frame = eng.analyze(source="hierarchy", with_image=False)
+        target = next(row.handle for row in frame.elements if row.resource_id == "submit")
+        assert target
+        assert eng.tap(target, observe=True, _await_arrival=True).ok
+        assert headers.wait(2)
+        assert eng.await_predicate(
+            "log:Submitting draft", timeout_ms=1000, adopt_action=True,
+        ).ok
+        assert not eng.await_predicate(
+            "net:GET /drafts=201", timeout_ms=120, adopt_action=True,
+        ).ok
+        # Recheck the same dispatch after actually finishing its body.
+        release.set()
+        result = eng.await_predicate(
+            "net:GET /drafts=201,text:Saved", timeout_ms=2500, poll_ms=50, observe=True,
+            adopt_action=True,
+        )
+        assert result.ok and result.await_outcome == "satisfied"
+        assert writes == ["write"]
+        events = eng.browser_logs(kinds=("request_finished",))
+        assert any(row["status"] == 201 for row in events["events"])
+        assert "omitThisValue" not in str(events)
+        assert "omitThisValue" not in str(result.observation.meta.browser_diagnostics)
+    finally:
+        release.set()
+        if active:
+            eng.session_finish(allow_incomplete=True)
+        eng.close()
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=3)
