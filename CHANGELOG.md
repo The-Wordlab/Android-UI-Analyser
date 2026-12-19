@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.66.2] - 2026-12-19
+
 ### Fixed
 
 - Start an approved local Chrome session with `aua --platform chrome open-and-analyze URL`
@@ -2915,5 +2917,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.66.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.1...HEAD
 [0.66.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.1
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.2...HEAD
+[0.66.2]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.2
