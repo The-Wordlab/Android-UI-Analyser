@@ -810,8 +810,22 @@ class PlaywrightConnection:
             self._page_ids[key] = value
         return value
 
+    def _request_finished(self, request: Any, page_id: str) -> None:
+        # A response event only means headers arrived. This callback runs
+        # after the body has completed, without reading that body or making
+        # a second protocol request for headers.
+        response = request.existing_response
+        if response is None:
+            return
+        started = request.timing.get("startTime")
+        self._add_event(
+            "request_finished", "debug", "HTTP exchange completed",
+            url=request.url, status=response.status, method=request.method,
+            started_ms=int(started) if started and started > 0 else None, page_id=page_id,
+        )
+
     def _on_page(self, page: Any) -> None:
-        self._page_id(page)
+        page_id = self._page_id(page)
         self._page = page
         opener = page.opener()
         page.on("close", lambda: self._on_page_closed(page, opener))
@@ -822,12 +836,13 @@ class PlaywrightConnection:
                 str(getattr(message, "type", "info")),
                 str(getattr(message, "text", message)),
                 url=getattr(page, "url", None),
+                page_id=page_id,
             ),
         )
         page.on(
             "pageerror",
             lambda error: self._add_event(
-                "page_error", "error", str(error), url=getattr(page, "url", None)
+                "page_error", "error", str(error), url=getattr(page, "url", None), page_id=page_id
             ),
         )
         page.on(
@@ -853,6 +868,7 @@ class PlaywrightConnection:
                 resource_type=response.request.resource_type,
             ),
         )
+        page.on("requestfinished", lambda request: self._request_finished(request, page_id))
         page.on(
             "requestfailed",
             lambda request: self._add_event(
@@ -860,6 +876,7 @@ class PlaywrightConnection:
                 "error",
                 str(request.failure or "request failed"),
                 url=request.url,
+                page_id=page_id,
                 method=request.method,
                 resource_type=request.resource_type,
             ),
@@ -1767,16 +1784,23 @@ class PlaywrightConnection:
     ) -> dict[str, Any]:
         def read() -> dict[str, Any]:
             selected = {str(kind).strip().casefold() for kind in kinds if str(kind).strip()}
+            if "request_finished" in selected and read_budget.current() is not None:
+                # The sync driver dispatches callbacks only while a call is
+                # in progress. Pump it once for event-only waits with no DOM
+                # probe. The same cancellation and deadline still apply.
+                _read(self._page, "wait_for_timeout", 0)
             events = [
                 dict(event)
                 for event in self._events
                 if (since_ms is None or int(event["timestamp_ms"]) >= since_ms)
+                and (event["kind"] != "request_finished" or "request_finished" in selected)
                 and (not selected or str(event["kind"]).casefold() in selected)
             ]
             bounded = events[-max(1, int(limit)) :]
             return {
                 "ok": True,
                 "action": "browser-diagnostics",
+                "page_id": self._page_id(self._page),
                 "count": len(bounded),
                 "total_count": len(events),
                 "truncated": len(bounded) < len(events),

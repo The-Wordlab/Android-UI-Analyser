@@ -405,6 +405,21 @@ excluded, URL queries/fragments are stripped by the browser transport, and sessi
 bundles retain counts rather than raw console/network text. Existing native `app_logs` behavior
 is unchanged.
 
+### Waiting for browser events
+
+Use `until="text:Saved,net:POST /drafts=201"` to require both the updated
+page and a completed exchange. The path is a substring. Method and status
+are optional. The browser checks the request after its body finishes and
+needs no external proxy. `log:Draft submitted` checks console messages,
+page errors and request failures. Use `browser_logs` with kind
+`request_finished` to inspect completion metadata.
+
+An action can see events from the moment of dispatch, even if a console
+message preceded the driver's return. Requests already in flight cannot
+confirm a new click. A standalone wait can watch an earlier request finish.
+Use a specific path and visible result because other activity in the same
+tab can match broad terms. Incomplete history cannot prove an event was absent.
+
 ### Explicit inspection and controls
 
 `aua browser --help` exposes the browser-specific layer while ordinary UI commands retain the

@@ -42,6 +42,7 @@ from .errors import (
     UsageError,
 )
 from .memory import AppStrings, _id_tail
+from .platforms.diagnostics import match_browser_event
 from .platforms.runtime import TargetRuntime as Device
 from .providers.registry import run_chain
 from .schema import ActionResult, AnalyzeResult, AppContext, Element, HasResult, MatchMode
@@ -1317,13 +1318,22 @@ def await_predicate(
             return ("", "")
         return (str(info.app_id or ""), str(info.surface_id or ""))
 
-    # Baseline for the off-screen terms, taken before the first evaluation so a `net:` /
-    # `log:` term only ever matches evidence produced *after* the wait began. Without it
-    # the previous turn's response would satisfy this turn's wait instantly.
+    # Standalone off-screen checks begin at the wait. An event left in the
+    # buffer by the previous turn must not satisfy this one.
     wall_baseline = time.time()
+    # A click can write a log line or finish an entire request before the
+    # driver returns. The browser's host-clock buffer covers dispatch too.
+    buffered_events = any(term.by in {"net", "log"} for term in terms) and (
+        self.platform.supports("browser.diagnostics")
+    )
+    event_start = (
+        self._diagnostic_window_start_ms
+        if adopt_action and self._diagnostic_window_start_ms is not None
+        else int(wall_baseline * 1000)
+    )
     log_diagnostics = (
         self.platform.adapter_capability("device.logs")
-        if any(term.by == "log" for term in terms)
+        if not buffered_events and any(term.by == "log" for term in terms)
         else None
     )
 
@@ -1406,8 +1416,32 @@ def await_predicate(
                         budget.terms[index] = _unconfirmed_await_term(
                             terms[index], "ui_read_failed"
                         )
+        events: dict[str, Any] = {}
+        if buffered_events:
+            try:
+                browser = self.platform.runtime_capability("browser.diagnostics", device)
+                events = browser.browser_diagnostics(
+                    limit=2000, kinds=("console", "page_error", "request_failed", "request_finished"),
+                    since_ms=event_start,
+                )
+            except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
+                raise
+            except Exception:
+                logger.debug("diagnostic window unavailable during wait")
         for index, term in enumerate(terms):
-            if term.by == "net":
+            if buffered_events and term.by in {"net", "log"}:
+                match_event = match_browser_event(
+                    events, term.by, term.value, since_ms=event_start,
+                    action_bound=adopt_action, ignore_case=ignore_case,
+                )
+                if match_event is None:
+                    unknown = _unconfirmed_await_term(term, "incomplete_diagnostic_window")
+                    if budget is not None:
+                        budget.terms[index] = unknown
+                    out.append(unknown)
+                    continue
+                present = match_event
+            elif term.by == "net":
                 present = _net_present(term.value)
             elif term.by == "log":
                 present = _log_present(term.value)

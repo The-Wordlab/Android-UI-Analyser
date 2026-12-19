@@ -42,6 +42,8 @@ class Receiver:
         {"until": ""},
         {"until": "!text:Ready"},
         {"until": "broken"},
+        {"until": "net:=200"},
+        {"until": "net:POST /drafts=OK"},
         {"until_timeout": 0},
         {"until_poll": -1},
         {"until_poll": True},

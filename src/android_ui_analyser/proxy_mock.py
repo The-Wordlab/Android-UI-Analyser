@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from .errors import DeviceError, UsageError
+from .http_match import flow_matches as flow_matches
 
 logger = logging.getLogger(__name__)
 
@@ -660,43 +661,6 @@ def flows_in_flight(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     answered = {entry.get("flow") for entry in entries if not entry.get("open")}
     return [entry for entry in entries
             if entry.get("open") and entry.get("flow") not in answered]
-
-
-def flow_matches(entry: dict[str, Any], spec: str) -> bool:
-    """Does *entry* satisfy ``[METHOD ]PATH[=STATUS]``?
-
-    ``POST /v1/chat=200`` · ``/v1/chat`` · ``GET /feed``. Path match is a substring so a
-    caller does not have to reproduce a full templated route.
-    """
-    text = spec.strip()
-    status: int | None = None
-    if "=" in text:
-        text, _, raw = text.rpartition("=")
-        with contextlib.suppress(ValueError):
-            status = int(raw.strip())
-    text = text.strip()
-    method: str | None = None
-    parts = text.split(None, 1)
-    if (
-        len(parts) == 2
-        and parts[0].isalpha()
-        and parts[0].upper()
-        in {
-            "GET",
-            "POST",
-            "PUT",
-            "PATCH",
-            "DELETE",
-            "HEAD",
-            "OPTIONS",
-        }
-    ):
-        method, text = parts[0].upper(), parts[1].strip()
-    if method and str(entry.get("method", "")).upper() != method:
-        return False
-    if status is not None and int(entry.get("status") or 0) != status:
-        return False
-    return text in str(entry.get("path", ""))
 
 
 # --------------------------------------------------------------------------- ownership

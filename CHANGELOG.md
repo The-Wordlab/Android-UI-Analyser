@@ -20,6 +20,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Web `--until` and MCP `until` can verify completed HTTP requests with
+  `net:POST /drafts=201` and catch `log:` messages during a click. The
+  checks share one event window per poll and require no proxy.
 - Chrome extension cleanup reports `tab_close_confirmed` separately from
   detaching the driver, including in compact session summaries.
 - Native dropdowns accept an arrival condition through MCP `select_option`,

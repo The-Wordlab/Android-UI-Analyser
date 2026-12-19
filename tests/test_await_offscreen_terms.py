@@ -52,6 +52,11 @@ def test_non_matching_path_is_rejected():
     assert not proxy_mock.flow_matches(_entry(), "/feed")
 
 
+def test_invalid_status_or_empty_path_cannot_degrade_to_a_match():
+    assert not proxy_mock.flow_matches(_entry(), "/v1/chat=OK")
+    assert not proxy_mock.flow_matches(_entry(), "=200")
+
+
 # --------------------------------------------------------------------------- the flow log
 
 
@@ -105,3 +110,24 @@ def test_addon_flow_entry_carries_a_timestamp():
 # The addon's actual logging behaviour — always-on flow log, bodies kept out of it, and
 # record mode gating only the cassette — is exercised against a live addon in
 # tests/test_proxy_addon.py rather than asserted against this source text.
+
+
+def test_android_network_wait_keeps_using_its_proxy(monkeypatch, tmp_path):
+    from android_ui_analyser.engine import Engine
+    from conftest import FakeDevice, make_config
+
+    config = make_config(cache={"dir": str(tmp_path)}, memory={"enabled": False})
+    eng = Engine(config, device=FakeDevice())
+    seen = []
+
+    def read(cache_dir, since, serial):
+        seen.append((cache_dir, since, serial))
+        return [_entry()]
+
+    monkeypatch.setattr(proxy_mock, "read_flows_since", read)
+    try:
+        assert eng.platform.name == "android"
+        assert eng.await_predicate("net:POST /v1/chat=200", timeout_ms=200).ok
+        assert len(seen) == 1
+    finally:
+        eng.close()

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .errors import UsageError
+from .http_match import parse_http_spec
 
 if TYPE_CHECKING:
     from .schema import Element
@@ -179,6 +180,11 @@ def _parse_await_terms(predicate: str, *, require_positive: bool = False) -> lis
                 hint="fields: "
                 + ", ".join(sorted(_AWAIT_PREFIXES))
                 + " (prefix with ! for absent)",
+            )
+        if by == "net" and parse_http_spec(value) is None:
+            raise UsageError(
+                "net: needs a path and an optional three-digit status",
+                hint="Use net:POST /drafts=201 or net:/drafts",
             )
         terms.append(_AwaitTerm(text=piece, by=by, value=value.strip(), negated=negated))
     if not terms:

@@ -16,10 +16,63 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
+from urllib.parse import urlsplit
 
+from ..http_match import flow_matches
 from .identity import TargetRef
 
 DIAGNOSTIC_LEVEL_CODES = frozenset("VDIWEF")
+
+
+def match_browser_event(
+    payload: dict[str, Any], by: str, spec: str, *, since_ms: int,
+    action_bound: bool, ignore_case: bool,
+) -> bool | None:
+    """Check one buffered event window without mistaking missing history for absence."""
+    if not payload.get("ok") or not isinstance(payload.get("events"), list):
+        return None
+    complete = not (payload.get("truncated") or payload.get("buffer_overflow"))
+    page_id = payload.get("page_id")
+    for row in payload["events"]:
+        if not isinstance(row, dict) or not isinstance(row.get("timestamp_ms"), int):
+            complete = False
+            continue
+        if row["timestamp_ms"] < since_ms:
+            continue
+        if page_id and not row.get("page_id"):
+            complete = False
+            continue
+        if page_id and row.get("page_id") != page_id:
+            continue
+        kind = row.get("kind")
+        if by == "net" and kind == "request_finished":
+            # A request already in flight at dispatch cannot confirm this
+            # action. Standalone waits may watch one finish.
+            if action_bound:
+                if not isinstance(row.get("started_ms"), int):
+                    complete = False
+                    continue
+                if row["started_ms"] < since_ms:
+                    continue
+            if not isinstance(row.get("status"), int) or not row.get("url"):
+                complete = False
+                continue
+            try:
+                path = urlsplit(str(row["url"])).path
+            except ValueError:
+                complete = False
+                continue
+            if flow_matches(
+                {"path": path, "method": row.get("method"), "status": row["status"]}, spec
+            ):
+                return True
+        elif by == "log" and kind in {"console", "page_error", "request_failed"}:
+            message = f"{kind} | {row.get('message') or ''}"
+            if ignore_case:
+                message = message.casefold()
+            if (spec.casefold() if ignore_case else spec) in message:
+                return True
+    return False if complete else None
 
 
 class UnknownDiagnosticMark(KeyError):
