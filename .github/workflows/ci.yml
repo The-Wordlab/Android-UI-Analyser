@@ -57,6 +57,10 @@ jobs:
       # provider tests skip instead. `typesafe` is what the System One judge and navigator
       # suites import; it conflicts with `proxy`, which the suite does not install.
       - run: uv sync --frozen --extra dev --extra apple --extra rapidocr --extra audio --extra web --extra typesafe
+      # Use the driver's own headless shell for HiDPI captures. The runner's
+      # desktop Chrome can miss the 600 ms screenshot budget on a cold start.
+      - if: runner.os == 'macOS'
+        run: .venv/bin/python -m playwright install --only-shell chromium
       # `-n auto` comes from pyproject addopts; runners are small, so cap the shard count to
       # avoid oversubscribing two cores.
       - run: uv run pytest -n 2
