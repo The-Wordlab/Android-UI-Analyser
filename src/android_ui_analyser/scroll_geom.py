@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
-from .schema import Element
+from .platforms.base import ScrollPosition
+from .schema import Element, MatchMode
 
 logger = logging.getLogger("android_ui_analyser.scroll_geom")
 
@@ -30,17 +32,52 @@ class ScrollProbe:
     container: tuple[_ContainerNode, ...] | None
     roots: tuple[_ContainerNode, ...]
     controls: Sample = ()
+    offset: ScrollPosition | None = None
+    surface_id: str | None = None
+    children: tuple[Element, ...] = field(default=(), compare=False, repr=False)
+
+    def find(
+        self, query: str, *, by: str, mode: MatchMode, ignore_case: bool,
+    ) -> Box | None:
+        """Find a visible descendant, ignoring matching labels outside the target list."""
+        pattern = (
+            re.compile(query, re.IGNORECASE if ignore_case else 0)
+            if mode is MatchMode.regex else None
+        )
+        wanted = query.casefold() if ignore_case else query
+        for element in self.children:
+            if element.pointer_blocked:
+                continue
+            values = (
+                (element.resource_id,) if by == "rid" else
+                (element.content_desc,) if by == "desc" else (element.text, element.content_desc)
+            )
+            for value in values:
+                if not value:
+                    continue
+                actual = value.casefold() if ignore_case else value
+                if (
+                    pattern.search(value) if pattern is not None
+                    else actual == wanted if mode is MatchMode.exact else wanted in actual
+                ):
+                    return _element_box(element)
+        return None
 
     def same_container(self, other: ScrollProbe) -> bool:
         return (
             self.container is not None
             and self.app_id == other.app_id
+            and self.surface_id == other.surface_id
             and self.container == other.container
             and self.roots == other.roots
         )
 
 
-def scroll_probe(elements: Sequence[Element], box: Box, app_id: str | None) -> ScrollProbe:
+def scroll_probe(
+    elements: Sequence[Element], box: Box, app_id: str | None, *,
+    offsets: Mapping[int | str, ScrollPosition] | None = None,
+    surface_id: str | None = None,
+) -> ScrollProbe:
     """Retain the selected container and its context from the same position sample.
 
     Frame-local element IDs only link ancestors within a sample. They are never compared
@@ -99,7 +136,9 @@ def scroll_probe(elements: Sequence[Element], box: Box, app_id: str | None) -> S
         # A flat tree cannot prove which labels belong to the list rather than an overlay.
         return ScrollProbe(region_probe(elements, box), app_id, None, roots)
     return ScrollProbe(
-        region_probe(scoped, box), app_id, tuple(chain), roots, _control_probe(scoped, box)
+        region_probe(scoped, box), app_id, tuple(chain), roots, _control_probe(scoped, box),
+        offset=offsets.get(selected.id) if offsets else None, surface_id=surface_id,
+        children=tuple(e for e in scoped if e is not selected and _contains(box, e.center)),
     )
 
 

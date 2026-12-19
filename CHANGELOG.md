@@ -11,6 +11,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Use `page-down` to see later items and `page-up` for earlier ones. Existing
+  finger directions still work. Target a panel with `--from el:…` or MCP `id`
+  on scroll and scroll-to. Scoped searches ignore labels in other panels.
+- Action observations include scrollable panels, focus and blocked controls.
+  AUA measures browser panel movement even when every row has the same label
+  and distinguishes an intercepted scroll from reaching the end.
+
 ### Fixed
 
 - The warm daemon honors explicit capture, screenshot, OCR, logging, memory

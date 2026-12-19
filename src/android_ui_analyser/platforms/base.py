@@ -49,6 +49,25 @@ DiscoveredTarget = TargetInfo | DeviceInfo
 
 
 @dataclass(frozen=True)
+class ScrollPosition:
+    """Measured content offset and signed maximum displacement from origin."""
+
+    x: int
+    y: int
+    limit_x: int
+    limit_y: int
+
+    def at_edge(self, direction: str) -> bool:
+        if direction == "up":
+            return self.y >= max(self.limit_y, 0)
+        if direction == "down":
+            return self.y <= min(self.limit_y, 0)
+        if direction == "left":
+            return self.x >= max(self.limit_x, 0)
+        return self.x <= min(self.limit_x, 0)
+
+
+@dataclass(frozen=True)
 class NormalizedTree:
     """A platform-native UI tree translated into AUA's stable core schema."""
 
@@ -59,6 +78,9 @@ class NormalizedTree:
     # from this same frame. A platform whose tree has a single `scrollable` flag leaves it
     # empty, and every scroll container then counts for both axes.
     scroll_axis: Mapping[int | str, str] = field(default_factory=dict)
+    # Optional content offset (x, y) inside each scroll container. These values
+    # belong to this frame only and never participate in element identity.
+    scroll_offsets: Mapping[int | str, ScrollPosition] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

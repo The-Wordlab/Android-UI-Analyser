@@ -386,6 +386,11 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       focused: document.activeElement === element, checkable: checkable ? true : null,
       checked, selected, scrollable: scrollable ? true : null,
       scroll_axis: scrollsX === scrollsY ? null : (scrollsX ? 'x' : 'y'),
+      ...(scrollable ? {scroll_offset: [
+        Math.round(element.scrollLeft), Math.round(element.scrollTop),
+        (element.scrollWidth - element.clientWidth) * (style.direction === 'rtl' ? -1 : 1),
+        (element.scrollHeight - element.clientHeight) * (style.flexDirection === 'column-reverse' ? -1 : 1)
+      ]} : {}),
       password: tag === 'input' ? inputType === 'password' : null,
     });
   }

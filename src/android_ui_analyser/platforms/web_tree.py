@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from ..errors import UsageError
 from ..identity import attach_stable_keys
 from ..schema import Bounds, Element, MatchMode, Source, center_of
-from .base import NormalizedTree
+from .base import NormalizedTree, ScrollPosition
 
 TREE_FORMAT = "aua-web-dom/1"
 _BY_TOKENS = frozenset({"text", "id", "rid", "desc"})
@@ -173,19 +173,27 @@ def normalize(
 
     elements: list[Element] = []
     scroll_axis: dict[int | str, str] = {}
+    scroll_offsets: dict[int | str, ScrollPosition] = {}
     for new_id, (source_index, element, parent_source) in enumerate(collected):
         parent_slot = source_to_slot.get(parent_source) if parent_source is not None else None
         elements.append(element.model_copy(update={"id": new_id, "parent": parent_slot}))
         axis = payload["nodes"][source_index].get("scroll_axis")
         if axis in ("x", "y"):
             scroll_axis[new_id] = axis
+        offset = payload["nodes"][source_index].get("scroll_offset")
+        if (
+            element.scrollable and isinstance(offset, list) and len(offset) == 4
+            and all(type(value) is int for value in offset)
+        ):
+            scroll_offsets[new_id] = ScrollPosition(*offset)
     elements = attach_stable_keys(elements)
     url = _text(payload.get("url"))
     current = app_id(url)
     if current and current.casefold() in ignored:
         current = None
     return NormalizedTree(
-        elements=elements, app_id=current, surface_id=surface_id(url), scroll_axis=scroll_axis
+        elements=elements, app_id=current, surface_id=surface_id(url), scroll_axis=scroll_axis,
+        scroll_offsets=scroll_offsets,
     )
 
 

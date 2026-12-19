@@ -3581,6 +3581,16 @@ def clear(
     _run(ctx, go)
 
 
+def _scroll_anchor(ident: str | None, rid: str | None) -> dict[str, Any]:
+    """Accept the same published ids as taps, never silently ignore a supplied anchor."""
+    if ident is not None and rid is not None:
+        raise UsageError("choose one scroll anchor, either an element id or a resource-id")
+    if any(value is not None and not value.strip() for value in (ident, rid)):
+        raise UsageError("a scroll anchor must be nonempty")
+    selector = _selector(ident=ident, rid=rid)
+    return {"from_id": _element_id(ident, selector), "selector": selector}
+
+
 @app.command(name="swipe-and-analyze", cls=AnalyzeCommand)
 def swipe(
     ctx: typer.Context,
@@ -3590,7 +3600,7 @@ def swipe(
     direction_opt: str | None = typer.Option(
         None, "--direction", "-d", help="Same as the positional direction."
     ),
-    from_id: int | None = typer.Option(None, "--from", help="Anchor the swipe at this element."),
+    from_id: str | None = typer.Option(None, "--from", help="Anchor at a returned element id."),
     from_rid: str | None = typer.Option(
         None, "--from-rid", help="Anchor the swipe at this resource-id (no analyze needed)."
     ),
@@ -3634,8 +3644,7 @@ def swipe(
                 engine,
                 "swipe",
                 direction=direction_arg or direction_opt,
-                from_id=from_id,
-                selector=_selector(rid=from_rid),
+                **_scroll_anchor(from_id, from_rid),
                 percent=percent,
                 coords=coord_tuple,
                 observe=observe,
@@ -3652,7 +3661,8 @@ def swipe(
 def scroll(
     ctx: typer.Context,
     direction_arg: str | None = typer.Argument(
-        None, metavar="[DIRECTION]", help="up|down|left|right (default: up, i.e. further down)."
+        None, metavar="[DIRECTION]",
+        help="page-down (default) or page-up. Legacy up/down/left/right follow the finger."
     ),
     direction_opt: str | None = typer.Option(
         None, "--direction", "-d", help="Same as the positional direction."
@@ -3660,8 +3670,8 @@ def scroll(
     pages: int = typer.Option(1, "--pages", help="Scroll this many screenfuls."),
     to_end: bool = typer.Option(False, "--to-end", help="Scroll until nothing moves any more."),
     to_start: bool = typer.Option(False, "--to-start", help="Scroll back to the top/start."),
-    from_id: int | None = typer.Option(
-        None, "--from", help="Scroll the container at this element."
+    from_id: str | None = typer.Option(
+        None, "--from", help="Scroll the panel containing this element id (el:… or ordinal)."
     ),
     in_rid: str | None = typer.Option(
         None, "--in-rid", help="Scroll the container at this resource-id."
@@ -3681,7 +3691,7 @@ def scroll(
 ) -> None:
     """Scroll a container and say what happened — verified, with a real exit code.
 
-    `aua scroll-and-analyze up` · `aua scroll-and-analyze --pages 3` · `aua scroll-and-analyze --to-end` · `aua scroll-and-analyze --to-start`.
+    `aua scroll-and-analyze page-down --from <id>` · `aua scroll-and-analyze --pages 3` · `aua scroll-and-analyze --to-end` · `aua scroll-and-analyze --to-start`.
     ``detail`` starts with the outcome: ``moved`` · ``reached-end`` · ``already-at-end``.
     A scroll that moved nothing exits 6 (except with ``--to-end/--to-start``, where already
     being at the end is success), so "nothing left to scroll" is never confused with
@@ -3696,12 +3706,12 @@ def scroll(
             pages=pages,
             to_end=to_end,
             to_start=to_start,
-            from_id=from_id,
-            selector=_selector(rid=in_rid),
+            **_scroll_anchor(from_id, in_rid),
             percent=percent,
             max_steps=max_steps,
             observe=observe,
             with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
         )
         _emit(result, fmt)
         _exit_unless_ok(
@@ -3733,7 +3743,12 @@ def scroll_to(
         help="Also return the screen after scrolling (skips a follow-up analyze).",
     ),
     by: str = typer.Option("text", "--by", help="Match by: text (default) | id | desc."),
-    direction: str = typer.Option("up", "--direction", "-d", help="Scroll this way while looking."),
+    from_id: str | None = typer.Option(None, "--from", help="Search only within this panel or row's panel."),
+    in_rid: str | None = typer.Option(None, "--in-rid", help="Search within this container resource-id."),
+    direction: str = typer.Option(
+        "up", "--direction", "-d",
+        help="page-down for later items, page-up for earlier. Legacy directions follow the finger.",
+    ),
     max_swipes: int = typer.Option(10, "--max-swipes", help="Give up after this many steps."),
     percent: int = typer.Option(70, "--percent", help="Travel per step as a % of the container."),
     with_image: str | None = typer.Option(
@@ -3764,6 +3779,7 @@ def scroll_to(
             engine,
             "scroll_to",
             query=query,
+            **_scroll_anchor(from_id, in_rid),
             match=match,
             ignore_case=ignore_case,
             observe=observe,

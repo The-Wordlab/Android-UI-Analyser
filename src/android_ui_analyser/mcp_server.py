@@ -1647,18 +1647,18 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="scroll_to",
-            description="Scroll until the given text is visible; returns whether it was found. "
-            "It searches ONE way: `direction` up (default) looks further down the list, down "
-            "looks back up. A list that opens already scrolled past the target needs `down`.",
+            description="Find text within panel id or on screen. page-down (default) "
+            "looks later, page-up earlier. Legacy up/down follow the finger.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "text": {"type": "string"},
+                    "id": _ELEMENT_ID_PROP,
                     "match": {"type": "string", "enum": match_enum, "default": "contains"},
                     "ignore_case": {"type": "boolean", "default": False},
                     "direction": {
                         "type": "string",
-                        "enum": ["up", "down", "left", "right"],
+                        "enum": ["page-down", "page-up", "up", "down", "left", "right"],
                         "default": "up",
                     },
                     "observe": _OBSERVE_PROP,
@@ -2060,16 +2060,16 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="scroll",
-            description="Scroll a direction (up|down|left|right); optional percent of the "
-            "scrollable container. Directions follow the finger, as on a phone: up shows what "
-            "is further down the page.",
+            description="Scroll page-down for later items or page-up for earlier. Pass id "
+            "to target a nested panel. Legacy up/down/left/right follow the finger.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "direction": {
                         "type": "string",
-                        "enum": ["up", "down", "left", "right"],
+                        "enum": ["page-down", "page-up", "up", "down", "left", "right"],
                     },
+                    "id": _ELEMENT_ID_PROP,
                     "percent": {"type": "integer", "default": 70},
                     "observe": _OBSERVE_PROP,
                     "with_image": _WITH_IMAGE_PROP,
@@ -3853,7 +3853,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
-    await_arrival = internal_name in {"tap", "input"} and bool(args.get("until"))
+    await_arrival = internal_name in {"tap", "input", "scroll"} and bool(args.get("until"))
+    if internal_name in {"scroll", "scroll_to"} and "id" in args:
+        anchor = args["id"]
+        if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
+            raise UsageError("a scroll anchor must be a nonempty element id")
     if internal_name is not None:
         name = internal_name
         args = {**args, "observe": True}
@@ -4286,6 +4290,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(
             engine.scroll_to(
                 args["text"],
+                from_id=_ordinal(args.get("id")),
+                selector=_selector_from_args({"id": args.get("id")}),
                 match=args.get("match", "contains"),
                 ignore_case=args.get("ignore_case", False),
                 direction=args.get("direction", "up"),
@@ -4493,9 +4499,12 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(
             engine.scroll(
                 args.get("direction"),
+                from_id=_ordinal(args.get("id")),
+                selector=_selector_from_args(args),
                 percent=int(args.get("percent", 70)),
                 observe=args.get("observe", True),
                 with_image=img,
+                **({"_await_arrival": True} if await_arrival else {}),
             )
         )
     if name == "expect":

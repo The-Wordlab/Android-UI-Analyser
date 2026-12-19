@@ -432,6 +432,8 @@ def _arrival_report(
         return report("unconfirmed", ["visual_only_change"])
     if ready.get("timeout") and not semantic_change_confirmed:
         return report("transitioning", ["settle_timeout"])
+    if ready.get("via") in ("scroll-offset", "scroll-edge"):
+        return report("settled", [str(ready["via"])])
     if not ready.get("changed"):
         return report("no_change", ["no_confirmed_change"])
     if content_arrived:
@@ -475,6 +477,7 @@ def _observe(
     hierarchy_only: bool = False,
     adopt_action: bool = False,
     defer_until: bool = False,
+    scroll_evidence: str | None = None,
     finalize: bool = True,
 ) -> ActionResult:
     """Attach the post-action screen so callers skip a separate ``analyze`` round-trip.
@@ -520,10 +523,16 @@ def _observe(
             # that is finished, and in the field it returned `shown=0` as a settled
             # result. This is the knob that trade-off is tuned on; see
             # `perf.stable_delay_ms`.
-            spent_delay = self._spend_stable_delay() if budget is None else 0
+            # Two matching offsets in the verified panel already proved the
+            # gesture settled. A second text/pixel wait can see identical rows
+            # and incorrectly tell the agent it is looking at the old screen.
+            measured = result.ok and scroll_evidence in ("scroll-offset", "scroll-edge")
+            spent_delay = self._spend_stable_delay() if budget is None and not measured else 0
             if spent_delay:
                 result.stable_delay_ms = spent_delay
-            if settle:
+            if measured:
+                ready = {"via": scroll_evidence, "changed": scroll_evidence == "scroll-offset"}
+            elif settle:
                 settle_ms, total_ms = 45, 1100
                 if self.config.perf.settle_profiles and self._last_action_kind:
                     settle_ms, total_ms = self._settle_profiles.budget(
@@ -711,6 +720,10 @@ def _observe(
                             "beyond the settle for content; none arrived."
                         )
             result.observation = obs
+            if change is not None and measured and scroll_evidence == "scroll-offset":
+                change["scroll_moved"] = True
+                if not change.get("changed"):
+                    change.update(changed=True, detail="Scroll offset changed in the same panel.")
             result.change = change
             if caveat:
                 obs.meta.stale_risk = caveat
@@ -1002,6 +1015,8 @@ def _stale_observation_risk(
             "pre-action screen. Re-analyze before concluding the action had no effect."
         )
     via = str(ready.get("via") or "?")
+    if via == "scroll-edge":
+        return None  # Already at the requested edge is an observed postcondition.
     if (
         ready.get("confirmation_timeout")
         and destination_confirmed

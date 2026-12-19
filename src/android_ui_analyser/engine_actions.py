@@ -69,7 +69,7 @@ from .selectors import (
 
 if TYPE_CHECKING:
     from .engine import Engine
-    from .platforms.base import NormalizedTree
+    from .platforms.base import NormalizedTree, ScrollPosition
 
 
 def _input_runtime(self: Engine) -> TargetRuntime:
@@ -1814,6 +1814,10 @@ def _scroll_box(
     if from_id is not None or selector:
         anchor = self._target(from_id, selector, verb="swipe")
     if anchor is not None:
+        # A specific scrollable id takes precedence over a smaller panel that
+        # happens to overlap its center.
+        if anchor.scrollable and anchor.bounds in boxes:
+            return anchor.bounds, True
         inside = [b for b in boxes if _contains(b, anchor.center)]
         if inside:  # innermost container under the anchor wins (nested scrollables)
             return min(inside, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])), True
@@ -1893,7 +1897,43 @@ def _settle_after_swipe(self: Engine) -> None:
 
 def _probe(self: Engine, box: Box) -> ScrollProbe:
     normalized = _scroll_tree(self)
-    return scroll_probe(normalized.elements, box, normalized.app_id)
+    return scroll_probe(
+        normalized.elements, box, normalized.app_id,
+        offsets=normalized.scroll_offsets, surface_id=normalized.surface_id,
+    )
+
+
+def _offset_movement(
+    self: Engine, before: ScrollProbe, box: Box, direction: str,
+) -> tuple[int, bool, str | None]:
+    """Wait for two equal positions in the same container, without reading pixels."""
+    assert before.offset is not None
+    horizontal = direction in ("left", "right")
+    start = time.monotonic()
+    previous: ScrollPosition | None = None
+    while time.monotonic() - start < 0.9:
+        # A wheel can return before the compositor applies it. One equal sample
+        # immediately after dispatch does not mean the list is at its end.
+        time.sleep(0.035)
+        after = self._probe(box)
+        if not before.same_container(after) or after.offset is None:
+            return 0, False, "container-unverified"
+        distance = (
+            after.offset.x - before.offset.x if horizontal else after.offset.y - before.offset.y
+        )
+        if previous == after.offset:
+            if distance and (distance > 0) == (direction in ("up", "left")):
+                return -distance, True, "scroll-offset"
+            if distance or before.offset != after.offset:
+                return 0, False, "container-unverified"
+            if time.monotonic() - start >= 0.14:
+                # A covered panel or intercepted wheel can leave room to scroll.
+                # Never turn that into a successful --to-end result.
+                if after.offset.at_edge(direction):
+                    return 0, False, "scroll-edge"
+                return 0, False, "container-unverified"
+        previous = after.offset
+    return 0, False, "container-unverified"
 
 
 def _swipe_once(
@@ -1918,6 +1958,8 @@ def _swipe_once(
     before = self._probe(box)
     x1, y1, x2, y2 = self._swipe_path(box, direction, percent)
     _input_runtime(self).swipe(x1, y1, x2, y2)
+    if allow_content_turnover and before.offset is not None:
+        return _offset_movement(self, before, box, direction)
     self._settle_after_swipe()
     after = self._probe(box)
     if allow_content_turnover and not before.same_container(after):
@@ -2011,6 +2053,19 @@ def swipe(
     )
 
 
+def _scroll_direction(direction: str) -> str:
+    """Canonicalize page navigation before recording flows or computing geometry."""
+    d = direction.lower()
+    d = {"page-down": "up", "page-up": "down"}.get(d, d)
+    if d not in ("up", "down", "left", "right"):
+        raise UsageError(
+            f"unknown scroll direction '{direction}'",
+            hint="Use page-down for later items or page-up for earlier ones. "
+            "up/down/left/right follow the finger.",
+        )
+    return d
+
+
 def scroll(
     self: Engine,
     direction: str | None = None,
@@ -2024,6 +2079,7 @@ def scroll(
     max_steps: int = 25,
     observe: bool = True,
     with_image: bool | str | None = None,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     """Scroll a container and report what actually happened.
 
@@ -2040,9 +2096,7 @@ def scroll(
         raise UsageError("--to-end and --to-start are mutually exclusive")
     if direction is None:
         direction = "down" if to_start else "up"
-    d = direction.lower()
-    if d not in ("up", "down", "left", "right"):
-        raise UsageError(f"unknown scroll direction '{direction}'", hint="up|down|left|right")
+    d = _scroll_direction(direction)
     limit = max_steps if (to_end or to_start) else max(1, pages)
     box, real = self._scroll_box(from_id=from_id, selector=selector, direction=d)
     step = self._step("scroll", arg=d)
@@ -2058,7 +2112,9 @@ def scroll(
                 allow_content_turnover=real,
             )
             if not moved:
-                if swipe_evidence == "container-unverified":
+                if swipe_evidence == "container-unverified" or (
+                    not steps and swipe_evidence == "scroll-edge"
+                ):
                     evidence = swipe_evidence
                 break
             steps += 1
@@ -2095,6 +2151,8 @@ def scroll(
         ),
         observe,
         with_image,
+        defer_until=ok and _await_arrival and observe and self.platform.direct_arrival_wait,
+        scroll_evidence=evidence,
     )
 
 
@@ -2107,6 +2165,8 @@ def scroll_to(
     observe: bool = True,
     by: str = "text",
     direction: str = "up",
+    from_id: int | None = None,
+    selector: dict[str, Any] | None = None,
     max_swipes: int = 10,
     percent: int = 70,
     with_image: bool | str | None = None,
@@ -2119,22 +2179,36 @@ def scroll_to(
         Only the first two are ``ok`` — the old version returned ``ok:false`` with exit 0,
         which is the same as saying nothing at all to an automated caller.
         """
+    direction = _scroll_direction(direction)
+    if by not in ("text", "desc", "id", "rid"):
+        raise UsageError("scroll-to expects text, desc, id or rid")
     query_field = "rid" if _is_resource_id_lookup(by) else "desc" if by == "desc" else "text"
     query = normalize_selector_prefix(query_field, query) or query
     mode = MatchMode(match)
     step = self._step("scroll-to", arg=query)
     candidates = self._locale_candidates(self.device, query, by)
     matched_via: tuple[str, str, str] | None = None
+    anchor: ScrollProbe | None = None
+    if from_id is not None or selector:
+        box, real = self._scroll_box(from_id=from_id, selector=selector, direction=direction)
+        anchor = self._probe(box)
+        if not real or anchor.container is None:
+            raise UsageError("Scroll target is not inside a verified scrollable container")
 
-    def locate() -> tuple[int, int, int, int] | None:
+    def locate(probe: ScrollProbe | None = None) -> tuple[int, int, int, int] | None:
         nonlocal matched_via
-        runtime = _input_runtime(self)
-        b = runtime.find_text(query, match=mode, ignore_case=ignore_case, by=by)
+
+        def find(value: str) -> Box | None:
+            if probe is not None:
+                return probe.find(value, by=query_field, mode=mode, ignore_case=ignore_case)
+            return _input_runtime(self).find_text(value, match=mode, ignore_case=ignore_case, by=by)
+
+        b = find(query)
         if b is not None:
             matched_via = None
             return b
         for cand in candidates:
-            b = runtime.find_text(cand[0], match=mode, ignore_case=ignore_case, by=by)
+            b = find(cand[0])
             if b is not None:
                 matched_via = cand
                 return b
@@ -2145,7 +2219,7 @@ def scroll_to(
             return self._translated_hint(matched_via[0], matched_via[1], matched_via[2], query)
         return None
 
-    found = locate()
+    found = locate(anchor)
     if found is not None:
         return self._observe(
             ActionResult(
@@ -2158,7 +2232,8 @@ def scroll_to(
             observe,
             with_image,
         )
-    box, real = self._scroll_box(direction=direction)
+    if anchor is None:
+        box, real = self._scroll_box(direction=direction)
     travelled = 0
     steps = 0
     evidence: str | None = None
@@ -2180,7 +2255,14 @@ def scroll_to(
                 travelled += abs(dy)
                 if swipe_evidence == "content-turnover" or evidence is None:
                     evidence = swipe_evidence
-            found = locate()
+            latest = None
+            if anchor is not None:
+                latest = self._probe(box)
+                if not anchor.same_container(latest):
+                    evidence = "container-unverified"
+                    exhausted = False
+                    break
+            found = locate(latest)
             if found is not None or not moved:
                 exhausted = False
                 break
@@ -2215,6 +2297,7 @@ def scroll_to(
         ),
         observe,
         with_image,
+        scroll_evidence=evidence,
     )
 
 
