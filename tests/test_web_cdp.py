@@ -10,7 +10,12 @@ import pytest
 from PIL import Image, ImageDraw
 
 from android_ui_analyser.engine import Engine
-from android_ui_analyser.errors import ConfigError, DeviceError, UnsupportedPlatformCapabilityError
+from android_ui_analyser.errors import (
+    ConfigError,
+    DeviceError,
+    UnsupportedPlatformCapabilityError,
+    UsageError,
+)
 from android_ui_analyser.platforms.registry import PlatformFactory
 from android_ui_analyser.platforms.web import WebPlatform
 from android_ui_analyser.platforms.web_cdp import (
@@ -21,6 +26,7 @@ from android_ui_analyser.platforms.web_cdp import (
     cdp_page_url,
     cdp_target_id,
 )
+from android_ui_analyser.platforms.web_tap import TapBinding
 from android_ui_analyser.platforms.web_tools import WebLaunchOptions
 from test_web_platform import FakeConnection, _config
 
@@ -103,6 +109,28 @@ def attached():
         yield conn, page, stopped
     finally:
         conn.close()
+
+
+def test_coordinate_click_waits_only_inside_the_observed_child_and_dispatches_once(attached):
+    conn, page, _ = attached
+    conn.initialize_attached(FILE_URL)
+
+    def painted(expression, *, timeout):
+        assert timeout == conn._options.action_timeout_ms
+        assert "requestAnimationFrame" in expression
+        page.input.append("paint")
+        return SimpleNamespace(dispose=lambda: page.input.append("dispose"))
+
+    frame = SimpleNamespace(page=page, is_detached=lambda: False, wait_for_function=painted)
+    child = TapBinding({}, [10, 20, 50, 60], frame)
+    conn._tap_bindings = [TapBinding({}, [0, 0, 100, 100], page.main_frame), child, child]
+    conn.click(50, 45)
+    conn.click(30, 45)
+    assert page.input == [(50, 45), "paint", "dispose", (30, 45)]
+    frame.is_detached = lambda: True
+    with pytest.raises(UsageError, match="no longer matches"):
+        conn.click(30, 45)
+    assert page.input == [(50, 45), "paint", "dispose", (30, 45)]
 
 
 def test_attach_actions_and_finish_preserve_the_existing_context(attached):

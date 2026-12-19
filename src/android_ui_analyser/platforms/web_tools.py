@@ -1127,7 +1127,29 @@ class PlaywrightConnection:
         return self._call(dispatch)
 
     def click(self, x: int, y: int) -> None:
-        self._call(lambda: self._page.mouse.click(x, y))
+        def dispatch() -> None:
+            page = self._page
+            # A sandboxed child can publish its geometry before the compositor
+            # routes pointer events to it. Only raw clicks need this barrier.
+            # Semantic taps already wait for actionability on the bound element.
+            for binding in reversed(self._tap_bindings):
+                frame = binding.frame
+                if frame is None or frame is page.main_frame:
+                    continue
+                left, top, right, bottom = binding.bounds
+                if not (left <= x < right and top <= y < bottom) or frame.page is not page:
+                    continue
+                if frame.is_detached():
+                    raise refused()
+                frame.wait_for_function(
+                    "() => new Promise(done => requestAnimationFrame(() => "
+                    "requestAnimationFrame(() => done(true))))",
+                    timeout=self._options.action_timeout_ms,
+                ).dispose()
+                break
+            page.mouse.click(x, y)
+
+        self._call(dispatch)
 
     def long_click(self, x: int, y: int, duration_ms: int) -> None:
         def hold() -> None:

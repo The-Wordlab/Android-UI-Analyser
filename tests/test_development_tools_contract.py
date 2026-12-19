@@ -262,7 +262,10 @@ def test_target_operations_use_the_exact_leased_runtime_and_not_the_host_service
 def test_live_lease_selection_does_not_touch_a_target_held_by_another_worker(rig, monkeypatch) -> None:
     engine, platform = rig
     engine.config.lease.enabled = True
-    engine._lease_owner = "test-tools-worker"
+    # Keep the caller identity even when native processes are forbidden. On Linux
+    # procfs still binds the lease to its owner, so a plain label cannot claim it.
+    owner = leases.resolve_owner("test-tools-worker")
+    engine._lease_owner = owner
     monkeypatch.setattr(engine, "_lease_device", Engine._lease_device.__get__(engine, Engine))
     monkeypatch.setattr(platform, "list_targets", lambda: [
         TargetInfo(target_id="busy-target", platform=platform.name, status="online"),
@@ -278,8 +281,15 @@ def test_live_lease_selection_does_not_touch_a_target_held_by_another_worker(rig
     assert ("connect", "owned-target") in platform.calls
     assert ("connect", "busy-target") not in platform.calls
     assert leases.held_by(
-        engine._lease_registry_dir, "test-tools-worker", platform=platform.name,
+        engine._lease_registry_dir, owner, platform=platform.name,
     ) == ["owned-target"]
+    assert leases.held_by(
+        engine._lease_registry_dir, "other-worker", platform=platform.name,
+    ) == ["busy-target"]
+    if leases.owner_caller(owner):
+        assert not leases.held_by(
+            engine._lease_registry_dir, str(owner), platform=platform.name,
+        )
 
 
 def test_profile_undo_is_on_disk_before_target_mutation(rig) -> None:
