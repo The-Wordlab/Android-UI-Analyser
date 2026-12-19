@@ -100,7 +100,7 @@ wheels = [
 
 [[package]]
 name = "android-ui-analyser"
-version = "0.66.5"
+version = "0.66.6"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
