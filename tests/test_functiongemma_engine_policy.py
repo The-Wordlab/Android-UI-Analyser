@@ -1415,3 +1415,16 @@ def test_partial_evidence_is_not_a_reason_to_scroll_past_a_control(tmp_path: Pat
     ])
     call = _recovery_call(engine, observation, goal="Verify Review and Save buttons on the local form")
     assert call["kind"] == "manual_observation" and not call["executes"]
+
+
+def test_a_visual_guess_cannot_create_an_autopilot_target(tmp_path: Path) -> None:
+    engine, _ = _engine(tmp_path, "off", None, refuse_factory=True)
+    observation = _alternatives(engine.device.serial)
+    started = engine.session_start("Open Grammar or Mathematics", observation=observation)
+    state = engine._session_state(started["session_id"])
+    phase = next(item for item in state.phases if item.status != "completed")
+    assert len(engine._policy_tap_candidates(state, phase, observation)) == 2
+    observation.elements[0].named_by = "test_vision"
+    observation.elements[1].password = True
+    assert not engine._policy_tap_candidates(state, phase, observation)
+    assert engine.device.calls == []

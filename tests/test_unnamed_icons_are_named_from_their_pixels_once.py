@@ -213,3 +213,106 @@ def test_the_payload_says_the_name_came_from_pixels() -> None:
         element = next(e for e in result.as_dict(fmt)["elements"] if tuple(e["bounds"]) == ICON)
         assert element["named_by"] == "fake_namer", fmt
         assert element["content_desc"] == "hamburger menu button, opens the side drawer", fmt
+
+
+def _button(index, **flags):
+    from android_ui_analyser.schema import Element
+
+    x = index * 64
+    return Element(
+        id=index, type="ImageButton", window="app", clickable=True,
+        center=(x + 32, 32), bounds=(x + 5, 5, x + 59, 59),
+    ).model_copy(update=flags)
+
+
+def _toolbar():
+    image = Image.new("RGB", (12 * 64, 64), "white")
+    draw = ImageDraw.Draw(image)
+    for x in range(0, image.width, 64):
+        for y in (18, 30, 42):
+            draw.rectangle((x + 12, y, x + 50, y + 2), fill="black")
+    return ScreenImage.from_pil(image)
+
+
+def _name(elements, path, *, budget=4, timeout=1.0):
+    from android_ui_analyser.icon_names import IconNameCache, name_unlabelled
+
+    return name_unlabelled(
+        elements, _toolbar(), [FakeNamer()], IconNameCache(path),
+        max_per_screen=budget, min_side=24, max_side=320, timeout_s=timeout,
+    )
+
+
+def test_identical_controls_are_billed_once_even_on_the_first_frame(tmp_path: Path) -> None:
+    FakeNamer.crops.clear()
+    path = tmp_path / "icons.db"
+    for budget in (1, 0):
+        elements = [_button(i) for i in range(12)]
+        assert _name(elements, path, budget=budget) == 12
+        assert all(el.named_by == "fake_namer" for el in elements)
+        assert len(FakeNamer.crops) == 1
+        assert len(names_in(str(path))) == 1
+
+
+@pytest.mark.parametrize("override", [
+    {"password": True}, {"type": "AXSecureTextField"}, {"type": "android.widget.EditText"},
+    {"enabled": False}, {"clipped": True}, {"pointer_blocked": True}, {"window": "system"},
+    {"bounds": (-1, 5, 60, 59)}, {"bounds": (0, 0, 60, 70)},
+])
+def test_private_or_unreliable_crops_never_reach_the_provider(tmp_path: Path, override) -> None:
+    FakeNamer.crops.clear()
+    assert _name([_button(0, **override)], tmp_path / "icons.db") == 0
+    assert not FakeNamer.crops
+
+
+def test_cache_hits_and_zero_budget_skip_provider_setup(tmp_path: Path) -> None:
+    from android_ui_analyser.icon_names import IconNameCache, name_unlabelled
+
+    path = tmp_path / "icons.db"
+    for budget, expected in [(0, 0), (1, 12)]:
+        if budget:
+            assert _name([_button(0)], path) == 1
+        assert name_unlabelled(
+            [_button(index) for index in range(12)], _toolbar(),
+            lambda: pytest.fail("unnecessary provider setup"), IconNameCache(path),
+            max_per_screen=budget, min_side=24, max_side=320, timeout_s=1,
+        ) == expected
+
+
+def test_protection_covers_the_padding_outside_the_button(tmp_path: Path) -> None:
+    FakeNamer.crops.clear()
+    password = _button(1, password=True, bounds=(60, 5, 160, 59), clickable=False)
+    assert _name([_button(0), password], tmp_path / "icons.db") == 0
+    assert not FakeNamer.crops
+
+
+def test_zero_budget_is_cache_only_even_when_the_cache_is_empty(tmp_path: Path) -> None:
+    FakeNamer.crops.clear()
+    path = tmp_path / "icons.db"
+    assert _name([_button(0)], path, budget=0) == 0
+    assert _name([_button(0)], path, timeout=0) == 0
+    assert not FakeNamer.crops
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_cache_abstains_when_the_nearest_labels_disagree(tmp_path: Path, reverse: bool) -> None:
+    from android_ui_analyser.icon_names import IconNameCache
+
+    cache = IconNameCache(tmp_path / "icons.db")
+    pairs = [("1".zfill(120), "Delete"), ("2".zfill(120), "Back")]
+    for key, name in reversed(pairs) if reverse else pairs:
+        cache.put(key, name, provider="fixture", model=None)
+    assert cache.get("0" * 120) is None
+    assert cache.get("2".zfill(120))["name"] == "Back"
+    cache.put("0" * 120, "Menu", provider="fixture", model=None)
+    assert cache.get("0" * 120)["name"] == "Menu"
+
+
+def test_named_screen_needs_no_screenshot_or_model(tmp_path: Path, monkeypatch) -> None:
+    from android_ui_analyser.engine_analyze import _HierarchyObservation
+
+    engine = engine_with(hamburger_png(), icon_names={"enabled": True, "chain": ["fake_namer"]})
+    monkeypatch.setattr(engine, "_screenshot", lambda **kw: pytest.fail("unnecessary screenshot"))
+    monkeypatch.setattr(engine.factory, "build_chain", lambda *a: pytest.fail("unnecessary provider"))
+    observation = _HierarchyObservation([_button(0, text="Save")], "example", None, None, [], [], None, None)
+    assert engine._name_unlabelled_icons(observation) is observation

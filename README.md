@@ -1089,7 +1089,10 @@ with `named_by` set, so a reader sees "hamburger menu button, opens the side dra
 of "unlabelled control, top left". Names are kept by a perceptual key in one SQLite
 database shared by every AuA run on the machine (`icon_names.db`, default
 `~/.android-ui-analyser/icon-names.db`): the same icon on another screen, or in another
-run, costs nothing.
+run, costs nothing. Repeated icons share a single lookup within the screen.
+Set `icon_names.max_per_screen: 0` for cache-only use. Conflicting nearest
+matches are treated as unknown. AuA skips identified secure fields and overlapping
+input regions. Treat names from pixels as hints. The automatic tap policy excludes them.
 
 | Provider | License | Config key | Notes |
 |---|---|---|---|

@@ -30,6 +30,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Opt-in icon naming now spends its budget on distinct icons. Warm cache hits
+  skip model setup and a zero budget uses only the cache. AuA skips protected
+  regions, rejects conflicting cache matches and excludes model labels from automatic taps.
+
 - Isolated Mac sheets use their own window identity. Two matching reads can
   supply the action response without another capture. Ambiguous sheets stop safely.
 - A local workspace can still use its usual files. Desktop access stays unavailable

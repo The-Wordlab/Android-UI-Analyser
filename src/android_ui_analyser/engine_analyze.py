@@ -395,20 +395,24 @@ def _name_unlabelled_icons(self: Engine, observation: _HierarchyObservation) -> 
     cfg = self.config.icon_names
     if not cfg.enabled or not observation.elements:
         return observation
+    from . import icon_names
+
+    if not icon_names.unnamed_controls(
+        observation.elements, min_side=cfg.min_side_px, max_side=cfg.max_side_px
+    ):
+        return observation
     image = observation.image
     if image is None:
         try:
-            image = self._screenshot(max_reuse_ms=250.0)
+            image = self._screenshot(max_reuse_ms=0)
         except Exception as exc:
             logger.info("icon naming skipped, no screenshot: %s", exc)
             return observation
-    from . import icon_names
-
     try:
         icon_names.name_unlabelled(
             observation.elements,
             image,
-            self.factory.build_chain("icon_names").providers,
+            lambda: self.factory.build_chain("icon_names").providers,
             icon_names.IconNameCache(cfg.db),
             max_per_screen=cfg.max_per_screen,
             min_side=cfg.min_side_px,

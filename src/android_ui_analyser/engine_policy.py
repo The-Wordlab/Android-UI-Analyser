@@ -542,6 +542,9 @@ def _policy_tap_candidates(
         if not element.clickable or element.enabled is False or element.pointer_blocked:
             continue
         stage_counts["enabled_clickable"] += 1
+        # A model's guess about an icon cannot establish authority to tap it.
+        if element.named_by or element.password:
+            continue
         if element.checkable or element.selected is True or element.window not in {None, "app"}:
             continue
         element_type = element.type.casefold()
