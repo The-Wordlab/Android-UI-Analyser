@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.66.5] - 2026-12-19
+
 This release includes the Chrome recovery work from the unpublished 0.66.4 tag.
 
 ### Fixed
@@ -2956,5 +2958,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.66.3]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.3
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.4...HEAD
-[0.66.4]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.4
+[0.66.4]: https://github.com/The-Wordlab/Android-UI-Analyser/tree/v0.66.4
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.5...HEAD
+[0.66.5]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.5
