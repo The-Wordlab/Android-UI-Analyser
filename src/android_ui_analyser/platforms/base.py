@@ -241,6 +241,10 @@ class PlatformAdapter(ABC):
 
         return {}
 
+    def begin_observation(self, runtime: TargetRuntime) -> tuple[int, int]:
+        """Return frame dimensions. A combined capture can prime its tree and image here."""
+        return runtime.window_size()
+
     def dump_tree(self, runtime: TargetRuntime, *, compact: bool = False) -> str:
         """Capture the platform-native UI tree from an already connected runtime."""
 

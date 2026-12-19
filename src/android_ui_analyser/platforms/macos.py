@@ -38,6 +38,7 @@ _PERMISSION_PANES = {
 class MacPlatform(PlatformAdapter):
     """This Mac's apps through Peekaboo's Accessibility and screen-capture CLI."""
 
+    direct_arrival_wait = True
     capabilities = frozenset(
         {
             "app.lifecycle",
@@ -46,6 +47,7 @@ class MacPlatform(PlatformAdapter):
             "ui.input",
             "ui.read_deadline",
             "ui.screenshot",
+            "ui.target_tap",
             "ui.tree",
         }
     )
@@ -123,6 +125,11 @@ class MacPlatform(PlatformAdapter):
             app=self.options.get("app"),
             allow_os_prompts=bool(self.options.get("allow_os_prompts")),
         )
+
+    def begin_observation(self, runtime: TargetRuntime) -> tuple[int, int]:
+        if isinstance(runtime, MacRuntime):
+            return runtime.begin_observation()
+        return super().begin_observation(runtime)
 
     def normalize_tree(
         self,

@@ -17,6 +17,14 @@ notes, so you can check for a newer version — and read what changed — withou
   display name **AuA**. Existing commands, package names, plugin IDs and
   configuration paths still work.
 
+### Fixed
+
+- Mac taps from an element handle now follow the exact Accessibility control,
+  even on overlapping buttons. AuA checks the active window and snapshot,
+  returns the resulting sheet in the same action and stops on uncertain input.
+- Mac observations mask identified secure fields before capture output and OCR.
+  Authentication prompts stay with the user. AuA blocks input to System Settings.
+
 ## [0.64.0] - 2026-12-19
 
 ### Changed

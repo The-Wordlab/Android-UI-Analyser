@@ -8,7 +8,9 @@ presses, process-targeted events), so the user's cursor and front app are left a
 from __future__ import annotations
 
 import contextlib
+import io
 import logging
+import math
 import tempfile
 import time
 from collections.abc import Sequence
@@ -17,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from .. import read_budget
-from ..errors import DeviceError
+from ..errors import DeviceError, UsageError
 from ..providers.base import ScreenImage
-from ..schema import AppContext, Bounds, MatchMode
+from ..schema import AppContext, Bounds, Element, MatchMode
 from . import macos_tree
 from .geometry import DisplayGeometry
 from .ios_tools import png_size
@@ -40,6 +42,8 @@ DENIED_APPS = frozenset(
         "com.mitchellh.ghostty",
         "com.cmuxterm.app",
         "dev.warp.warp-stable",
+        "com.apple.osascript",
+        "com.apple.systempreferences",
     }
 )
 # A prompt naming one of these would grant an agent host or a terminal more access.
@@ -101,6 +105,51 @@ def _bundle(value: str | None) -> str:
     return (value or "").strip().casefold()
 
 
+def _denied(app: str) -> bool:
+    value = _bundle(app)
+    name = value.rsplit("/", 1)[-1].removesuffix(".app")
+    return value in DENIED_APPS or name in (
+        *DENIED_APP_NAMES,
+        "iterm2",
+        "osascript",
+        "system settings",
+        "system preferences",
+    )
+
+
+def _protect_image(
+    png: bytes,
+    nodes: Sequence[dict[str, Any]],
+    geometry: DisplayGeometry,
+    *,
+    authentication: bool,
+) -> bytes:
+    protected = [node for node in nodes if macos_tree.is_secure(node)]
+    if not protected and not authentication:
+        return png
+    from PIL import Image, ImageDraw
+
+    # Do this before the screenshot reaches OCR, evidence, recordings or agent output.
+    # A missing secure rectangle or an authentication prompt hides the entire frame.
+    rects = [macos_tree.native_rect(node) for node in protected]
+    with Image.open(io.BytesIO(png)) as source:
+        image = source.convert("RGB")
+    if authentication or None in rects:
+        image = Image.new("RGB", image.size)
+    else:
+        draw = ImageDraw.Draw(image)
+        for rect in rects:
+            if rect is not None:
+                left, top, right, bottom = geometry.bounds_to_canonical(rect)
+                if right <= 0 or bottom <= 0 or left >= image.width or top >= image.height:
+                    image = Image.new("RGB", image.size)
+                    break
+                draw.rectangle((left - 2, top - 2, right + 2, bottom + 2), fill="black")
+    output = io.BytesIO()
+    image.save(output, "PNG")
+    return output.getvalue()
+
+
 def _button_name(label: str | None) -> str:
     return (label or "").replace("’", "'").strip().casefold()
 
@@ -141,6 +190,7 @@ class MacRuntime(TargetRuntime):
         self._allow_os_prompts = allow_os_prompts
         self._last: _Observation | None = None
         self._fresh = False
+        self._pending_tree: _Observation | None = None
 
     # -- observation ------------------------------------------------------------------------
 
@@ -163,7 +213,7 @@ class MacRuntime(TargetRuntime):
                 code="no_target",
                 hint="Launch one (`aua app launch <bundle-id>`) or set platforms.macos.app.",
             )
-        if _bundle(app) in DENIED_APPS:
+        if _denied(app):
             raise DeviceError(
                 f"AuA does not drive {app}",
                 code="app_not_allowed",
@@ -175,7 +225,9 @@ class MacRuntime(TargetRuntime):
     def _prompt(self) -> _Prompt | None:
         try:
             data = self._tools.peekaboo("dialog", "list", timeout_s=10.0)
-        except DeviceError:
+        except DeviceError as exc:
+            if exc.code != "peekaboo_failed":
+                raise
             return None
         for dialog in (data.get("discovery") or {}).get("dialogs") or []:
             owner = dialog.get("owner") or {}
@@ -192,12 +244,25 @@ class MacRuntime(TargetRuntime):
         return None
 
     def _see(self, target: tuple[str, ...], path: Path) -> dict[str, Any]:
-        args = ("see", *target, "--capture-engine", "classic", "--path", str(path))
+        args = (
+            "see",
+            *target,
+            "--fresh",
+            "--timeout",
+            "5000",
+            "--capture-engine",
+            "classic",
+            "--path",
+            str(path),
+        )
         try:
-            return self._tools.peekaboo(*args, timeout_s=30.0)
-        except DeviceError:
-            # Peekaboo drops a frame whose window changed mid-read and asks for one more read.
-            return self._tools.peekaboo(*args, timeout_s=30.0)
+            return self._tools.peekaboo(*args, timeout_s=6.0)
+        except DeviceError as exc:
+            if exc.code != "macos_frame_changed":
+                raise
+            # Only the read can be retried, and only for a discarded mid-change frame.
+            path.unlink(missing_ok=True)
+            return self._tools.peekaboo(*args, timeout_s=6.0)
 
     def _sheet_window(self, app: str, data: dict[str, Any]) -> int | None:
         """The window of a sheet open on the observed window: pictures leave sheets out."""
@@ -229,6 +294,9 @@ class MacRuntime(TargetRuntime):
         return None
 
     def _observe(self) -> _Observation:
+        # A failed refresh must never leave the previous window eligible for input.
+        self._pending_tree = None
+        self._fresh = False
         prompt = self._prompt()
         app = None if prompt else self._target_app()
         sheet_id: int | None = None
@@ -240,6 +308,7 @@ class MacRuntime(TargetRuntime):
                 data = self._see(("--app", str(app)), path)
                 sheet_id = self._sheet_window(str(app), data)
                 if sheet_id is not None:
+                    path.unlink(missing_ok=True)
                     data = self._see(("--window-id", str(sheet_id)), path)
             png = path.read_bytes() if path.is_file() else b""
         size = png_size(png)
@@ -251,8 +320,13 @@ class MacRuntime(TargetRuntime):
                 code="screencap_failed",
                 hint="Is the app's window open and on this Space? Screen Recording must be granted.",
             )
-        (x, y), (width, height) = logical
-        window = (float(x), float(y), float(width), float(height))
+        try:
+            (x, y), (width, height) = logical
+            window = (float(x), float(y), float(width), float(height))
+            if not all(map(math.isfinite, window)) or min(window[2:]) <= 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise DeviceError("Invalid Mac window geometry", code="screencap_failed") from None
         geometry = DisplayGeometry.scaled(
             native_size=(window[2], window[3]),
             canonical_size=size,
@@ -266,13 +340,57 @@ class MacRuntime(TargetRuntime):
             window_id = sheet_id
         else:
             window_id = (context.get("window") or {}).get("window_id") or receipt.get("window_id")
+        for actual in (receipt.get("window_id"), (context.get("window") or {}).get("window_id")):
+            if actual is not None and actual != window_id:
+                raise DeviceError("The captured window changed.", code="macos_frame_changed")
+        bundle = str(receipt.get("bundle_identifier") or receipt.get("bundle_id") or "")
+        if bundle:
+            if _denied(bundle):
+                raise DeviceError("AuA does not drive this app.", code="app_not_allowed")
+            named = prompt.owner if prompt else app
+            if (
+                named
+                and "." in named
+                and not named.endswith(".app")
+                and _bundle(named) != _bundle(bundle)
+            ):
+                raise DeviceError("The captured app changed.", code="macos_frame_changed")
+        raw_nodes = [node for node in data.get("ui_elements") or [] if isinstance(node, dict)]
+        focus = data.get("focused_element")
+        if isinstance(focus, dict) and macos_tree.is_secure(focus):
+            # Some helpers supply the subrole only on the separate focus record.
+            raw_nodes = [
+                dict(n, is_secure=True, is_focused=True)
+                if focus.get("id") and focus["id"] == n.get("id")
+                else n
+                for n in raw_nodes
+            ]
+            if not any(n.get("is_focused") and macos_tree.is_secure(n) for n in raw_nodes):
+                raw_nodes.append(dict(focus, is_focused=True))
+        authentication = bool(prompt and _bundle(prompt.owner) in PASSWORD_PROMPT_OWNERS)
+        png = _protect_image(png, raw_nodes, geometry, authentication=authentication)
+        nodes = [
+            macos_tree.public_node(node)
+            for node in raw_nodes
+            if not authentication or node.get("ax_role") == "AXButton"
+        ]
+        raw_snapshot = data.get("snapshot_id")
+        snapshot_id = raw_snapshot.strip() if isinstance(raw_snapshot, str) else ""
+        if (
+            not snapshot_id
+            or data.get("semantic_scope") == "application_partial"
+            or data.get("snapshot_reusable") is False
+            or data.get("mutation_targeting_available") is False
+        ):
+            snapshot_id = ""
+            nodes = [dict(node, is_actionable=False, is_enabled=False) for node in nodes]
         self._last = _Observation(
-            snapshot_id=str(data.get("snapshot_id") or ""),
+            snapshot_id=snapshot_id,
             pid=receipt.get("pid") if isinstance(receipt.get("pid"), int) else None,
             window_id=window_id if isinstance(window_id, int) else None,
             app_id=prompt.owner if prompt else app,
             window=window,
-            elements=[node for node in data.get("ui_elements") or [] if isinstance(node, dict)],
+            elements=nodes,
             png=png,
             geometry=geometry,
             prompt=prompt,
@@ -283,6 +401,12 @@ class MacRuntime(TargetRuntime):
     def _current(self) -> _Observation:
         return self._last if self._last is not None and self._fresh else self._observe()
 
+    def begin_observation(self) -> tuple[int, int]:
+        # One Peekaboo frame contains all three. Sheets can change both scale
+        # and dimensions. Never pair a new tree with the previous window's size.
+        self._pending_tree = self._observe()
+        return self._pending_tree.geometry.canonical_size
+
     def display_geometry(self) -> DisplayGeometry:
         return (self._last or self._observe()).geometry
 
@@ -291,7 +415,8 @@ class MacRuntime(TargetRuntime):
 
     def dump_hierarchy(self, compressed: bool = False) -> str:
         del compressed
-        observed = self._observe()
+        observed = self._pending_tree or self._observe()
+        self._pending_tree = None
         return macos_tree.envelope(
             observed.elements,
             app_id=observed.app_id,
@@ -331,7 +456,39 @@ class MacRuntime(TargetRuntime):
     # -- input --------------------------------------------------------------------------------
 
     def _acted(self) -> None:
+        self._pending_tree = None
         self._fresh = False
+
+    def _input_frame(self, *, button: bool = False) -> _Observation:
+        observed = self._current()
+        if not observed.snapshot_id:
+            raise DeviceError(
+                "The Mac window is available only for inspection.",
+                code="unsafe_action_target",
+                hint="No input was sent. Get a fresh, complete window snapshot.",
+            )
+        if not button:
+            if (
+                observed.prompt is not None
+                and _bundle(observed.prompt.owner) in PASSWORD_PROMPT_OWNERS
+            ) or any(n.get("is_focused") and macos_tree.is_secure(n) for n in observed.elements):
+                raise DeviceError(
+                    "AuA never types into a macOS password prompt",
+                    code="os_password_refused",
+                    hint="Ask the user to enter it.",
+                )
+            if observed.prompt is not None:
+                raise DeviceError(
+                    "Only an identified button can be used on a macOS prompt.",
+                    code="os_prompt_needs_user",
+                )
+        return observed
+
+    def _send(self, observed: _Observation, command: str, *args: str) -> None:
+        # Consume the frame even on timeout. A transport error is not proof
+        # the app missed the input, and the next request must read again.
+        self._acted()
+        self._tools.peekaboo(command, *args, "--snapshot", observed.snapshot_id)
 
     def _element_at(
         self, observed: _Observation, x: int, y: int, *, scrollable: bool = False
@@ -356,18 +513,39 @@ class MacRuntime(TargetRuntime):
         native_x, native_y = observed.geometry.to_native((x, y))
         return f"{native_x - observed.window[0]:.0f},{native_y - observed.window[1]:.0f}"
 
+    def _check_point(self, observed: _Observation, x: int, y: int) -> None:
+        width, height = observed.geometry.canonical_size
+        if not (0 <= x < width and 0 <= y < height):
+            raise UsageError("Point outside the current Mac window.", code="unsafe_action_target")
+        px, py = observed.geometry.to_native((x, y))
+        for node in observed.elements:
+            secure = macos_tree.is_secure(node)
+            if not secure and node.get("is_enabled") is not False:
+                continue
+            rect = macos_tree.native_rect(node)
+            if (secure and not rect) or (
+                rect and rect[0] <= px <= rect[2] and rect[1] <= py <= rect[3]
+            ):
+                raise UsageError("Protected or disabled Mac control.", code="unsafe_action_target")
+
     def _check_prompt_button(self, observed: _Observation, node: dict[str, Any] | None) -> None:
         if observed.prompt is None:
             return
+        if not node or node.get("ax_role") != "AXButton" or not node.get("id"):
+            raise DeviceError(
+                "The permission button is not identified.", code="os_prompt_needs_user"
+            )
         label = _button_name((node or {}).get("label") or (node or {}).get("value"))
         if label in DECLINE_BUTTONS:
             return
+        if _bundle(observed.prompt.owner) in PASSWORD_PROMPT_OWNERS:
+            raise DeviceError("Only the user can authenticate.", code="os_password_refused")
         prompt_text = " ".join(
             str(element.get(key) or "")
             for element in observed.elements
             for key in ("label", "value", "description")
         ).casefold()
-        if any(name in prompt_text for name in DENIED_APP_NAMES):
+        if any(name in prompt_text for name in (*DENIED_APP_NAMES, "peekaboo", "aua")):
             raise DeviceError(
                 "this macOS prompt would grant a terminal or agent app more access",
                 code="os_prompt_needs_user",
@@ -383,8 +561,25 @@ class MacRuntime(TargetRuntime):
             )
         logger.warning("answering macOS prompt from %s with %r", observed.prompt.owner, label)
 
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        """Press the AX item the engine just resolved, even when controls overlap."""
+        observed = self._input_frame(button=True)
+        node = macos_tree.resolve_target(
+            observed.elements, element, observed.geometry, system=observed.prompt is not None
+        )
+        if node is None:
+            raise UsageError(
+                "The named Mac control is missing, ambiguous or disabled.",
+                code="unsafe_action_target",
+                hint="No input was sent. Choose an enabled control from a fresh observation.",
+            )
+        self._check_prompt_button(observed, node)
+        self._send(observed, "click", "--on", str(node["id"]))
+        return x, y
+
     def _click(self, x: int, y: int, *extra: str) -> None:
-        observed = self._current()
+        observed = self._input_frame(button=not extra)
+        self._check_point(observed, x, y)
         node = self._element_at(observed, x, y)
         self._check_prompt_button(observed, node)
         target = (
@@ -392,8 +587,7 @@ class MacRuntime(TargetRuntime):
             if node is not None and node.get("id")
             else ("--at", self._window_point(observed, x, y))
         )
-        self._tools.peekaboo("click", *target, "--snapshot", observed.snapshot_id, *extra)
-        self._acted()
+        self._send(observed, "click", *target, *extra)
 
     def click(self, x: int, y: int) -> None:
         self._click(x, y)
@@ -406,21 +600,20 @@ class MacRuntime(TargetRuntime):
 
     def long_click(self, x: int, y: int, duration_ms: int = 600) -> None:
         del duration_ms  # Peekaboo holds a long press for its own fixed 1.2 s
-        observed = self._current()
-        self._tools.peekaboo(
+        observed = self._input_frame()
+        self._check_point(observed, x, y)
+        self._send(
+            observed,
             "click",
             "--at",
             self._window_point(observed, x, y),
-            "--snapshot",
-            observed.snapshot_id,
             "--long-press",
             "--foreground",
         )
-        self._acted()
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 300) -> None:
         del duration_ms
-        observed = self._current()
+        observed = self._input_frame()
         start = observed.geometry.to_native((x1, y1))
         end = observed.geometry.to_native((x2, y2))
         dx, dy = end[0] - start[0], end[1] - start[1]
@@ -430,17 +623,15 @@ class MacRuntime(TargetRuntime):
         else:
             direction = "right" if dx < 0 else "left"
         # In the background one unit is a page (or a tenth of the scroll bar): about one swipe.
-        self._tools.peekaboo(
+        self._send(
+            observed,
             "scroll",
             "--direction",
             direction,
             "--amount",
             "1",
             *self._scroll_target(observed, x1, y1),
-            "--snapshot",
-            observed.snapshot_id,
         )
-        self._acted()
 
     def _scroll_target(self, observed: _Observation, x: int, y: int) -> tuple[str, str]:
         container = self._element_at(observed, x, y, scrollable=True)
@@ -449,35 +640,20 @@ class MacRuntime(TargetRuntime):
         return ("--at", self._window_point(observed, x, y))
 
     def send_text(self, text: str, *, clear: bool = True) -> None:
-        observed = self._current()
-        if observed.prompt is not None and _bundle(observed.prompt.owner) in PASSWORD_PROMPT_OWNERS:
-            raise DeviceError(
-                "AuA never types into a macOS password prompt",
-                code="os_password_refused",
-                hint="Ask the user to enter it.",
-            )
-        if observed.window_id is not None:
-            target: tuple[str, ...] = ("--window-id", str(observed.window_id))
-        else:
-            target = ("--app", self._target_app())
-        args = ["type", text, *target, "--accept-dispatched"]
+        observed = self._input_frame()
+        args = [text, "--accept-dispatched"]
         if clear:
             args.append("--clear")
-        self._tools.peekaboo(*args)
-        self._acted()
+        self._send(observed, "type", *args)
 
     def clear_text(self) -> None:
-        observed = self._current()
-        self._tools.peekaboo("press", "cmd+a", "delete", "--snapshot", observed.snapshot_id)
-        self._acted()
+        self._send(self._input_frame(), "press", "cmd+a", "delete")
 
     def send_ime_action(self, action: str = "search") -> None:
         self.press(action)
 
     def press(self, key: str) -> None:
-        observed = self._current()
-        self._tools.peekaboo("press", key_chord(key), "--snapshot", observed.snapshot_id)
-        self._acted()
+        self._send(self._input_frame(), "press", key_chord(key))
 
     # -- apps ---------------------------------------------------------------------------------
 
@@ -489,7 +665,7 @@ class MacRuntime(TargetRuntime):
             raise DeviceError(
                 "Mac apps are launched without arguments", code="unsupported_capability"
             )
-        if _bundle(app_id) in DENIED_APPS:
+        if _denied(app_id):
             raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
         selector = ("--bundle-id", app_id) if "." in app_id else (app_id,)
         self._tools.peekaboo("app", "launch", *selector, "--foreground", "--wait-for-window")
@@ -497,7 +673,7 @@ class MacRuntime(TargetRuntime):
         self._acted()
 
     def stop_app(self, app_id: str) -> None:
-        if _bundle(app_id) in DENIED_APPS:
+        if _denied(app_id):
             raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
         self._tools.peekaboo("app", "quit", "--app", app_id)
         self._acted()
@@ -547,6 +723,7 @@ class MacRuntime(TargetRuntime):
 
     def close(self) -> None:
         self._last = None
+        self._acted()
 
 
 __all__ = ["DENIED_APPS", "KEYS", "MacRuntime", "key_chord"]

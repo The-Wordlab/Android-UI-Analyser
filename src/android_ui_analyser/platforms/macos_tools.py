@@ -11,13 +11,25 @@ import shutil
 import sys
 from typing import Any
 
-from ..errors import DeviceError
+from ..errors import DeviceError, InterruptedInputError
 from .ios_tools import CommandResult, CommandRunner
 
 PEEKABOO_INSTALL_HINT = (
     "Install Peekaboo: `brew install openclaw/tap/peekaboo`, or unpack peekaboo-macos-arm64.tar.gz "
     "from https://github.com/openclaw/Peekaboo/releases onto PATH."
 )
+ACCESS_HINT = (
+    "With the user's permission, run `aua --platform macos doctor --fix`. "
+    "Only the user can grant Mac access. Check `aua --platform macos doctor` afterward."
+)
+_INPUT = frozenset({"click", "type", "press", "scroll"})
+
+
+def _interrupted() -> InterruptedInputError:
+    return InterruptedInputError(
+        "Mac input may have reached its target. The result is unconfirmed.",
+        hint="Check the current window before continuing. Do not repeat the action.",
+    )
 
 
 def macos_fallback_hint() -> str:
@@ -56,26 +68,58 @@ class MacTools:
     def peekaboo(self, *args: str, timeout_s: float = 30.0) -> dict[str, Any]:
         """Run one Peekaboo command with ``--json`` and return its ``data``."""
 
-        result = self.run(self.resolve_peekaboo(), *args, "--json", timeout_s=timeout_s)
+        command = args[0]
         try:
-            payload = json.loads(result.text or "{}")
-        except json.JSONDecodeError:
+            result = self.run(self.resolve_peekaboo(), *args, "--json", timeout_s=timeout_s)
+        except DeviceError as exc:
+            if exc.code != "ios_tool_timeout":
+                raise
+            if command in _INPUT:
+                raise _interrupted() from None
             raise DeviceError(
-                f"peekaboo {args[0]} failed: {result.error_text}", code="peekaboo_failed"
+                f"The Mac helper timed out during {command}.",
+                code="macos_read_timeout",
+                hint="Check `aua --platform macos doctor`.",
             ) from None
-        if not isinstance(payload, dict) or not payload.get("success"):
+        try:
+            payload = json.loads(result.text)
+        except json.JSONDecodeError:
+            if command in _INPUT:
+                raise _interrupted() from None
+            raise DeviceError(
+                f"Invalid Mac helper reply for {command}", code="peekaboo_failed"
+            ) from None
+        if not isinstance(payload, dict) or payload.get("success") is not True:
             error = payload.get("error") if isinstance(payload, dict) else None
-            # A button that closes its own window fails Peekaboo's after-check, yet it was pressed.
-            if isinstance(error, dict) and error.get("mutation_dispatched") is True:
-                return {}
+            if command in _INPUT and (
+                not isinstance(error, dict) or error.get("mutation_dispatched") is not False
+            ):
+                raise _interrupted()
             message = error.get("message") if isinstance(error, dict) else None
             code = error.get("code") if isinstance(error, dict) else None
+            tag = str(code or "").upper()
+            if "PERMISSION" in tag or "NOT_AUTHORIZED" in tag:
+                raise DeviceError(
+                    "Mac access is required.", code="macos_access_required", hint=ACCESS_HINT
+                )
+            if command == "see" and (
+                tag in {"STALE_TARGET", "WINDOW_CHANGED", "CAPTURE_RECEIPT_MISMATCH"}
+                or "window changed" in str(message).casefold()
+            ):
+                raise DeviceError(
+                    "The Mac window changed during capture.", code="macos_frame_changed"
+                )
+            if command == "type":
+                # The driver may quote typed data in its own error output.
+                raise DeviceError("The Mac did not confirm text entry.", code="peekaboo_failed")
             raise DeviceError(
-                f"peekaboo {args[0]} failed: {message or result.error_text or 'no result'}",
+                f"peekaboo {command} failed: {message or 'no result'}",
                 code="peekaboo_failed",
                 hint=f"Peekaboo error code: {code}." if code else None,
             )
         data = payload.get("data")
+        if command in _INPUT and (result.returncode != 0 or not isinstance(data, dict)):
+            raise _interrupted()
         return data if isinstance(data, dict) else {}
 
     def version(self) -> str:

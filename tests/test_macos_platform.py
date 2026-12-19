@@ -13,7 +13,8 @@ import pytest
 from PIL import Image
 
 from android_ui_analyser.config import Config
-from android_ui_analyser.errors import ConfigError, DeviceError
+from android_ui_analyser.engine import Engine
+from android_ui_analyser.errors import ConfigError, DeviceError, InterruptedInputError, UsageError
 from android_ui_analyser.platforms import (
     AttachedTargetCase,
     PlatformFactory,
@@ -77,6 +78,7 @@ class FakeMac:
         self.sheet = False
         self.failures: dict[str, dict[str, Any]] = {}
         self.permissions = {"Screen Recording": True, "Accessibility": True}
+        self.frame_overrides: dict[str, Any] = {}
 
     # -- the seam --------------------------------------------------------------------------
 
@@ -235,6 +237,7 @@ class FakeMac:
             window = WINDOW
             elements = self._app_elements()
         x, y, width, height = window
+        window_id = int(args[args.index("--window-id") + 1]) if "--window-id" in args else WINDOW_ID
         path.write_bytes(_png(width * SCALE, height * SCALE, 200 + int(self.scroll_offset) % 50))
         return self._reply(
             argv,
@@ -242,10 +245,11 @@ class FakeMac:
                 "snapshot_id": f"ps1_{self.snapshots}",
                 "coordinate_context": {
                     "logical_bounds": [[x, y], [width, height]],
-                    "window": {"window_id": WINDOW_ID},
+                    "window": {"window_id": window_id},
                 },
-                "target_receipt": {"pid": PID, "window_id": WINDOW_ID},
+                "target_receipt": {"pid": PID, "window_id": window_id},
                 "ui_elements": elements,
+                **self.frame_overrides,
             },
         )
 
@@ -351,7 +355,8 @@ def test_the_attached_target_profile_passes_through_the_engine(
     assert mac.argv_of("peekaboo", "click", "--on", "elem_1")
     assert mac.argv_of("peekaboo", "press")[0][:3] == ("peekaboo", "press", "return")
     typed = mac.argv_of("peekaboo", "type")[0]
-    assert typed[:5] == ("peekaboo", "type", "aua conformance", "--window-id", str(WINDOW_ID))
+    assert typed[:3] == ("peekaboo", "type", "aua conformance")
+    assert typed[typed.index("--snapshot") + 1].startswith("ps1_")
 
 
 def test_the_tree_keeps_named_and_actionable_elements_only(tmp_path: Path, mac: FakeMac) -> None:
@@ -379,6 +384,109 @@ def test_a_swipe_up_scrolls_the_content_down(tmp_path: Path, mac: FakeMac) -> No
     assert scroll[scroll.index("--direction") + 1] == "down"
     assert scroll[scroll.index("--amount") + 1] == "1"
     assert scroll[scroll.index("--on") + 1] == "elem_3"
+
+
+def test_verified_action_uses_the_named_item_and_returns_the_sheet_once(
+    tmp_path: Path,
+    mac: FakeMac,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from android_ui_analyser.mcp_server import _dispatch, _fold_action_until
+
+    monkeypatch.setattr("android_ui_analyser.leases.resolve_owner", lambda *_: "mac-test")
+    original = mac._app_elements
+    inner = _element(
+        "elem_77",
+        "AXButton",
+        (140, 104, 20, 20),
+        label="Other",
+        is_actionable=True,
+    )
+    monkeypatch.setattr(mac, "_app_elements", lambda: [*original(), inner])
+    dispatch = mac._peekaboo
+
+    def show_sheet(argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
+        if args[0] == "click":
+            mac.sheet = not mac.sheet
+        return dispatch(argv, args)
+
+    monkeypatch.setattr(mac, "_peekaboo", show_sheet)
+    engine = Engine(_config(tmp_path, app=APP_ID), platform=_adapter(tmp_path, mac))
+    try:
+        first = engine.analyze(source="hierarchy", with_image=False)
+        assert mac.snapshots == 1
+        button = next(item for item in first.elements if item.text == "Continue")
+        for label, size in (("Delete", (400, 240)), ("Continue", (800, 600))):
+            mac.calls.clear()
+            name = "tap_and_analyze"
+            args = {"id": button.handle, "with_image": False, "until": f"text:{label}"}
+            result = _fold_action_until(engine, name, args, _dispatch(engine, name, args))
+            assert result["ok"] and result["await_outcome"] == "satisfied"
+            observation = result["observation"]
+            assert tuple(observation["screen"][k] for k in ("width", "height")) == size
+            assert any(row.get("text") == label for row in observation["elements"])
+            (click,) = mac.argv_of("peekaboo", "click")
+            assert click[2:4] == ("--on", "elem_1")
+            assert "--snapshot" in click
+            # One live resolution and the arrival reads. No speculative frame polling.
+            assert len(mac.argv_of("peekaboo", "see")) <= 5
+            assert engine._last_analyze_result is not None
+            button = next(el for el in engine._last_analyze_result.elements if el.text == label)
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize(
+    "problem", ["disabled", "renamed", "moved", "gone", "duplicate", "missing-id"]
+)
+def test_named_taps_never_fall_back_to_coordinates(
+    tmp_path: Path,
+    mac: FakeMac,
+    problem: str,
+) -> None:
+    runtime = _runtime(tmp_path, mac)
+    raw = runtime.dump_hierarchy()
+    tree = macos_tree.normalize(raw, runtime.window_size(), geometry=runtime.display_geometry())
+    button = next(item for item in tree.elements if item.text == "Continue")
+    current = runtime._current()
+    node = next(n for n in current.elements if n.get("id") == "elem_1")
+    if problem == "disabled":
+        node["is_enabled"] = False
+    elif problem == "renamed":
+        node["label"] = "Discard"
+    elif problem == "moved":
+        node["bounds"]["x"] += 1
+    elif problem == "gone":
+        current.elements.remove(node)
+    elif problem == "duplicate":
+        current.elements.append(dict(node, id="elem_78"))
+    else:
+        node.pop("id")
+    with pytest.raises(UsageError) as failure:
+        runtime.click_element(button, *button.center)
+    assert failure.value.code == "unsafe_action_target"
+    assert not mac.argv_of("peekaboo", "click")
+
+
+def test_external_sheet_replaces_the_whole_frame_without_a_second_capture(
+    tmp_path: Path,
+    mac: FakeMac,
+) -> None:
+    engine = Engine(_config(tmp_path, app=APP_ID), platform=_adapter(tmp_path, mac))
+    try:
+        for showing, expected, reads in [
+            (False, (800, 600), 1),
+            (True, (400, 240), 2),
+            (False, (800, 600), 1),
+        ]:
+            mac.sheet = showing
+            before = mac.snapshots
+            frame = engine.analyze(source="hierarchy", with_image=False, no_cache=True)
+            assert (frame.screen.width, frame.screen.height) == expected
+            assert ("Delete" in [el.text for el in frame.elements]) is showing
+            assert mac.snapshots - before == reads
+    finally:
+        engine.close()
 
 
 def test_agent_hosts_and_terminals_are_never_driven(tmp_path: Path, mac: FakeMac) -> None:
@@ -450,6 +558,145 @@ def test_agents_never_type_into_a_password_prompt(tmp_path: Path, mac: FakeMac) 
         runtime.send_text("hunter2")
     assert refused.value.code == "os_password_refused"
     assert not mac.argv_of("peekaboo", "type")
+    assert runtime.screenshot().pil().getbbox() is None
+    with pytest.raises(DeviceError) as refused:
+        runtime.click(*_center(runtime, "Allow"))
+    assert refused.value.code == "os_password_refused"
+    assert not mac.argv_of("peekaboo", "click")
+
+
+@pytest.mark.parametrize("focus_only", [False, True])
+def test_secure_fields_are_masked_in_pixels_tree_and_input(
+    tmp_path: Path, mac: FakeMac, focus_only: bool
+) -> None:
+    node = _element(
+        "sensitive-id",
+        "AXTextField",
+        (140, 104, 20, 20),
+        label="private-label",
+        value="private-value",
+        description="private-description",
+        is_actionable=True,
+        is_focused=True,
+    )
+    if focus_only:
+        mac.frame_overrides["focused_element"] = {"id": node["id"], "subrole": "AXSecureTextField"}
+    else:
+        node["ax_subrole"] = "AXSecureTextField"
+    mac.frame_overrides["ui_elements"] = [node]
+    runtime = _runtime(tmp_path, mac)
+    tree = runtime.dump_hierarchy()
+    assert "private-" not in tree and "sensitive-id" not in tree
+    assert "Secure field" in tree
+    pixels = runtime.screenshot().pil()
+    assert pixels.getpixel((90, 120)) == (0, 0, 0)
+    assert pixels.getpixel((50, 50)) != (0, 0, 0)
+    with pytest.raises(UsageError):
+        runtime.click(90, 120)
+    for action in (
+        lambda: runtime.send_text("private-input"),
+        runtime.paste,
+        lambda: runtime.press("enter"),
+    ):
+        with pytest.raises(DeviceError) as refused:
+            action()
+        assert refused.value.code == "os_password_refused"
+    assert not any(mac.argv_of("peekaboo", op) for op in ("type", "press", "click"))
+
+
+def test_unlocated_secure_field_hides_the_entire_image(tmp_path: Path, mac: FakeMac) -> None:
+    mac.frame_overrides["ui_elements"] = [{"is_password": True, "value": "private-value"}]
+    runtime = _runtime(tmp_path, mac)
+    assert "private-value" not in runtime.dump_hierarchy()
+    assert runtime.screenshot().pil().getbbox() is None
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"snapshot_id": ""},
+        {"mutation_targeting_available": False},
+        {"snapshot_reusable": False},
+        {"semantic_scope": "application_partial"},
+    ],
+)
+def test_partial_or_unbound_observation_is_read_only(
+    tmp_path: Path, mac: FakeMac, override: dict[str, Any]
+) -> None:
+    mac.frame_overrides = override
+    runtime = _runtime(tmp_path, mac)
+    assert "Continue" in runtime.dump_hierarchy()
+    with pytest.raises(DeviceError) as exc:
+        runtime.click(50, 110)
+    assert exc.value.code == "unsafe_action_target"
+    assert not mac.argv_of("peekaboo", "click")
+
+
+@pytest.mark.parametrize(
+    ("receipt", "code"),
+    [
+        ({"window_id": 45}, "macos_frame_changed"),
+        ({"bundle_id": "com.apple.Terminal"}, "app_not_allowed"),
+        ({"bundle_identifier": "com.example.Other"}, "macos_frame_changed"),
+    ],
+)
+def test_wrong_window_receipts_invalidate_previous_frame(
+    tmp_path: Path, mac: FakeMac, receipt: dict[str, Any], code: str
+) -> None:
+    runtime = _runtime(tmp_path, mac)
+    runtime.dump_hierarchy()
+    mac.frame_overrides["target_receipt"] = receipt
+    with pytest.raises(DeviceError) as exc:
+        runtime.dump_hierarchy()
+    assert exc.value.code == code
+    with pytest.raises(DeviceError):
+        runtime.click(50, 110)
+    assert not mac.argv_of("peekaboo", "click")
+
+
+@pytest.mark.parametrize(
+    ("failure", "count", "code"),
+    [
+        ("WINDOW_CHANGED", 2, "macos_frame_changed"),
+        ("PERMISSION_DENIED", 1, "macos_access_required"),
+        ("OTHER_ERROR", 1, "peekaboo_failed"),
+    ],
+)
+def test_only_a_changing_frame_is_retried(
+    tmp_path: Path, mac: FakeMac, failure: str, count: int, code: str
+) -> None:
+    mac.failures["see --app"] = {"code": failure}
+    runtime = _runtime(tmp_path, mac)
+    with pytest.raises(DeviceError) as exc:
+        runtime.dump_hierarchy()
+    assert exc.value.code == code
+    assert len(mac.argv_of("peekaboo", "see")) == count
+    assert not mac.argv_of("open")
+
+
+@pytest.mark.parametrize("reply", [b"", b"{}", b'{"success":true}', b'{"error":{}}', None])
+def test_lost_input_receipt_consumes_snapshot_without_replay(
+    tmp_path: Path, mac: FakeMac, monkeypatch: pytest.MonkeyPatch, reply: bytes | None
+) -> None:
+    send = mac._peekaboo
+
+    def interrupt(argv: tuple[str, ...], args: tuple[str, ...]) -> CommandResult:
+        if args[0] == "click":
+            if reply is None:
+                raise DeviceError("timed out", code="ios_tool_timeout")
+            return mac._ok(argv, reply)
+        return send(argv, args)
+
+    monkeypatch.setattr(mac, "_peekaboo", interrupt)
+    runtime = _runtime(tmp_path, mac)
+    runtime.dump_hierarchy()
+    with pytest.raises(InterruptedInputError) as exc:
+        runtime.click(*_center(runtime, "Continue"))
+    assert exc.value.retry_safe is False
+    previous = mac.snapshots
+    runtime.screenshot()
+    assert mac.snapshots == previous + 1
+    assert len(mac.argv_of("peekaboo", "click")) == 1
 
 
 def test_an_open_sheet_is_observed_as_its_own_window(tmp_path: Path, mac: FakeMac) -> None:
@@ -463,7 +710,7 @@ def test_an_open_sheet_is_observed_as_its_own_window(tmp_path: Path, mac: FakeMa
     assert mac.argv_of("peekaboo", "see", "--window-id", "91")
 
 
-def test_a_button_that_closes_its_window_still_counts_as_pressed(mac: FakeMac) -> None:
+def test_a_failed_postcheck_is_never_permission_to_press_twice(mac: FakeMac) -> None:
     mac.failures["click --on"] = {
         "code": "INTERACTION_FAILED",
         "message": "Snapshot is stale",
@@ -471,7 +718,10 @@ def test_a_button_that_closes_its_window_still_counts_as_pressed(mac: FakeMac) -
     }
     tools = MacTools(mac)
 
-    assert tools.peekaboo("click", "--on", "elem_1") == {}
+    with pytest.raises(InterruptedInputError) as unknown:
+        tools.peekaboo("click", "--on", "elem_1")
+    assert unknown.value.retry_safe is False
+    assert len(mac.argv_of("peekaboo", "click")) == 1
 
     mac.failures["click --on"]["mutation_dispatched"] = False
     with pytest.raises(DeviceError, match="Snapshot is stale"):

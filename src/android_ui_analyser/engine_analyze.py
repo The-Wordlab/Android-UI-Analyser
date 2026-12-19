@@ -123,9 +123,9 @@ def _effective_with_image(self: Engine, with_image: bool | str | None) -> bool |
 
 
 def _context(self: Engine) -> tuple[Device, int, int]:
-    # window_size is memoized on the device; no app_current RPC on the hot path.
+    # Some adapters get the dimensions, accessibility tree and pixels in one frame.
     device = self.platform.runtime_capability("ui.tree", self.device)
-    w, h = device.window_size()
+    w, h = self.platform.begin_observation(device)
     return device, w, h
 
 
