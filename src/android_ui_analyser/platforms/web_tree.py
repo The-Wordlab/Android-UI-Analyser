@@ -146,6 +146,10 @@ def normalize(
                     type=_type_name(node),
                     text=_text(node.get("text")),
                     resource_id=_text(node.get("resource_id")),
+                    runtime_binding=(
+                        _text(node.get("binding"))
+                        if payload.get("via") == "macos-accessibility" else None
+                    ),
                     content_desc=_text(node.get("description")),
                     bounds=bounds,
                     center=center_of(bounds),

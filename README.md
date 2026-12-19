@@ -1415,13 +1415,16 @@ of your existing, logged-in Chrome profile through Microsoft's Playwright Extens
 
 ```bash
 aua browser extension install   # opens the Playwright Extension in the Chrome Web Store
-# then configure:
-# platforms.web.connection: existing-chrome
-# platforms.web.chrome_profile: Default   # folder name from chrome://version
-# device.serial: existing-chrome
+aua --platform chrome open-and-analyze https://example.com/
+aua --platform chrome session finish
 ```
 
-AuA opens its own tab and closes it at finish. Leave existing tabs unselected in the approval
+The shortcut uses an existing `PLAYWRIGHT_MCP_EXTENSION_TOKEN` when supplied.
+On macOS, with separate permission, append `--desktop-fallback` to the opening command
+to let AuA read the same tab and dismiss a verified dialog on request if the debugger
+detaches. See [extension attachment](docs/web.md#extension-attachment) for limits.
+
+AuA opens its own tab and requests closure at finish. Leave existing tabs unselected in the approval
 dialog. With a token, AuA requests a fresh ungrouped tab and asks the extension to close it and
 its popups on disconnect. Profile-wide storage, cookies, network, proxy/CORS, tracing, and your
 independent tabs remain out of reach. For a running Chromium

@@ -62,6 +62,27 @@ def test_same_address_and_page_scripts_cannot_substitute_document_identity(conte
         assert original != document_identity(page)
 
 
+def test_history_edits_keep_the_same_document_proof_until_replaced(context):
+    with context.new_page() as page, context.new_page() as other:
+        page.goto("https://example.test/entry")
+        original = document_identity(page)
+        assert original
+        # A modal writes state without changing the address. A tab switches
+        # routes and then amends its entry. Neither creates a new document.
+        for edit in [
+            "history.replaceState({open:true}, '', location.href)",
+            "history.pushState({}, '', '/section')",
+            "history.replaceState({}, '', '/section#tab')",
+        ]:
+            page.evaluate(edit)
+            assert document_identity(page) == original
+        other.goto(page.url)
+        assert document_identity(other) != original
+        assert page.evaluate("window.changes") == 0
+        page.reload()
+        assert document_identity(page) != original
+
+
 @pytest.mark.parametrize("input_kind", ["trusted", "synthetic", "other", "different-point", "none"])
 def test_only_the_intended_trusted_click_can_acknowledge_once(context, input_kind):
     with context.new_page() as page:

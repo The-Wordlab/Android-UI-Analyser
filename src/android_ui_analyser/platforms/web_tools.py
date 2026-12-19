@@ -308,12 +308,25 @@ _FRAME_GEOMETRY_SCRIPT = "(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIP
 # Wake on semantic mutations. No page data leaves the observer. The engine
 # always takes a fresh tree, including nested frames and open shadow roots.
 _WAIT_FOR_TREE_ACTIVITY = r"""
-ms => new Promise(resolve => {
-  const observer = new MutationObserver(finish);
+({ms, quiet, shell}) => new Promise(resolve => {
+  let idle;
+  const observer = new MutationObserver(changed);
+  const resources = quiet && typeof PerformanceObserver !== 'undefined' &&
+    new PerformanceObserver(list => {
+      if (list.getEntries().some(e => ['fetch','xmlhttprequest'].includes(e.initiatorType)))
+        changed();
+    });
   const timeout = setTimeout(finish, ms);
+  function changed() {
+    if (!quiet) return finish();
+    clearTimeout(idle);
+    idle = setTimeout(finish, quiet);
+  }
   function finish() {
     observer.disconnect();
+    if (resources) resources.disconnect();
     clearTimeout(timeout);
+    clearTimeout(idle);
     resolve(true);
   }
   observer.observe(document, {
@@ -321,8 +334,21 @@ ms => new Promise(resolve => {
     attributeFilter: ['aria-busy', 'aria-hidden', 'aria-expanded', 'aria-checked',
       'aria-label', 'aria-selected', 'aria-disabled', 'open', 'hidden', 'disabled']
   });
+  if (resources) resources.observe({entryTypes: ['resource']});
+  if (quiet && !shell) changed();
 })
 """
+
+def _opening_shell(nodes: list[dict[str, Any]]) -> bool:
+    """A small custom-element shell can arrive long before the first controls."""
+    return (
+        len(nodes) <= 10
+        and not any(node.get("clickable") or node.get("tag") in {"input", "select", "textarea"}
+                    for node in nodes)
+        and sum(bool(node.get("text")) for node in nodes) <= 2
+        and any(node.get("busy") or "-" in str(node.get("tag", "")) for node in nodes)
+    )
+
 
 _NAVIGATION_STATE = r"""
 () => {
@@ -619,6 +645,7 @@ class PlaywrightConnection:
         self._options = options
         self._tap_bindings: list[TapBinding] = []
         self._modal_visible = False
+        self._opening = True
         self._home_url = home_url
         self._context: Any = None
         self._page: Any = None
@@ -714,6 +741,10 @@ class PlaywrightConnection:
     def _read_page(self, operation: Callable[[], _T]) -> _T:
         """A passive observation that can be restarted with fresh page handles."""
         return self._call(operation)
+
+    def _read_screenshot(self, capture: Callable[[], bytes]) -> bytes:
+        """Only a live browser connection can supply pixels."""
+        return self._read_page(capture)
 
     def _send_input(self, operation: Callable[[], _T]) -> _T:
         """Dispatch a gesture once, even if the driver loses its reply."""
@@ -934,6 +965,7 @@ class PlaywrightConnection:
     def _on_page(self, page: Any) -> None:
         page_id = self._page_id(page)
         self._page = page
+        self._opening = True
         opener = page.opener()
         page.on("close", lambda: self._on_page_closed(page, opener))
         page.on(
@@ -1084,7 +1116,12 @@ class PlaywrightConnection:
         return self._read_page(read)
 
     def snapshot(self) -> str:
+        opening = getattr(self, "_opening", False)
+        loading = False
+        hydrating = False
+
         def capture() -> str:
+            nonlocal loading, hydrating
             merged: list[dict[str, Any]] = []
             bindings: list[TapBinding] = []
             top = self._page
@@ -1140,9 +1177,26 @@ class PlaywrightConnection:
             }
             self._tap_bindings = bindings
             self._modal_visible = bool(main.get("modal"))
+            if opening:
+                loading = _opening_shell(merged)
+                hydrating = len(merged) > 50 and any(
+                    "-" in str(item.get("tag", "")) for item in merged
+                )
             return json.dumps(payload, ensure_ascii=False)
 
-        return self._read_page(capture)
+        result = self._read_page(capture)
+        self._opening = False
+        # Custom elements can publish temporary labels while data arrives.
+        # Coalesce the initial render in the page, then take one fresh snapshot.
+        if loading or hydrating:
+            left = min(self._options.action_timeout_ms, 1650 if loading else 900)
+            budget = read_budget.current()
+            if budget is not None:
+                left = min(left, int(budget.remaining() * 1000) - 150)
+            if left >= 40:
+                self._wait_for_activity(left, quiet=450, shell=loading)
+                result = self._read_page(capture)
+        return result
 
     def navigation_checkpoint(self, targets: Sequence[Element]) -> NavigationCheckpoint:
         """Bind short navigation to this origin, tab set and actual history entry."""
@@ -1167,6 +1221,9 @@ class PlaywrightConnection:
 
     def wait_for_tree_activity(self, timeout_ms: int) -> None:
         """Wake early on a change and bound the read even on a throttled background tab."""
+        self._wait_for_activity(timeout_ms)
+
+    def _wait_for_activity(self, timeout_ms: int, *, quiet: int = 0, shell: bool = False) -> None:
         parent = read_budget.current()
         seconds = timeout_ms / 1000
         if parent is not None:
@@ -1176,7 +1233,8 @@ class PlaywrightConnection:
             budget.cancelled = parent.cancelled
         with read_budget.activate(budget), suppress(read_budget.ReadDeadlineExceeded):
             self._read_page(lambda: _read(
-                self._page, "evaluate", _WAIT_FOR_TREE_ACTIVITY, max(1, timeout_ms - 12),
+                self._page, "evaluate", _WAIT_FOR_TREE_ACTIVITY,
+                {"ms": max(1, timeout_ms - 12), "quiet": quiet, "shell": shell},
             ))
         if parent is not None:
             parent.check()
@@ -1471,6 +1529,7 @@ class PlaywrightConnection:
 
     def goto(self, url: str) -> None:
         self._call(lambda: self._page.goto(url, wait_until="domcontentloaded"))
+        self._opening = True
 
     def wait_idle(self, timeout_ms: int) -> None:
         def wait() -> None:
@@ -1934,7 +1993,8 @@ class PlaywrightConnection:
     ) -> dict[str, Any]:
         def read() -> dict[str, Any]:
             selected = {str(kind).strip().casefold() for kind in kinds if str(kind).strip()}
-            if "request_finished" in selected and read_budget.current() is not None:
+            if ("request_finished" in selected and read_budget.current() is not None
+                    and not self._page.is_closed()):
                 # The sync driver dispatches callbacks only while a call is
                 # in progress. Pump it once for event-only waits with no DOM
                 # probe. The same cancellation and deadline still apply.
@@ -1960,6 +2020,9 @@ class PlaywrightConnection:
                 "events": bounded,
             }
 
+        return self._read_diagnostic_events(read)
+
+    def _read_diagnostic_events(self, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         return self._read_page(read)
 
     def diagnostics_clear(self) -> dict[str, Any]:
@@ -1970,7 +2033,7 @@ class PlaywrightConnection:
             self._marks.clear()
             return {"ok": True, "action": "browser-diagnostics-clear", "cleared": count}
 
-        return self._call(clear)
+        return self._read_diagnostic_events(clear)
 
     def mark_diagnostics(self, name: str, *, clear: bool = False) -> dict[str, Any]:
         def mark() -> dict[str, Any]:
@@ -1986,7 +2049,7 @@ class PlaywrightConnection:
                 "timestamp_ms": timestamp,
             }
 
-        return self._call(mark)
+        return self._read_diagnostic_events(mark)
 
     def pages(self) -> dict[str, Any]:
         def list_pages() -> dict[str, Any]:

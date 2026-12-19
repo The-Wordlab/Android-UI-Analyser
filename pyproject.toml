@@ -64,7 +64,11 @@ easyocr = ["easyocr>=1.7"]
 # --- Emulator audio input ---
 audio = ["grpcio>=1.64"]
 # --- Browser automation ---
-web = ["playwright>=1.66"]
+web = [
+    "playwright>=1.66",
+    # Used only for an explicitly authorized, local Chrome fallback. No screen capture.
+    "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+]
 # --- Detection ---
 yolo = ["ultralytics>=8.2", "torch>=2.2"]
 omniparser = ["ultralytics>=8.2", "torch>=2.2", "huggingface-hub>=0.23"]

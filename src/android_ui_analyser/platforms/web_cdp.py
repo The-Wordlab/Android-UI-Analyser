@@ -172,7 +172,7 @@ class CdpConnection(PlaywrightConnection):
                     "browser returned an invalid PNG screenshot", code="screencap_failed"
                 ) from error
 
-        return self._read_page(capture)
+        return self._read_screenshot(capture)
 
     def pages(self) -> dict[str, Any]:
         def read() -> dict[str, Any]:

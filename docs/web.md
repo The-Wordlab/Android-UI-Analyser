@@ -256,7 +256,15 @@ repeatable QA, storage/network controls, and untrusted automation.
 AuA attaches through Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 and needs `android-ui-analyser[web]` (Playwright 1.66 or later; no browser download). Install the
 extension in the Chrome profile AuA should use; `aua browser extension install` opens its Web
-Store page. Then configure:
+Store page. With permission to attach, start a local session directly.
+
+```bash
+aua --platform chrome open-and-analyze https://example.com/ --until 'text:Example Domain'
+aua --platform chrome session finish
+```
+
+In local MCP use `session_start(platform="chrome", url="https://example.com/", goal="Check the heading")`.
+The shortcut keeps the default isolated web mode for other sessions. To configure a profile explicitly, use
 
 ```yaml
 device:
@@ -300,11 +308,21 @@ closure is unconfirmed. Check `cleanup[].result.tab_close_confirmed` on the
 replays the action or picks another tab based on its address.
 
 Chrome can briefly report a closed target while the tab remains open. On the
-same connection, AuA allows up to 700 ms of the remaining read budget for
-the extension to return a single matching page. It checks the original
-navigation entry and document time origin in Playwright's isolated script world.
+same connection, AuA allows up to 1,200 ms of the remaining read budget for
+the extension to return a single matching page. One later passive read can
+accept a delayed return for up to 200 ms. AuA checks the origin, a navigation
+entry for the original document and its time origin in Playwright's isolated script world.
 An identical URL by itself is insufficient. AuA discards old element handles
 and can repeat a passive read on the recovered page.
+
+On macOS, get separate user approval for Accessibility and add `--desktop-fallback`
+to the opening command (local MCP `desktop_fallback=true`). This keeps the tab visible.
+If a new frame coincides with debugger loss after a click, AuA can return controls
+from the original Chrome window and web area. It checks their identity and address
+again before each read. A new, explicit click can press a verified Close, Cancel or
+Dismiss button in one dialog. No screen pixels, typing or general desktop controls
+are available through this path. If identity changes, stop and verify the last
+action. Finish before attaching again.
 
 If a semantic click loses its reply, AuA also checks for a trusted click on
 the intended control and point. This check is temporary and records no page

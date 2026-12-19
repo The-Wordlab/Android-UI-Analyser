@@ -269,7 +269,11 @@ def resolve_selector(
             hint="e.g. `aua tap-and-analyze --rid notificationsButton` or `aua tap-and-analyze --text 'Create an app'`",
         )
     cached = None if fresh else self._read_cache()
-    result = cached if cached is not None else self.analyze(source="hierarchy", record=False)
+    # This lookup is internal. Capturing the caller's requested "after" image
+    # here costs another browser round trip and can overwrite an output file.
+    result = cached if cached is not None else self.analyze(
+        source="hierarchy", record=False, with_image=False,
+    )
     # Recovery evidence belongs to this lookup, never a previous call's cached frame.
     miss_observation: AnalyzeResult | None = result if cached is None else None
     elements = result.elements

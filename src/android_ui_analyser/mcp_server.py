@@ -533,6 +533,22 @@ def _tool_definitions() -> list[types.Tool]:
     from .mcp_development_tools import tool_definitions as development_tool_definitions
     from .mcp_report_tools import tool_definitions as report_tool_definitions
 
+    local = not (os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV))
+    platforms = list(available_platforms())
+    local_web: dict[str, Any] = {}
+    if local:
+        platforms.append("chrome")
+        local_web = {
+            **_UNTIL_PROPS,
+            "desktop_fallback": {
+                "type": "boolean",
+                "description": (
+                    "Only with separate Mac approval. Opens local Chrome in front. "
+                    "If the debugger drops, read the same tab via Accessibility and "
+                    "press a verified dialog button on request. Never retries input."
+                ),
+            },
+        }
     tools = [
         *development_tool_definitions(),
         *report_tool_definitions(),
@@ -630,13 +646,13 @@ def _tool_definitions() -> list[types.Tool]:
                     "goal": {"type": "string", "description": "The end-to-end test goal."},
                     "platform": {
                         "type": "string",
-                        "enum": list(available_platforms()),
+                        "enum": platforms,
                         "description": (
-                            "Run this session on another platform than the server's default; "
-                            "it stays selected for later sessions of this connection. Needs "
-                            "the previous session finished."
+                            "Choose a platform after finishing the previous session."
+                            + (" Local chrome requires approval and a URL each session." if local else "")
                         ),
                     },
+                    **local_web,
                     "url": {
                         "type": "string",
                         "description": (
@@ -3869,17 +3885,35 @@ def _remote_files_note() -> dict[str, str] | None:
     }
 
 
-def _engine_for_platform(engine: Engine, platform: str, *, url: str | None = None) -> Engine:
+def _engine_for_platform(
+    engine: Engine, platform: str, *, url: str | None = None,
+    restore_web: dict[str, Any] | None = None,
+) -> Engine:
     """``engine``, or a fresh Engine on ``platform`` (and web ``url``) once nothing is left
     running on this one."""
     from .jobs import manager_for, reject_if_active
     from .session import load_session_state
 
     current = engine.config.device.platform
-    web_options = dict(engine.config.platforms.get("web") or {})
+    web_options = (
+        dict(restore_web) if restore_web is not None
+        else dict(engine.config.platforms.get("web") or {})
+    )
+    chrome = platform == "chrome"
+    if chrome:
+        if os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV):
+            raise UsageError("Chrome attachment is local only.")
+        if not url:
+            raise UsageError("An approved Chrome session needs an explicit HTTP(S) URL.")
+        from .platforms.web import chrome_destination
+
+        url = chrome_destination(url)
+        platform = "web"
+        web_options["connection"] = "existing-chrome"
     if url is not None and platform != "web":
         raise UsageError("url is the page to open on platform 'web'", hint='Add platform: "web".')
-    if platform == current and (url is None or url == web_options.get("url")):
+    if (not chrome and restore_web is None and platform == current
+            and (url is None or url == web_options.get("url"))):
         return engine
     session_id = getattr(engine, "_session_id", None)
     state = (
@@ -3901,6 +3935,12 @@ def _engine_for_platform(engine: Engine, platform: str, *, url: str | None = Non
     config = engine.config.model_copy(deep=True)
     config.device.platform = platform
     config.device.serial = None
+    if chrome:
+        from .platforms.playwright_extension import ATTACHED_TARGET_ID
+
+        config.device.serial = ATTACHED_TARGET_ID
+    if restore_web is not None:
+        config.platforms["web"] = web_options
     if url is not None:
         config.platforms["web"] = {**web_options, "url": url}
     fresh = Engine(config)
@@ -4043,6 +4083,19 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             start_kwargs["virtual_target"] = args["virtual_target"]
         if "helper" in args:
             start_kwargs["helper"] = bool(args["helper"])
+        if args.get("until"):
+            if args.get("platform") not in {"web", "chrome"} or not args.get("url"):
+                raise UsageError("A session arrival wait requires a web or Chrome URL.")
+            start_kwargs["_initial_wait"] = (
+                str(args["until"]), int(args.get("until_timeout", 30000)),
+                int(args.get("until_poll", 500)),
+            )
+        if args.get("desktop_fallback"):
+            if (args.get("platform") != "chrome" or args.get("desktop_fallback") is not True
+                    or not args.get("url") or os.environ.get(WORKSPACE_ENV)
+                    or os.environ.get(PUBLIC_URL_ENV)):
+                raise UsageError("Desktop fallback requires approved local Chrome and a URL.")
+            start_kwargs.update(_initial_link=args["url"], _desktop_fallback=True)
         for key in ("contract_yaml", "artifacts_dir", "evidence", "junit", "wait_for_lease_s"):
             if key in args:
                 start_kwargs[key] = args[key]
@@ -5674,6 +5727,9 @@ def build_server(
     desktop = not remote and not os.environ.get(WORKSPACE_ENV)
     extra = REMOTE_FILES_INSTRUCTION if remote else DESKTOP_INSTRUCTION if desktop else ""
     definitions = _tool_definitions()
+    # The personal Chrome shortcut is explicit and local. Keep a copy of
+    # the previous web options so a later isolated session cannot inherit it.
+    restore_web: dict[str, Any] | None = None
     if profile is ToolProfile.compact:
         definitions = [tool for tool in definitions if tool.name in COMPACT_WEB_TOOLS]
         for tool in definitions:
@@ -5715,7 +5771,7 @@ def build_server(
     async def call_tool(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
-        nonlocal engine
+        nonlocal engine, restore_web
         if (profile is not ToolProfile.full or remote or not desktop) and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
@@ -5747,12 +5803,33 @@ def build_server(
                     isError=True,
                 )
         start_args = arguments or {}
-        if name == "session_start" and (start_args.get("platform") or start_args.get("url")):
+        if name == "session_start" and start_args.get("desktop_fallback") and (
+            not desktop or start_args.get("platform") != "chrome"
+            or start_args["desktop_fallback"] is not True
+        ):
+            approval_error = UsageError("Desktop fallback requires approved local Chrome.")
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text=json.dumps(approval_error.to_dict()))],
+                isError=True,
+            )
+        if name == "session_start" and (
+            start_args.get("platform") or start_args.get("url") or restore_web is not None
+        ):
             try:
+                if restore_web is not None and not start_args.get("platform"):
+                    raise UsageError(
+                        "Choose a platform after a Chrome session.",
+                        hint="Use web for normal browsing or chrome with fresh approval.",
+                    )
+                chosen = str(start_args.get("platform") or engine.config.device.platform)
+                previous = restore_web
+                if chosen == "chrome":
+                    if not desktop:
+                        raise UsageError("Chrome attachment is local only.")
+                    if previous is None:
+                        previous = dict(engine.config.platforms.get("web") or {})
                 switched = _engine_for_platform(
-                    engine,
-                    str(start_args.get("platform") or engine.config.device.platform),
-                    url=start_args.get("url"),
+                    engine, chosen, url=start_args.get("url"), restore_web=restore_web,
                 )
             except AuaError as err:
                 return types.CallToolResult(
@@ -5760,6 +5837,7 @@ def build_server(
                     isError=True,
                 )
             if switched is not engine:
+                restore_web = previous if chosen == "chrome" else None
                 engine = switched
                 if on_engine_change is not None:
                     on_engine_change(engine)

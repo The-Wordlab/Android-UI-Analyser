@@ -11,6 +11,22 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Open an approved Chrome session with `aua --platform chrome open-and-analyze URL`
+  or local MCP `session_start(platform="chrome", url=..., goal=...)`. The first
+  observation can wait for an explicit result without navigating twice.
+- With separate Mac permission, `--desktop-fallback` (MCP `desktop_fallback=true`)
+  can read the original tab after a debugger disconnect and dismiss a verified
+  dialog on request. AuA never replays the original click.
+
+### Fixed
+
+- Recover the original document after a temporary debugger detach, including
+  same-document route changes. Reject ambiguous targets and unrelated tabs.
+- Allow the first dynamic web screen to fill in its controls before returning
+  their labels and handles. This also applies to isolated browsers.
+
 ## [0.65.0] - 2026-12-19
 
 ### Added

@@ -281,6 +281,8 @@ def _session_start_impl(
     goal: str,
     *,
     observation: AnalyzeResult | None = None,
+    _initial_wait: tuple[str, int, int] | None = None,
+    _initial_image: bool | str | None = None,
     contract_file: str | None = None,
     contract_yaml: str | None = None,
     artifacts_dir: str | None = None,
@@ -526,7 +528,20 @@ def _session_start_impl(
                 self._adopt_recovered_launch_observation(launched, observation)
                 self._finish_launch_content_observation(launched)
                 observation = launched.observation
+        waited = None
+        if _initial_wait is not None and observation is None:
+            # Finish attachment before counting against the caller's arrival
+            # budget. The URL was opened by connect, never send it twice.
+            self.platform.runtime_capability("ui.tree", self.device)
+            predicate, timeout_ms, poll_ms = _initial_wait
+            waited = self.await_predicate(
+                predicate, timeout_ms=timeout_ms, poll_ms=poll_ms,
+                observe=True, adopt_action=True, hierarchy_only=True,
+            )
+            observation = waited.observation
         observed = observation or _session_observation(self, no_cache=attach_running)
+        if _initial_image and (not observed.meta.raw_image or isinstance(_initial_image, str)):
+            observed = self._with_raw_image(observed, _initial_image)
         if attach_running and observed.screen.package != package:
             raise DeviceError(
                 "The running application did not match the requested target.",
@@ -727,6 +742,11 @@ def _session_start_impl(
                 call=call,
             )
     out = plan.model_dump(mode="json")
+    if waited is not None:
+        out.update(await_outcome=waited.await_outcome, await_terms=waited.await_terms,
+                   elapsed_ms=waited.elapsed_ms, wait_budget_ms=waited.wait_budget_ms)
+        if waited.await_outcome != "satisfied":
+            out["arrival_note"] = waited.detail
     if package and attach_running:
         out["package"] = package
         out["attached"] = True
@@ -872,7 +892,21 @@ def session_start(self: Engine, *args: Any, **kwargs: Any) -> dict[str, Any]:
     bootstrap_new_lease = kwargs.pop("_bootstrap_new_lease", False) is True
     self._session_bootstrap_lease_preexisting = False if bootstrap_new_lease else None
     try:
-        result = _session_start_impl(self, *args, **kwargs)
+        # A link supplied by the caller belongs to this single startup.
+        # The adapter opens it during connect, before the first observation.
+        initial_link = kwargs.pop("_initial_link", None)
+        desktop_fallback = kwargs.pop("_desktop_fallback", False)
+        if type(desktop_fallback) is not bool or (desktop_fallback and not initial_link):
+            raise UsageError("Desktop fallback needs explicit approval and an initial URL.")
+        destination = (
+            self.platform.adapter_capability("session.initial_link").initial_link(
+                initial_link, desktop_fallback=desktop_fallback,
+            )
+            if initial_link is not None
+            else contextlib.nullcontext()
+        )
+        with destination:
+            result = _session_start_impl(self, *args, **kwargs)
         self._session_bootstrap_prepared = None
         self._session_bootstrap_animation = None
         if bool(kwargs.get("helper", False)):

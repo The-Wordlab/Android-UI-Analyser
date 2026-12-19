@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
 from .. import read_budget
 from ..errors import JobCancelledError
@@ -15,20 +16,30 @@ from .web_bounded_reads import read
 
 # The extension rejects raw CDP sessions. Read browser-provided values in
 # Playwright's isolated world so page scripts cannot substitute their own
-# navigation or performance objects. The carrier is never inserted into the
-# document. No marker in the DOM, history, window.name or origin storage.
+# navigation or performance objects. The current entry ID changes even on
+# replaceState with an unchanged URL. Use the earliest history slot that
+# Chromium says belongs to this live document. Its key survives replacement,
+# and its time origin distinguishes a fresh document in the same slot.
+# The carrier never enters the DOM. No marker in history or origin storage.
 _ENGINE = """({
-    query(root) {
+    query(root, mode) {
         const doc = root.ownerDocument || root;
         const win = doc.defaultView;
-        const entry = win.navigation?.currentEntry;
-        if (!entry?.id) return null;
+        if (mode === "selected") {
+            if (win !== win.top || doc.visibilityState !== "visible") return null;
+            const carrier = doc.createElement("span");
+            carrier.setAttribute("data-window", [win.screenX, win.screenY,
+                win.outerWidth, win.outerHeight].join(","));
+            return carrier;
+        }
+        const entry = win.navigation?.entries().find(item => item.sameDocument);
+        if (!entry?.key) return null;
         const carrier = doc.createElement("span");
-        carrier.setAttribute("data-identity", entry.id + "_" + win.performance.timeOrigin);
+        carrier.setAttribute("data-identity", entry.key + "_" + win.performance.timeOrigin);
         return carrier;
     },
-    queryAll(root) {
-        const carrier = this.query(root);
+    queryAll(root, mode) {
+        const carrier = this.query(root, mode);
         return carrier ? [carrier] : [];
     }
 })"""
@@ -112,6 +123,20 @@ def document_identity(page: Any) -> str | None:
     return None
 
 
+def selected_window(page: Any) -> tuple[int, int, int, int] | None:
+    """Verify the selected tab without requiring the whole app to own keyboard focus."""
+    with _bounded_probe(0.12):
+        carrier = read(page, "query_selector", "auaDocument=selected")
+        if carrier is not None:
+            try:
+                x, y, width, height = map(int, read(carrier, "get_attribute", "data-window").split(","))
+                if width > 0 and height > 0:
+                    return x, y, width, height
+            finally:
+                read(carrier, "dispose")
+    return None
+
+
 def watch_click(target: Any, position: dict[str, float], timeout_ms: int) -> str | None:
     nonce = secrets.token_hex(16)
     x, y = float(position["x"]), float(position["y"])
@@ -132,16 +157,21 @@ def reannounced_page(context: Any, url: str, identity: str, timeout_ms: int) -> 
     # Chrome sometimes reports target_closed for a surviving tab. The
     # extension waits 150 ms, then announces a *new* Playwright Page.
     # Allow one brief wait on this connection only. Never open a tab.
-    with _bounded_probe(min(0.7, timeout_ms / 1000)) as budget:
+    with _bounded_probe(min(1.2, timeout_ms / 1000)) as budget:
         if not context.pages:
             context.wait_for_event("page", timeout=budget.remaining() * 1000)
         pages = context.pages
         if len(pages) != 1:
             return None
         page = pages[0]
-        if page.is_closed() or page.url != url or read(page, "opener") is not None:
+        # A same-document route change can finish while the debugger is away.
+        # Origin is a filter, never the proof. Only the original document
+        # with no opener, other candidate or intervening redirect qualifies.
+        candidate = page.url
+        if (page.is_closed() or urlsplit(candidate)[:2] != urlsplit(url)[:2]
+                or read(page, "opener") is not None):
             return None
         if (document_identity(page) == identity and not page.is_closed()
-                and context.pages == [page] and page.url == url):
+                and context.pages == [page] and page.url == candidate):
             return page
     return None

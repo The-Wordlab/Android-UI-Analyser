@@ -207,11 +207,22 @@ class GlobalOpts:
     no_lease: bool = False
     _cfg: Config | None = field(default=None, repr=False)
 
+    @property
+    def chrome(self) -> bool:
+        return (self.platform or "").strip().casefold() == "chrome"
+
     def cli_overrides(self) -> dict[str, Any]:
         """Translate the global flags into a config-override tree (None = unset)."""
         overrides: dict[str, Any] = {}
         device: dict[str, Any] = {}
-        if self.platform is not None:
+        if self.chrome:
+            from .platforms.playwright_extension import ATTACHED_TARGET_ID
+
+            if self.serial is not None and self.serial != ATTACHED_TARGET_ID:
+                raise UsageError("--platform chrome selects existing-chrome. Omit --serial.")
+            device.update(platform="web", serial=ATTACHED_TARGET_ID)
+            overrides["platforms"] = {"web": {"connection": ATTACHED_TARGET_ID}}
+        elif self.platform is not None:
             device["platform"] = self.platform
         if self.serial is not None:
             device["serial"] = self.serial
@@ -2547,7 +2558,7 @@ def main(
     platform: str | None = typer.Option(
         None,
         "--platform",
-        help="Platform strategy (default: android; installed plugins may add others).",
+        help="Default android. Use web for isolated browsing or chrome for approved Chrome access.",
     ),
     serial: str | None = typer.Option(
         None,
@@ -4118,7 +4129,11 @@ def hide_keyboard(
 @app.command(name="open-and-analyze", cls=AnalyzeCommand)
 def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     ctx: typer.Context,
-    uri: str = typer.Argument(..., help="Deeplink URI, e.g. 'myapp://set-flags?flag=value'."),
+    uri: str = typer.Argument(..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome."),
+    desktop_fallback: bool = typer.Option(
+        False, "--desktop-fallback",
+        help="With permission, start Chrome in front and use Mac Accessibility if the tab drops.",
+    ),
     app_pkg: str | None = typer.Option(
         None,
         "--package",
@@ -4146,7 +4161,7 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
         show_default=False,
     ),
 ) -> None:
-    """Open a deeplink — jump straight to a screen or trigger an app action (latency shortcut).
+    """Open a link. With --platform chrome, start or reuse one approved tab.
 
     Pins the target package by default (foreground app, or ``--package``) so emulators
     with both prod + dev installs never hit Android's "Open with…" chooser. If a chooser
@@ -4155,11 +4170,49 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     """
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
+        if desktop_fallback and not _opts(ctx).chrome:
+            raise UsageError("--desktop-fallback requires --platform chrome and Mac approval.")
+        if _opts(ctx).chrome:
+            from . import leases
+            from .platforms.web import chrome_destination
+            from .session import active_session_metadata
+
+            if app_pkg or prefer or not pin_package:
+                raise UsageError("Package selection is unavailable in Chrome.")
+            destination = chrome_destination(uri)
+            active = active_session_metadata(
+                engine.config.cache.dir, engine.config.device.serial,
+                leases.resolve_owner(_opts(ctx).owner), platform=engine.platform.name,
+            )
+            if not active:
+                # The adapter navigates exactly once while attaching. Reuse
+                # that observation instead of issuing a second open_link.
+                result = _route(
+                    engine, "session_start", goal="Inspect the requested page",
+                    _initial_link=destination, _desktop_fallback=desktop_fallback, evidence="none",
+                    _initial_wait=_UNTIL, _initial_image=_annotate_arg(with_image),
+                )
+                if isinstance(result, dict):
+                    if isinstance(result.get("cleanup_call"), dict):
+                        result["cleanup_call"]["cli"] = "aua --platform chrome session finish"
+                    if not observe:
+                        result.pop("observation", None)
+                    if _OBSERVATION_VIEW is not None:
+                        result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
+                _emit(result, fmt)
+                return
+            if desktop_fallback:
+                raise UsageError(
+                    "Desktop access can be enabled only when starting the approved session.",
+                    hint="Omit --desktop-fallback to keep the current session's access.",
+                )
+        else:
+            destination = uri
         _emit(
             _route(
                 engine,
                 "open_link",
-                uri=uri,
+                uri=destination,
                 package=app_pkg,
                 prefer=prefer,
                 pin_package=pin_package,
@@ -4489,7 +4542,12 @@ app.add_typer(session_app, name="session")
 @session_app.command("start")
 def session_start_cmd(
     ctx: typer.Context,
-    goal: str = typer.Option(..., "--goal", help="The end-to-end Android verification goal."),
+    goal: str = typer.Option(..., "--goal", help="The end-to-end verification goal."),
+    url: str | None = typer.Option(None, "--url", help="Initial URL for --platform chrome."),
+    desktop_fallback: bool = typer.Option(
+        False, "--desktop-fallback",
+        help="With permission, start Chrome in front and use Mac Accessibility if the tab drops.",
+    ),
     contract: Path | None = typer.Option(
         None,
         "--contract",
@@ -4628,6 +4686,17 @@ def session_start_cmd(
     """
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
+        initial: dict[str, Any] = {}
+        if desktop_fallback and not url:
+            raise UsageError("--desktop-fallback requires --platform chrome and --url.")
+        if url is not None:
+            if not _opts(ctx).chrome:
+                raise UsageError("--url requires --platform chrome.")
+            from .platforms.web import chrome_destination
+
+            initial["_initial_link"] = chrome_destination(url)
+            initial["_desktop_fallback"] = desktop_fallback
+            initial["_initial_wait"] = _UNTIL
         if (reinstall or fresh) and not apk:
             raise UsageError(
                 "--reinstall/--fresh only apply to --apk",
@@ -4667,6 +4736,7 @@ def session_start_cmd(
             grant_permissions=grant_permissions,
             launch_app=launch_app,
             helper=helper,
+            **initial,
             **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
         if isinstance(result, dict) and _OBSERVATION_VIEW is not None:

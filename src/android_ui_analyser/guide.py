@@ -1873,13 +1873,16 @@ def render_markdown(*, brief: bool = False) -> str:
         "popup document with `open-and-analyze chrome-extension://<id>/popup.html`, then use ordinary "
         "stable-ID actions and assertions. Session finish/reset discard extension storage; "
         "profile paths, installed Chrome/Edge, attached mode and service_workers:block are refused. "
-        "An opt-in `platforms.web.connection: existing-chrome` mode drives one AuA tab in an "
+        "With approval, `aua --platform chrome open-and-analyze URL` or "
+        "`platforms.web.connection: existing-chrome` drives one AuA tab in an "
         "already logged-in Chrome profile (`chrome_profile`, default `Default`) through "
         "Microsoft's Playwright Extension. When attach fails with `web_extension_unavailable`, "
         "ask the user to install it (`aua browser extension install` opens its Web Store page) "
         "and approve AuA, or to export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. Attached mode cannot "
         "read or reset profile storage, change proxy/CORS/network controls, or touch the user's "
-        "other tabs. App install/lifecycle and private native databases return "
+        "other tabs. Separately approved Mac `--desktop-fallback` can read that same tab "
+        "and dismiss a confirmed dialog after debugger loss. Never replay a lost click. "
+        "App install/lifecycle and private native databases return "
         "`platform_capability_unsupported`. Details: `docs/web.md`."
     )
 
@@ -2376,22 +2379,24 @@ def render_brief() -> str:
 def render_skill_markdown() -> str:
     """Compact triggered instructions; deeper guidance stays in the CLI manual."""
     return f"# {DISPLAY_NAME}\n\n{CHAT_NAME_INSTRUCTION}\n" + """
-MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs. MCP `with_icons` shows unnamed icons.
+MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs, `with_icons` for icons.
 
 ## Select the platform first
 
 Set `--platform` before every subcommand or `device.platform` in `--config PATH`.
-MCP `session_start` cannot switch platforms.
+MCP `session_start` cannot switch mid-session.
 
 - Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
   No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
-  Finish releases ownership, leaving the simulator booted. Screenshots: `ios-device`.
+  Finish releases it, leaving the simulator booted. Screenshots: `ios-device`.
 - Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
-  Approved attachment only (no browser download) via `existing-chrome` (Playwright
-  Extension) or `existing-cdp`. Both exclusive. MCP `--tool-profile web-compact`.
+  Approved: `aua --platform chrome open-and-analyze URL` (MCP `platform="chrome"`). Playwright
+  Extension (`existing-chrome`) or `existing-cdp`, exclusive, no browser download.
+  Separate Mac approval: `--desktop-fallback` (`desktop_fallback=true`) for reads/dialog
+  dismissal after detach. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
   (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 
@@ -2400,15 +2405,14 @@ MCP `session_start` cannot switch platforms.
 1. MCP `session_start(goal="<what must be verified>")` or `aua session start --goal "<goal>"`
    leaves leased targets alone. Reuse its observation and `recommended_call`.
 2. Prefer verified `goto`, saved `flow`, proven deeplink. Match `logical_name`, state and surface.
-   MCP `session_walk` runs 1-4 navigation steps or `compare=true` for two approved reversible routes.
+   MCP `session_walk`: 1-4 steps or `compare=true` for two approved reversible routes.
    Never probe unknown effects.
 3. Send reusable `el:` IDs back directly. For `id_reusable: false`, pass `selector` fields.
    If `--submit` returns `submitted: false`, use `recommended_call` or `--send rid:<control>`.
    Never retype. Verify in one call with `--until 'text:Saved,!text:Saving'`.
-4. Read `observation_contract`. `ready` confirms arrival. `not_checked` has no destination test.
-   Check `evidence_fresh` and `elements_available`. Reuse IDs, `change` and `new_controls`
-   without another analyze. On `settled-unmet`, check evidence.
-   On `daemon_outcome_unknown` or disconnect, verify before retry. Never replay a submit.
+4. `observation_contract`: `ready` confirms arrival. `not_checked` means untested.
+   Check `evidence_fresh`, `elements_available`. Reuse IDs, `change`, `new_controls`.
+   Check evidence on `settled-unmet`, `daemon_outcome_unknown` or disconnect. Never replay input.
 5. Pass `--phase-done` (MCP `phase_done`) on the next call. End with MCP `session_finish` or
    `aua session finish` (compact). `--full` for evidence. Incomplete stays active unless
    abandoned with `--allow-incomplete`. Stop only owned targets.
@@ -2585,7 +2589,7 @@ def render_skill() -> str:
     front.append("---")
     front.append("")
     front.append(
-        "<!-- Generated by `aua guide --emit-skill`. Edit guide.py (the single source), not this file. -->"
+        "<!-- Generated by `aua guide --emit-skill`. Edit guide.py. -->"
     )
     front.append("")
     return "\n".join(front) + render_skill_markdown()

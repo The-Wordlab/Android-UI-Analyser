@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -64,6 +65,19 @@ def _url(value: Any, *, field: str = "url") -> str:
     return candidate
 
 
+def chrome_destination(value: str) -> str:
+    """Validate before leasing or contacting the user's browser, including on warm opens."""
+    try:
+        candidate = _url(value)
+        parsed = urlsplit(candidate)
+        _ = parsed.port
+    except ValueError:
+        raise ConfigError("Chrome requires a valid HTTP(S) URL.") from None
+    if "@" in parsed.netloc or "\\" in parsed.netloc or any(ord(c) < 32 for c in value):
+        raise ConfigError("Chrome requires a valid HTTP(S) URL without credentials.")
+    return candidate
+
+
 def _optional_text(value: Any, *, field: str) -> str | None:
     if value is None:
         return None
@@ -94,6 +108,7 @@ class WebPlatform(PlatformAdapter):
             "browser.trace",
             "device.drag",
             "device.logs",
+            "session.initial_link",
             "session.state",
             "ui.input",
             "ui.query_batch",
@@ -120,6 +135,8 @@ class WebPlatform(PlatformAdapter):
         self._uses_default_cdp_launcher = cdp_launcher is None
         self._uses_default_launcher = launcher is None
         self._runtimes: dict[str, WebRuntime] = {}
+        self._initial_url: str | None = None
+        self._desktop_fallback = False
         self._diagnostic_marks: dict[tuple[str, str], int] = {}
 
     def _connection_mode(self) -> str:
@@ -138,12 +155,29 @@ class WebPlatform(PlatformAdapter):
 
     def supports(self, capability: str) -> bool:
         key = normalize_capability(capability)
+        if key == "session.initial_link":
+            return self._connection_mode() == "existing-chrome"
         if (
             self._connection_mode() in {"existing-chrome", "existing-cdp"}
             and key in _ATTACHED_UNSAFE_CAPABILITIES
         ):
             return False
         return super().supports(key)
+
+    @contextlib.contextmanager
+    def initial_link(self, uri: str, *, desktop_fallback: bool = False) -> Iterator[None]:
+        """Use the requested URL on first attach without changing the warm daemon identity."""
+        if not self.supports("session.initial_link"):
+            raise UsageError("The initial link requires an existing Chrome connection.")
+        if self._initial_url is not None:
+            raise UsageError("A browser session is already starting.")
+        self._initial_url = chrome_destination(uri)
+        self._desktop_fallback = desktop_fallback
+        try:
+            yield
+        finally:
+            self._initial_url = None
+            self._desktop_fallback = False
 
     def validate_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
         known = {
@@ -483,7 +517,8 @@ class WebPlatform(PlatformAdapter):
                     f"existing-chrome target must be {ATTACHED_TARGET_ID!r}",
                     code="no_target",
                 )
-            if not self.options.get("url"):
+            destination = self._initial_url or self.options.get("url")
+            if not destination:
                 raise DeviceError(
                     "no page to open in Chrome",
                     code="no_target",
@@ -493,7 +528,8 @@ class WebPlatform(PlatformAdapter):
             connection = self._extension_launcher.launch(
                 PlaywrightExtensionOptions(
                     profile=str(self.options.get("chrome_profile", "Default")),
-                    url=str(self.options["url"]),
+                    url=str(destination),
+                    desktop_fallback=self._desktop_fallback,
                     attach_timeout_ms=int(self.options.get("attach_timeout_ms", 30_000)),
                     action_timeout_ms=int(self.options.get("action_timeout_ms", 5_000)),
                     click_timeout_ms=int(self.options.get("click_timeout_ms", 1_800)),

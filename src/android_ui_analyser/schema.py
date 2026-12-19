@@ -219,6 +219,9 @@ class Element(BaseModel):
     # Assigned by the engine's persistent identity registry. Kept apart from stable_key,
     # which remains a reusable selector fingerprint for maps, timings, and saved flows.
     handle: str | None = None
+    # A runtime may prove the identity of a control *and its owning context*.
+    # This transient binding never becomes a selector, a saved flow or a wire field.
+    runtime_binding: str | None = Field(default=None, exclude=True, repr=False)
     # False means this frame cannot establish a reusable identity. The explicit selector
     # addresses the current screen (including its reading-order index), not a durable item.
     id_reusable: bool | None = None

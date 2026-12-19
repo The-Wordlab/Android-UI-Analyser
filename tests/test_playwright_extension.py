@@ -415,7 +415,24 @@ def test_detach_in_a_read_recovers_only_the_same_document(extension_session, mon
     assert replacement.closed
 
 
-@pytest.mark.parametrize("reason", ["copy", "popup", "multiple", "moved", "gone", "navigating"])
+@pytest.mark.parametrize("route", ["", "section", "section#tab"])
+@pytest.mark.parametrize("notified", [False, True])
+def test_verified_history_edit_during_detach_keeps_one_page(extension_session, route, notified):
+    connection, context, page, replacement, probes = extension_session
+    logical_id = connection._page_id(page)
+    if notified:
+        page.listeners["framenavigated"](page.main_frame)
+    page.closed = True
+    replacement.url = URL + route
+    context.pages = [replacement]
+    assert connection.viewport_size() == (320, 240)
+    assert connection._page_id(replacement) == logical_id
+    assert connection._page is replacement
+    assert probes == [page, replacement]
+    assert connection.session_finish("s")["tab_close_confirmed"] is True
+
+
+@pytest.mark.parametrize("reason", ["copy", "popup", "multiple", "moved", "gone", "navigating", "origin"])
 def test_recovery_refuses_ambiguous_or_unproved_targets(extension_session, reason):
     connection, context, page, replacement, probes = extension_session
     context.pages = [replacement]
@@ -433,20 +450,65 @@ def test_recovery_refuses_ambiguous_or_unproved_targets(extension_session, reaso
         context.pages.append(Page())
     elif reason == "moved":
         replacement.url += "other"
+        replacement.identity = "new document"
+    elif reason == "origin":
+        replacement.url = "https://other.example.test/"
     elif reason == "gone":
         context.pages = []
         context.wait_for_event = missing
     else:
         page.listeners["framenavigated"](page.main_frame)
+        replacement.identity = "page replaced at the original address"
     page.closed = True
     for _ in range(2):
         with pytest.raises(TargetClosedError) as failure:
             connection.screenshot_png()
         assert failure.value.retry_safe is False
-    assert probes == ([page, replacement] if reason == "copy" else [page])
-    assert len(waits) == (1 if reason == "gone" else 0)
+    assert probes == ([page, replacement] if reason in {"copy", "moved", "navigating"} else [page])
+    if reason == "gone":
+        assert len(waits) == 2 and 0 < waits[1] <= 200
+    else:
+        assert not waits
     assert connection.session_finish("s")["tab_close_confirmed"] is False
     assert not replacement.captures and not replacement.closed
+
+
+def test_late_announcement_requires_a_passive_read_and_original_document(extension_session):
+    connection, context, page, replacement, _ = extension_session
+    page.closed = True
+    context.pages = []
+    context.wait_for_event = lambda *a, **kw: None
+    with pytest.raises(TargetClosedError) as lost:
+        connection.viewport_size()
+    assert lost.value.retry_safe is False
+    assert "before session finish" in lost.value.hint
+    replacement.url = URL + "section"
+    context.pages = [replacement]
+    sent = []
+    replacement.keyboard = SimpleNamespace(press=sent.append)
+    with pytest.raises(TargetClosedError):
+        connection.press("Enter")
+    assert not sent
+    assert connection.viewport_size() == (320, 240)
+    assert connection._page is replacement
+    assert not sent
+
+
+def test_late_announcement_of_a_new_document_is_terminal(extension_session):
+    connection, context, page, replacement, _ = extension_session
+    page.closed = True
+    context.pages = []
+    context.wait_for_event = lambda *a, **kw: None
+    with pytest.raises(TargetClosedError):
+        connection.viewport_size()
+    context.pages = [replacement]
+    replacement.identity = "different document"
+    with pytest.raises(TargetClosedError):
+        connection.viewport_size()
+    replacement.identity = page.identity
+    with pytest.raises(TargetClosedError):
+        connection.viewport_size()
+    assert not replacement.captures
 
 
 def test_identity_refreshes_only_on_top_level_navigation(extension_session):

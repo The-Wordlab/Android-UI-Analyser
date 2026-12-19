@@ -212,7 +212,10 @@ def descriptors(elements: list[Element]) -> list[str]:
             parent = grandparent
         return parents
 
-    return [_digest([own[el.id], ancestry(el)]) for el in elements]
+    return [
+        _digest([own[el.id], ["runtime", el.runtime_binding] if el.runtime_binding else ancestry(el)])
+        for el in elements
+    ]
 
 
 class HandleStore:

@@ -238,6 +238,7 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
 
 # Operations implemented by the adapter itself rather than its connected runtime.
 ADAPTER_CAPABILITIES: dict[str, CapabilitySpec] = {
+    "session.initial_link": _spec("session.initial_link", CapabilityScope.ADAPTER, "initial_link"),
     "ui.screenshot": _spec("ui.screenshot", CapabilityScope.ADAPTER, "capture_screenshot"),
     # A watcher's view of a target it does not drive: no runtime is connected, nothing is
     # installed or started on the target, and an agent's automation session is left alone.

@@ -9,13 +9,15 @@ import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 from urllib.parse import quote
 
 from .. import DISPLAY_NAME, read_budget
-from ..errors import DeviceError, TargetChangedBeforeInput, TargetClosedError
+from ..errors import DeviceError, ScreenNotDrawnError, TargetChangedBeforeInput, TargetClosedError
+from ..schema import Element
 from .macos_tools import macos_fallback_hint
 from .web_bounded_reads import read, require_cancellable_driver
 from .web_cdp import CdpConnection
@@ -24,8 +26,11 @@ from .web_extension_document import (
     reannounced_page,
     received_click,
     register_extension_readers,
+    selected_window,
     watch_click,
 )
+from .web_mac_access import ChromeAccess
+from .web_mac_fallback import ChromeFallback
 from .web_tools import UnconfirmedClick, WebLaunchOptions
 
 ATTACHED_TARGET_ID = "existing-chrome"
@@ -37,6 +42,7 @@ INSTALL_HINT = f"Install Microsoft's Playwright Extension in your Chrome profile
 # The CLI gives a daemon call 60 s; a longer wait would end as daemon_outcome_unknown.
 _MAX_ATTACH_MS = 45_000
 _T = TypeVar("_T")
+_LATE_READ = ContextVar("aua_extension_late_read", default=False)
 
 # Chrome can animate its debugger notice into place just after attaching. Let
 # that resize finish on our blank tab, before any site paints or measures it.
@@ -141,6 +147,7 @@ class PlaywrightExtensionOptions:
     attach_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
     click_timeout_ms: int = 1_800
+    desktop_fallback: bool = False
 
 
 class PlaywrightExtensionConnection(CdpConnection):
@@ -149,7 +156,13 @@ class PlaywrightExtensionConnection(CdpConnection):
     _tab_closed = False
     _close_on_disconnect = False
     _identity: str | None = None
+    _late_identity: str | None = None
     _identity_pending = False
+    _identity_retries = 2
+    _desktop: ChromeFallback | None = None
+    _frame_drop = False
+    _last_frame = 0.0
+    _last_input = 0.0
 
     def open(self, url: str, *, close_on_disconnect: bool = False) -> None:
         self._close_on_disconnect = close_on_disconnect
@@ -187,34 +200,171 @@ class PlaywrightExtensionConnection(CdpConnection):
 
         def invalidate(frame: Any) -> None:
             if self._page is page and frame is page.main_frame:
-                self._identity = None
+                # History edits also fire this event. Keep the last proof
+                # until a live page supplies a replacement. A new document
+                # cannot match it, even at the same address.
                 self._identity_pending = True
+                self._identity_retries = 2
 
         page.on("framenavigated", invalidate)
+
+        def frame_attached(frame: Any) -> None:
+            if self._page is page:
+                self._last_frame = time.monotonic()
+
+        def closed() -> None:
+            if self._page is page:
+                now = time.monotonic()
+                self._frame_drop = (
+                    0 < self._last_input <= self._last_frame
+                    and now - self._last_frame <= 0.10 and now - self._last_input <= 3.0
+                )
+
+        self._frame_drop = False
+        self._last_frame = self._last_input = 0.0
+        page.on("frameattached", frame_attached)
+        page.on("close", closed)
 
     def _ensure_active_page(self) -> None:
         page = self._page
         if page is None:
             return
         if self._identity_pending and not page.is_closed():
-            # One passive read per main-frame navigation, never per click/poll.
+            # A busy renderer may not yet be able to answer after DOMContentLoaded.
+            # Retry a missing proof on later calls, without delaying every action
+            # on a page where the navigation API is unavailable.
             self._identity_pending = False
             identity = document_identity(page)
-            if not self._identity_pending:
-                self._identity = identity
-        if page.is_closed() and self._identity and self._browser.is_connected():
-            identity, self._identity = self._identity, None
-            replacement = reannounced_page(
-                self._context, page.url, identity, self._options.action_timeout_ms
-            )
+            if not self._identity_pending and not page.is_closed():
+                if identity:
+                    self._identity = identity
+                elif self._identity_retries and page.url.startswith(("http://", "https://")):
+                    self._identity_retries -= 1
+                    self._identity_pending = True
+        identity = self._identity
+        late = identity is None and _LATE_READ.get()
+        if late:
+            identity = self._late_identity
+        if page.is_closed() and identity and self._browser.is_connected():
+            self._identity = self._late_identity = None
+            timeout = self._options.action_timeout_ms
+            if self._frame_drop and self._desktop and self._desktop.bound:
+                timeout = min(timeout, 380)
+            try:
+                replacement = reannounced_page(
+                    self._context, page.url, identity, min(timeout, 200) if late else timeout,
+                )
+            finally:
+                # The active read can expire before Chrome publishes the new
+                # handle. Give one subsequent passive call a chance to drain
+                # that event. A mismatched candidate is a terminal refusal.
+                if not late and not self._context.pages:
+                    self._late_identity = identity
             if replacement is not None:
                 replacement.set_default_timeout(self._options.action_timeout_ms)
                 replacement.set_default_navigation_timeout(self._options.navigation_timeout_ms)
                 self._page_ids[id(replacement)] = self._page_id(page)
                 self._tap_bindings.clear()
                 self._identity = identity
+                self._identity_pending = False
                 self._on_page(replacement)
+            elif self._context.pages and self._desktop:
+                self._desktop.disarm()
+        if self._desktop and self._desktop.active:
+            raise self._limited()
         super()._ensure_active_page()
+
+    @staticmethod
+    def _limited() -> TargetClosedError:
+        return TargetClosedError(
+            "The debugger detached. Only the original Mac web area is available.",
+            code="web_desktop_limited",
+            hint="Read the page or request a named Close, Dismiss or Cancel button inside its dialog. "
+            "Do not repeat the last action. Finish the session before a new attachment.",
+        )
+
+    def _native(self, operation: Callable[[ChromeFallback], _T]) -> _T:
+        desktop = self._desktop
+        if desktop is None or self._closed:
+            raise self._limited()
+
+        def run() -> _T:
+            if (not self._browser.is_connected() or not self._page.is_closed()
+                    or self._context.pages or not self._frame_drop or not desktop.bound):
+                raise self._limited()
+            if not desktop.active:
+                desktop.activate(self._page.url)
+                self._tap_bindings.clear()
+                self._late_identity = None
+                self._add_event(
+                    "desktop_fallback", "warning",
+                    "Debugger detached. Reading this tab via Mac Accessibility. "
+                    "Only named dialog dismissal is actionable. No input replayed.",
+                )
+            return operation(desktop)
+
+        return self._executor.submit(copy_context().run, run).result()
+
+    def _observe(
+        self, browser_read: Callable[[], _T], native_read: Callable[[ChromeFallback], _T],
+    ) -> _T:
+        if self._desktop and self._desktop.active:
+            return self._native(native_read)
+        try:
+            return browser_read()
+        except TargetClosedError as exc:
+            if (exc.code != "web_target_closed" or not self._frame_drop
+                    or not self._desktop or not self._desktop.bound):
+                raise
+        return self._native(native_read)
+
+    @property
+    def url(self) -> str:
+        return self._observe(lambda: super(PlaywrightExtensionConnection, self).url,
+                             ChromeFallback.address)
+
+    def viewport_size(self) -> tuple[int, int]:
+        return self._observe(super().viewport_size, ChromeFallback.viewport)
+
+    def _read_screenshot(self, capture: Callable[[], bytes]) -> bytes:
+        def absent(desktop: ChromeFallback) -> bytes:
+            raise ScreenNotDrawnError(
+                "The approved Mac fallback supplies controls only. Desktop pixels were not captured.",
+            )
+
+        return self._observe(lambda: self._read_page(capture), absent)
+
+    def _read_diagnostic_events(self, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        if self._desktop and self._desktop.active:
+            return self._native(lambda desktop: read())
+        return super()._read_diagnostic_events(read)
+
+    def pages(self) -> dict[str, Any]:
+        def pages(desktop: ChromeFallback) -> dict[str, Any]:
+            return {
+                "ok": True, "action": "browser-pages",
+                "pages": [{
+                    "id": self._page_id(self._page), "index": 0, "active": True,
+                    "attached": True, "url": self._safe_url(desktop.address()),
+                    "title": "", "frames": [], "via": "macos-accessibility",
+                }],
+            }
+
+        return self._observe(super().pages, pages)
+
+    def wait_for_tree_activity(self, timeout_ms: int) -> None:
+        wait = super().wait_for_tree_activity
+        self._observe(lambda: wait(timeout_ms), lambda native: None)
+
+    def wait_idle(self, timeout_ms: int) -> None:
+        wait = super().wait_idle
+        self._observe(lambda: wait(timeout_ms), lambda native: None)
+
+    def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        if self._desktop and self._desktop.active:
+            return self._native(lambda native: native.press(element, x, y))
+        # A browser input and a native input must never share a retry path.
+        return super().click_element(element, x, y)
 
     def _page_retired(self, page: Any) -> bool:
         # A destroyed execution context may reach the driver just before
@@ -228,7 +378,15 @@ class PlaywrightExtensionConnection(CdpConnection):
                 budget.check()
         return bool(page.is_closed())
 
-    def _read_page(self, operation: Callable[[], _T]) -> _T:
+    def _read_page(self, operation: Callable[[], _T], *, allow_late: bool = True) -> _T:
+        # _call copies the caller's context onto the Playwright owner thread.
+        # Only a new read may collect an overdue announcement, never input.
+        if allow_late and self._late_identity is not None:
+            token = _LATE_READ.set(True)
+            try:
+                return self._call(operation)
+            finally:
+                _LATE_READ.reset(token)
         try:
             return self._call(operation)
         except TargetClosedError as error:
@@ -239,6 +397,9 @@ class PlaywrightExtensionConnection(CdpConnection):
             return self._call(operation)
 
     def snapshot(self) -> str:
+        return self._observe(self._browser_snapshot, ChromeFallback.snapshot)
+
+    def _browser_snapshot(self) -> str:
         # A dialog's first paint can precede its embedded content, moving
         # every button just after we publish its coordinates. Give only a
         # newly opened modal one short settling window. A debugger detach
@@ -266,7 +427,9 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A detach during image encoding may still be queued on the driver.
         # Drain it before sending keys or pointer input. Bound-element taps
         # already consult the live DOM and check interception before dispatch.
-        self._read_page(lambda: read(self._page, "wait_for_timeout", 0))
+        if self._desktop and not self._desktop.active:
+            self._desktop.disarm()
+        self._read_page(lambda: read(self._page, "wait_for_timeout", 0), allow_late=False)
         return self._call(operation)
 
     def _lost_during_resolution(self, error: TargetClosedError) -> DeviceError:
@@ -284,11 +447,22 @@ class PlaywrightExtensionConnection(CdpConnection):
         )
 
     def _click_target(self, target: Any, position: dict[str, float]) -> None:
+        if self._desktop:
+            self._desktop.disarm()
+            if self._identity and (bounds := selected_window(self._page)):
+                try:
+                    if (target.owner_frame() is self._page.main_frame
+                            and self._desktop.bind(self._page.url, bounds=bounds)
+                            and selected_window(self._page) != bounds):
+                        self._desktop.disarm()
+                except Exception:
+                    self._desktop.disarm()
         nonce = watch_click(target, position, self._options.click_timeout_ms) if self._identity else None
         if self._page.is_closed():
             self._ensure_active_page()
             raise self._interrupted_lookup()
         try:
+            self._last_input = time.monotonic()
             super()._click_target(target, position)
         except Exception:
             if not nonce or not self._page_retired(self._page):
@@ -306,14 +480,26 @@ class PlaywrightExtensionConnection(CdpConnection):
         # A debugger detachment can retire Playwright's Page while the Chrome
         # tab survives. Another page at the same URL is not proof of ownership.
         connected = self._browser.is_connected()
+        if connected and self._frame_drop and not self._desktop:
+            return TargetClosedError(
+                "Chrome detached just after a frame appeared. The original tab may still be open.",
+                code="web_target_closed",
+                hint="The click may have succeeded. Do not repeat it. Verify the original tab "
+                "before session finish. With separate Mac Accessibility approval, start the next "
+                "Chrome session with --desktop-fallback (MCP desktop_fallback=true).",
+            )
         return TargetClosedError(
             "the Playwright Extension lost its target"
             if connected
             else "the Playwright Extension disconnected",
             code="web_target_closed" if connected else "web_extension_disconnected",
             hint=(
-                "The Chrome tab may still be open. Finish this session and verify the "
-                "last action before opening another tab or repeating it."
+                "The Chrome tab may still be open and the last action may have succeeded. "
+                "Do not repeat it. Try one fresh read before session finish, which can close "
+                "the tab. If still unavailable, ask the user to verify the result."
+                if connected else
+                "The last action may have succeeded. Do not repeat it. Verify the result "
+                "before ending the session or opening another tab."
             ),
         )
 
@@ -357,8 +543,12 @@ class PlaywrightExtensionLauncher:
                 hint="Install android-ui-analyser[web]; no browser download is needed.",
             ) from None
 
-        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-web-extension")
         headers = extension_headers()
+        desktop = None
+        if options.desktop_fallback:
+            desktop = ChromeFallback(ChromeAccess())
+            headers["x-playwright-extension-background"] = "false"
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-web-extension")
 
         def start() -> tuple[Any, Any]:
             playwright = sync_playwright().start()
@@ -390,6 +580,7 @@ class PlaywrightExtensionLauncher:
                 ),
                 options.url,
             )
+            connection._desktop = desktop
             connection.open(
                 options.url,
                 close_on_disconnect=headers.get(_CLOSE_ON_DISCONNECT) == "true",
