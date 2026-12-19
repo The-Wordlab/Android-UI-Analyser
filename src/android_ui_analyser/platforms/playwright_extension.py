@@ -38,6 +38,43 @@ INSTALL_HINT = f"Install Microsoft's Playwright Extension in your Chrome profile
 _MAX_ATTACH_MS = 45_000
 _T = TypeVar("_T")
 
+# Chrome can animate its debugger notice into place just after attaching. Let
+# that resize finish on our blank tab, before any site paints or measures it.
+# Observe layout only. Never set browser zoom, viewport or emulation options.
+_STABLE_BLANK = """
+() => new Promise(resolve => {
+    const size = () => [innerWidth, innerHeight, devicePixelRatio].join('/');
+    const start = performance.now();
+    let last = size(), changed = start;
+    function sample() {
+        const now = performance.now(), current = size();
+        if (current !== last) {
+            last = current;
+            changed = now;
+        }
+        if (document.hidden || location.href !== 'about:blank' || now - start >= 250 ||
+            (now - start >= 90 && now - changed >= 50)) {
+            resolve(true);
+        } else {
+            requestAnimationFrame(sample);
+        }
+    }
+    sample();
+})
+"""
+
+
+def _settle_blank_tab(page: Any) -> None:
+    # The driver deadline also bounds a suspended animation clock.
+    try:
+        page.wait_for_function(_STABLE_BLANK, timeout=300).dispose()
+    except Exception as exc:
+        from playwright.sync_api import TimeoutError as DriverTimeout
+
+        if not isinstance(exc, DriverTimeout):
+            raise
+
+
 # A Chrome that a terminal process starts cannot read its own profile on macOS; one that
 # Launch Services starts can. Playwright passes Chrome flags first and the connect page last.
 _MAC_LAUNCHER = """#!/bin/sh
@@ -127,6 +164,12 @@ class PlaywrightExtensionConnection(CdpConnection):
                     hint="Leave all existing tabs and groups unselected when approving AuA.",
                 )
             page = pages[0]
+            _settle_blank_tab(page)
+            if context.pages != [page] or page.url != "about:blank":
+                raise DeviceError(
+                    "the extension tab changed before navigation",
+                    code="web_extension_tab_missing",
+                )
             # Retain this exact handle for cleanup even when navigation times out.
             self._page = page
             self._context = context

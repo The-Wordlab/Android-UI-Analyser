@@ -276,6 +276,10 @@ platforms:
 On session start AuA opens `url` in a fresh tab. When prompted to approve the connection,
 leave every existing tab and group unselected so the extension supplies one blank tab in an
 **AuA** group. AuA stops if the extension supplies zero tabs, multiple tabs or a nonblank tab.
+Chrome may resize the page area when it shows the debugger notice. AuA watches the
+blank tab for up to 300 ms so that change can finish before the site loads. It checks
+tab ownership again before navigation. This runs once per attachment and leaves the
+browser's zoom and display settings alone.
 Keep the same session and use `aua open-and-analyze <url>` to visit other pages. Initial navigation waits
 for DOMContentLoaded. Check the observation contract or assert a visible result before acting.
 `attach_timeout_ms` is capped at 45 s.

@@ -48,6 +48,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Existing Chrome sessions now let the initial attachment resize settle in
+  the new blank tab before loading the requested site. This check is bounded
+  to 300 ms and runs once. It leaves zoom and viewport settings untouched.
+
 - Browser actions with no immediate feedback can now wait up to 500 ms for
   the page to change within the action budget. A delayed picker or save error
   can arrive with the original click. AuA never repeats that click. A stable,

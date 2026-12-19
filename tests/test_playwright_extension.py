@@ -71,6 +71,13 @@ class Page:
         self.captures: list[dict] = []
         self.ratio = 1.0
         self.native = b""
+        self.settle_calls = 0
+
+    def wait_for_function(self, script, *, timeout):
+        assert self.url == "about:blank" and timeout <= 300
+        assert "requestAnimationFrame" in script and "innerHeight" in script
+        self.settle_calls += 1
+        return SimpleNamespace(dispose=lambda: None)
 
     def is_closed(self) -> bool:
         return self.closed
@@ -187,6 +194,7 @@ def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finis
 
     assert page.url == URL
     png = connection.screenshot_png()
+    assert page.settle_calls == 1
     assert page.captures == [{
         "type": "png", "scale": "device", "timeout": 600,
         "animations": "allow", "caret": "initial",
@@ -260,6 +268,43 @@ def test_missing_or_manually_selected_targets_are_never_reused_or_closed(monkeyp
     assert [page.url for page in pages] == urls
     assert not any(page.closed for page in pages)
     assert stopped == [True]
+
+
+def test_ownership_checked_again_after_the_initial_resize(monkeypatch):
+    page = Page()
+
+    def change(script, *, timeout):
+        page.url = "https://example.test/other"
+        return SimpleNamespace(dispose=lambda: None)
+
+    monkeypatch.setattr(page, "wait_for_function", change)
+    browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
+    _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    with pytest.raises(DeviceError) as failure:
+        PlaywrightExtensionLauncher().launch(PlaywrightExtensionOptions(profile="Default", url=URL))
+    assert failure.value.code == "web_extension_tab_missing"
+    assert page.url == "https://example.test/other"
+    assert not page.closed
+
+
+def test_suspended_animation_clock_cannot_block_navigation(monkeypatch):
+    page = Page()
+
+    def suspended(script, *, timeout):
+        assert 0 < timeout <= 300
+        raise TimeoutError("no animation frames")
+
+    monkeypatch.setattr(page, "wait_for_function", suspended)
+    browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
+    _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    sys.modules["playwright.sync_api"].TimeoutError = TimeoutError
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Default", url=URL)
+    )
+    try:
+        assert page.url == URL
+    finally:
+        connection.close()
 
 
 def test_failed_navigation_closes_the_original_blank_tab(monkeypatch):
