@@ -105,7 +105,7 @@ class CdpConnection(PlaywrightConnection):
 
     def _ensure_active_page(self) -> None:
         if self._page is not None and self._page.is_closed():
-            raise DeviceError("the attached page is closed", code="web_target_closed")
+            raise self._closed_page_error("the attached page is closed")
 
     def _on_page_closed(self, page: Any, opener: Any) -> None:
         # Keep the closed target so the next call fails rather than selecting another window.

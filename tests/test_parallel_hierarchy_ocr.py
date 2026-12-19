@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
+from android_ui_analyser import read_budget
+from android_ui_analyser.engine import Engine
 from android_ui_analyser.providers.base import (
     Availability,
     ChainSpec,
@@ -152,3 +155,127 @@ def test_explicit_no_ocr_keeps_hierarchy_only() -> None:
     assert {element.source for element in result.elements} == {Source.hierarchy}
     assert result.screen.source is ScreenSource.hierarchy
     assert provider.calls == 0
+
+
+class _DelayedApple(OcrProvider):
+    name = "apple_vision"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+        self.release = threading.Event()
+        self.started = threading.Event()
+
+    def is_available(self) -> Availability:
+        return Availability(True, "test")
+
+    def recognize(self, image: ScreenImage) -> list[TextBox]:
+        self.calls += 1
+        self.started.set()
+        if not self.release.wait(timeout=2):
+            raise RuntimeError("test safety stop")
+        return [TextBox(text="Canvas value", bounds=(40, 400, 300, 450), confidence=0.99)]
+
+
+def test_stalled_augmentation_does_not_queue_more_work_or_reuse_old_pixels() -> None:
+    provider = _DelayedApple()
+    provider.release.set()
+    cfg = make_config(
+        ocr={"augment_hierarchy": True, "chain": ["apple_vision"]},
+        timeouts={"vision_ms": 1000, "hierarchy_ocr_ms": 50},
+        memory={"enabled": False},
+        perf={"skip_unchanged_analyze": True},
+    )
+    engine = make_engine(
+        config=cfg, device=FakeDevice(hierarchy_xml=XML), factory=_Factory(provider)
+    )  # type: ignore[arg-type]
+    warm = engine.analyze(source="hierarchy", with_ocr=True)
+    assert any(el.text == "Canvas value" for el in warm.elements)
+    provider.release.clear()
+    provider.started.clear()
+    try:
+        stalled = engine.analyze(source="hierarchy")
+        assert provider.started.wait(timeout=1)
+        assert not stalled.meta.providers_used
+        assert any(el.text == "Submit" for el in stalled.elements)
+        assert all(el.text != "Canvas value" for el in stalled.elements)
+        for _ in range(3):
+            again = engine.analyze(source="hierarchy")
+            assert not again.meta.providers_used
+        assert provider.calls == 2  # one completed job and one still running
+    finally:
+        provider.release.set()
+    assert engine._hierarchy_ocr_slot.acquire(timeout=1)
+    engine._hierarchy_ocr_slot.release()
+    recovered = engine.analyze(source="hierarchy")
+    assert recovered.meta.providers_used == ["apple_vision"]
+    assert provider.calls == 3
+
+
+def test_auto_ocr_ceiling_does_not_shorten_requested_ocr() -> None:
+    provider = _ParallelApple(threading.Barrier(1))
+    cfg = make_config(
+        ocr={"augment_hierarchy": True, "chain": ["apple_vision"]},
+        timeouts={"vision_ms": 1000, "hierarchy_ocr_ms": 5},
+        memory={"enabled": False},
+    )
+    engine = make_engine(
+        config=cfg, device=FakeDevice(hierarchy_xml=XML), factory=_Factory(provider)
+    )  # type: ignore[arg-type]
+    assert not engine.analyze(source="hierarchy").meta.providers_used
+    assert engine._hierarchy_ocr_slot.acquire(timeout=1)
+    engine._hierarchy_ocr_slot.release()
+    assert engine.analyze(source="hierarchy", with_ocr=True).meta.providers_used == ["apple_vision"]
+
+
+def test_an_unlabelled_canvas_keeps_its_ocr_budget_even_with_a_resource_id() -> None:
+    cfg = make_config(
+        ocr={"augment_hierarchy": True, "chain": ["apple_vision"]},
+        timeouts={"vision_ms": 1000, "hierarchy_ocr_ms": 5},
+        memory={"enabled": False},
+    )
+    device = FakeDevice(hierarchy_xml=(
+        '<hierarchy><node class="android.view.View" resource-id="x:id/canvas" '
+        'enabled="true" bounds="[0,0][800,1000]"/></hierarchy>'
+    ))
+    provider = _ParallelApple(threading.Barrier(1))
+    engine = make_engine(config=cfg, device=device, factory=_Factory(provider))  # type: ignore[arg-type]
+    page = engine.analyze(source="hierarchy")
+    assert any(element.text == "Canvas total 42" for element in page.elements)
+
+
+def test_stalled_ocr_preserves_bounded_web_observation_handles(tmp_path: Path) -> None:
+    from test_web_platform import URL, FakeConnection, _adapter, _config
+
+    class DeadlineConnection(FakeConnection):
+        @property
+        def url(self) -> str:
+            budget = read_budget.current()
+            if budget is not None:
+                budget.check()
+            return URL
+
+        @url.setter
+        def url(self, value: str) -> None:
+            assert value == URL
+
+    connection = DeadlineConnection()
+    cfg = _config(tmp_path)
+    cfg.ocr.enabled = True
+    cfg.ocr.chain = ["apple_vision"]
+    cfg.ocr.augment_hierarchy = True
+    engine = Engine(cfg, platform=_adapter(tmp_path, connection))
+    provider = _DelayedApple()
+    engine.factory._instances[("ocr", provider.name)] = provider
+    try:
+        budget = read_budget.ReadBudget(time.monotonic() + 0.4, time.monotonic)
+        with read_budget.activate(budget):
+            page = engine.analyze(source="hierarchy")
+            budget.check()
+        assert provider.calls == 1
+        handle = next(el.handle for el in page.elements if el.resource_id == "submit")
+        assert handle and engine.tap(handle, observe=False).ok
+        assert connection.calls.count(("click", 100, 185)) == 1
+    finally:
+        provider.release.set()
+        engine.close()

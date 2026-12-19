@@ -280,6 +280,8 @@ class Engine:
         from .perf import GateCache, HierarchyPrefetch, SettleProfiles
 
         self._prefetch = HierarchyPrefetch()
+        # A timed-out native OCR call can keep running after its caller returns.
+        self._hierarchy_ocr_slot = threading.Lock()
         self._settle_profiles = SettleProfiles()
         self._gate_cache = GateCache()
         # What this caller costs to think, and which screen it was last handed. Both are

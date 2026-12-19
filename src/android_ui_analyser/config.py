@@ -506,6 +506,8 @@ class PolicyCfg(_ChainCfg):
 class TimeoutsCfg(BaseModel):
     model_config = ConfigDict(extra="forbid")
     vision_ms: int = 8000  # OCR chain (fast)
+    # Optional text recognition on an already labelled hierarchy, in automatic mode.
+    hierarchy_ocr_ms: int = Field(default=500, gt=0)
     detection_ms: int = 20000  # detection chain (cold model load on per-call CLI can be slow)
     grounding_ms: int = 30000
     planner_ms: int = 15000  # per planner decision (fast text model)

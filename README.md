@@ -1391,8 +1391,10 @@ aua browser extension install   # opens the Playwright Extension in the Chrome W
 # device.serial: existing-chrome
 ```
 
-AUA opens its own tab in an AUA tab group and closes it at finish; profile-wide storage, cookies,
-network, proxy/CORS, tracing, and your other tabs are out of reach. For a running Chromium
+AUA opens its own tab and closes it at finish. Leave existing tabs unselected in the approval
+dialog. With a token, AUA requests a fresh ungrouped tab and asks the extension to close it and
+its popups on disconnect. Profile-wide storage, cookies, network, proxy/CORS, tracing, and your
+independent tabs remain out of reach. For a running Chromium
 or Electron app exposing a local debugging endpoint, `connection: existing-cdp` attaches to one
 HTTP(S)/file page and leaves the app running at finish.
 

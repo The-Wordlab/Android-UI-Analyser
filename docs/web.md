@@ -83,6 +83,13 @@ URL: target identities appear in local lease and journal metadata. Use a private
 
 ## Connections and sessions
 
+On a page with labelled controls, automatic text recognition waits up to 500 ms by
+default after capturing the image. Adjust `timeouts.hierarchy_ocr_ms` in the top-level
+configuration for slower machines. The vision timeout and any shorter read deadline
+still apply. If recognition stalls, AUA returns the DOM and skips additional hierarchy
+OCR jobs until the worker finishes. It discards late text. When the DOM has no labels
+or you explicitly request OCR, recognition can use the full vision timeout.
+
 The warm daemon owns the browser, its signed-in state, and its published element handles.
 `inspect` and `resolve` read that same context; they refuse rather than launch an empty browser
 when the session daemon is unavailable. `inspect` accepts both published `el:` handles and legacy
@@ -199,16 +206,26 @@ platforms:
     action_timeout_ms: 5000
 ```
 
-On each session start AUA opens `url` in a new tab, in its own **AUA** tab group, and drives only
-that tab. Use `aua open-and-analyze <url>` to move it to other pages. `session finish`, or the
-daemon stopping, closes the tab. `attach_timeout_ms` is capped at 45 s, so a failed attach reports
-its reason within the CLI's 60 s call budget.
+On session start AUA opens `url` in a fresh tab. When prompted to approve the connection,
+leave every existing tab and group unselected so the extension supplies one blank tab in an
+**AUA** group. AUA stops if the extension supplies zero tabs, multiple tabs or a nonblank tab.
+Keep the same session and use `aua open-and-analyze <url>` to visit other pages. Initial navigation waits
+for DOMContentLoaded. Check the observation contract or assert a visible result before acting.
+`attach_timeout_ms` is capped at 45 s.
 
 Chrome asks you to approve every new connection. To skip that, export the token the extension
 shows as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment AUA runs in (for example your shell
 profile); AUA then connects without asking and keeps its tab in the background. Never put the
 token in AUA's config. On macOS AUA hands the connect page to Chrome through Launch Services
 (`open -a "Google Chrome"`), because a Chrome that a terminal starts cannot read its own profile.
+
+`session finish` and daemon shutdown try to close the original tab. Token-assisted sessions
+also request extension cleanup on disconnect, including popups opened from that tab. They use
+an ungrouped tab so dragging a personal tab into a group cannot enroll it in cleanup. Keep
+personal work in independent tabs. Interactive approval leaves group cleanup disabled because
+the picker can include existing tabs. If the driver loses the target, finish reports when
+closure is unconfirmed. Verify the last action before starting another session. AUA never
+replays the action or picks another tab based on its address.
 
 Attached mode intentionally has a narrower authority boundary:
 
@@ -435,3 +452,5 @@ when another adapter does not provide them.
 | A service worker bypasses a mock/HAR rule | Configure `service_workers: block` for deterministic request interception. |
 | Bandwidth throttling is rejected | Use Chromium, or keep only `--latency-ms` on Firefox/WebKit. |
 | `web_extension_unavailable` | Install the Playwright Extension in the configured `chrome_profile` and approve AUA when Chrome asks, or export `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. |
+| `web_extension_tab_missing` | When approving AUA, leave existing tabs and groups unselected. The extension must supply one blank tab. |
+| `web_extension_disconnected` or `web_target_closed` with existing Chrome | A debugger disconnect can leave the tab visible. Finish the current session, check the last action and any remaining tab before starting another. |

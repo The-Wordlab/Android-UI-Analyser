@@ -11,6 +11,17 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Chrome extension sessions wait for the initial DOM and keep track of their original
+  tab even if navigation fails. Token-assisted sessions request cleanup on disconnect
+  without grouping personal tabs. AUA reports lost connections and unconfirmed tab
+  closure so callers can check the previous action before retrying.
+- Automatic OCR on labelled screens now waits up to 500 ms by default. A stalled
+  recognizer no longer starts another background job on every read, reuses old
+  pixel text, or trains the screen map to ignore OCR. Use `timeouts.hierarchy_ocr_ms`
+  to adjust the wait. Explicit and opaque-screen OCR retain the vision budget.
+
 ## [0.60.1] - 2026-12-18
 
 ### Fixed

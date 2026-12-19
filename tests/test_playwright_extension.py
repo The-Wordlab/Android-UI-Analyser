@@ -82,7 +82,8 @@ class Page:
     def set_default_navigation_timeout(self, timeout) -> None:
         pass
 
-    def goto(self, url) -> None:
+    def goto(self, url, *, wait_until) -> None:
+        assert wait_until == "domcontentloaded"
         self.url = url
 
     def screenshot(self, **options) -> bytes:
@@ -131,9 +132,14 @@ def test_the_token_comes_only_from_the_environment(monkeypatch):
     headers = extension_headers()
     assert "x-playwright-extension-token" not in headers
     assert headers["x-playwright-extension-tab-group-title"] == "AUA"
+    assert "x-playwright-extension-close-tabs-on-disconnect" not in headers
 
     monkeypatch.setenv(TOKEN_ENV, "secret")
-    assert extension_headers()["x-playwright-extension-token"] == "secret"
+    headers = extension_headers()
+    assert headers["x-playwright-extension-token"] == "secret"
+    assert headers["x-playwright-extension-tab-group"] == "false"
+    assert headers["x-playwright-extension-close-tabs-on-disconnect"] == "true"
+    assert "x-playwright-extension-resume-session" not in headers
 
 
 def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finish(monkeypatch):
@@ -173,6 +179,91 @@ def test_a_failed_connection_suggests_installing_the_extension(monkeypatch):
     assert failure.value.code == "web_extension_unavailable"
     assert INSTALL_URL in (failure.value.hint or "")
     assert TOKEN_ENV in (failure.value.hint or "")
+    assert stopped == [True]
+
+
+@pytest.mark.parametrize("urls", [[], [URL], ["about:blank", URL]])
+def test_missing_or_manually_selected_targets_are_never_reused_or_closed(monkeypatch, urls):
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    pages = [Page() for _ in urls]
+    for page, url in zip(pages, urls, strict=True):
+        page.url = url
+    context = SimpleNamespace(pages=pages, new_page=lambda: pytest.fail("no surprise tab"))
+    browser = SimpleNamespace(contexts=[context])
+    stopped = _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    with pytest.raises(DeviceError) as failure:
+        PlaywrightExtensionLauncher().launch(PlaywrightExtensionOptions(profile="Default", url=URL))
+    assert failure.value.code == "web_extension_tab_missing"
+    assert [page.url for page in pages] == urls
+    assert not any(page.closed for page in pages)
+    assert stopped == [True]
+
+
+def test_failed_navigation_closes_the_original_blank_tab(monkeypatch):
+    page = Page()
+
+    def navigation_timeout(url, **options):
+        raise TimeoutError("page took too long")
+
+    monkeypatch.setattr(page, "goto", navigation_timeout)
+    browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
+    stopped = _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    with pytest.raises(DeviceError, match="page took too long"):
+        PlaywrightExtensionLauncher().launch(PlaywrightExtensionOptions(profile="Default", url=URL))
+    assert page.closed
+    assert stopped == [True]
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_a_lost_page_does_not_redirect_actions_or_close_a_lookalike(monkeypatch, connected):
+    monkeypatch.setenv(TOKEN_ENV, "secret")
+    page, other = Page(), Page()
+    other.url = URL
+    context = SimpleNamespace(pages=[page])
+    browser = SimpleNamespace(contexts=[context], is_connected=lambda: connected)
+    stopped = _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Default", url=URL)
+    )
+    clicks = []
+
+    def lose_target(*args):
+        clicks.append(args)
+        page.closed = True
+        context.pages = [other]
+        raise RuntimeError("detached from target")
+
+    monkeypatch.setattr(page, "mouse", SimpleNamespace(click=lose_target), raising=False)
+    with pytest.raises(DeviceError) as failure:
+        connection.click(40, 50)
+    code = "web_target_closed" if connected else "web_extension_disconnected"
+    assert failure.value.code == code
+    assert "last action" in failure.value.hint
+    with pytest.raises(DeviceError) as later:
+        connection.screenshot_png()
+    assert later.value.code == code
+    assert len(clicks) == 1
+    result = connection.session_finish("s1")
+    assert result["detached"] and "unconfirmed" in result["detail"]
+    assert not other.closed and not other.captures
+    assert stopped == [True]
+
+
+def test_failed_manual_tab_cleanup_is_reported_without_holding_the_lease(monkeypatch):
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    page = Page()
+    browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
+    stopped = _fake_playwright(monkeypatch, lambda *a, **kw: browser)
+    connection = PlaywrightExtensionLauncher().launch(
+        PlaywrightExtensionOptions(profile="Default", url=URL)
+    )
+
+    def close_failed():
+        raise RuntimeError("no debugger")
+
+    monkeypatch.setattr(page, "close", close_failed)
+    result = connection.session_finish("s1")
+    assert result["detached"] and "Check Chrome" in result["detail"]
     assert stopped == [True]
 
 

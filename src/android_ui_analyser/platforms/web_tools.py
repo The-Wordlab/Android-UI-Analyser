@@ -533,6 +533,9 @@ class PlaywrightConnection:
     def initialize(self) -> None:
         self._call(lambda: self._replace_context(storage_state=self._initial_storage_state()))
 
+    def _closed_page_error(self, message: str) -> DeviceError:
+        return DeviceError(message, code="web_target_closed")
+
     def _call(self, operation: Callable[[], _T]) -> _T:
         if self._closed:
             raise DeviceError("the web target is closed", code="web_target_closed")
@@ -550,8 +553,8 @@ class PlaywrightConnection:
             except Exception:
                 # The sync driver can deliver a pending close during the first protocol call.
                 if page is not None and page.is_closed():
-                    raise DeviceError(
-                        "the browser page closed during the operation", code="web_target_closed"
+                    raise self._closed_page_error(
+                        "the browser page closed during the operation"
                     ) from None
                 raise
             if budget is not None:

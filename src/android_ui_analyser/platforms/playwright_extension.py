@@ -1,4 +1,4 @@
-"""Drive an AUA tab group in the user's own Chrome through Microsoft's Playwright Extension."""
+"""Drive an AUA tab in the user's own Chrome through Microsoft's Playwright Extension."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ ATTACHED_TARGET_ID = "existing-chrome"
 EXTENSION_ID = "mmlmfjhmonkocbjadbfplnigmagldckm"
 INSTALL_URL = f"https://chromewebstore.google.com/detail/playwright-extension/{EXTENSION_ID}"
 TOKEN_ENV = "PLAYWRIGHT_MCP_EXTENSION_TOKEN"
+_CLOSE_ON_DISCONNECT = "x-playwright-extension-close-tabs-on-disconnect"
 INSTALL_HINT = f"Install Microsoft's Playwright Extension in your Chrome profile: {INSTALL_URL}."
 # The CLI gives a daemon call 60 s; a longer wait would end as daemon_outcome_unknown.
 _MAX_ATTACH_MS = 45_000
@@ -70,12 +71,19 @@ def extension_endpoint(profile: str) -> str:
 def extension_headers() -> dict[str, str]:
     headers = {
         "x-playwright-extension-client-name": "AUA",
-        "x-playwright-extension-tab-group-title": "AUA",
         "x-playwright-extension-background": "true",
     }
     token = os.environ.get(TOKEN_ENV)
     if token:
         headers["x-playwright-extension-token"] = token
+        # A token opens a fresh blank tab. Let the extension reclaim it even if the
+        # transport dies. Disable groups here: dragging another tab into a client
+        # group would transfer that tab to the client and enroll it in cleanup.
+        headers["x-playwright-extension-tab-group"] = "false"
+        headers[_CLOSE_ON_DISCONNECT] = "true"
+    else:
+        # The manual picker can include user tabs. Never bulk-close its selection.
+        headers["x-playwright-extension-tab-group-title"] = "AUA"
     return headers
 
 
@@ -88,33 +96,74 @@ class PlaywrightExtensionOptions:
 
 
 class PlaywrightExtensionConnection(CdpConnection):
-    """The one tab AUA opens in its own tab group; the user's other tabs stay out of reach."""
+    """Keep control tied to the original blank tab even when the extension loses it."""
 
-    def open(self, url: str) -> None:
+    _tab_closed = False
+    _close_on_disconnect = False
+
+    def open(self, url: str, *, close_on_disconnect: bool = False) -> None:
+        self._close_on_disconnect = close_on_disconnect
+
         def navigate() -> None:
             context = self._browser.contexts[0]
-            page = context.pages[0] if context.pages else context.new_page()
-            page.set_default_timeout(self._options.action_timeout_ms)
-            page.set_default_navigation_timeout(self._options.navigation_timeout_ms)
-            page.goto(url)
+            pages = context.pages
+            if len(pages) != 1 or pages[0].url != "about:blank":
+                raise DeviceError(
+                    "the Playwright Extension did not supply a single blank tab",
+                    code="web_extension_tab_missing",
+                    hint="Leave all existing tabs and groups unselected when approving AUA.",
+                )
+            page = pages[0]
+            # Retain this exact handle for cleanup even when navigation times out.
             self._page = page
             self._context = context
+            page.set_default_timeout(self._options.action_timeout_ms)
+            page.set_default_navigation_timeout(self._options.navigation_timeout_ms)
+            page.goto(url, wait_until="domcontentloaded")
             self._home_url = url
             self._on_page(page)
 
         self._call(navigate)
+
+    def _closed_page_error(self, message: str) -> DeviceError:
+        # A debugger detachment can retire Playwright's Page while the Chrome
+        # tab survives. Another page at the same URL is not proof of ownership.
+        connected = self._browser.is_connected()
+        return DeviceError(
+            "the Playwright Extension lost its target"
+            if connected
+            else "the Playwright Extension disconnected",
+            code="web_target_closed" if connected else "web_extension_disconnected",
+            hint=(
+                "The Chrome tab may still be open. Finish this session and verify the "
+                "last action before opening another tab or repeating it."
+            ),
+        )
 
     def screenshot_png(self) -> bytes:
         # The extension refuses the raw CDP session CdpConnection captures through.
         return self._call(lambda: _read(self._page, "screenshot", type="png", scale="css"))
 
     def close(self) -> None:
-        # Every connection opens a new tab group, so a tab left behind would pile up.
-        page = self._page
-        if not self._closed and page is not None and not page.is_closed():
+        def close_original() -> None:
+            if not self._page.is_closed():
+                self._page.close()
+                self._tab_closed = True
+
+        if not self._closed and self._page is not None:
             with contextlib.suppress(Exception):
-                self._executor.submit(page.close).result(timeout=5)
+                self._executor.submit(close_original).result(timeout=5)
         super().close()
+
+    def session_finish(self, session_id: str) -> dict[str, Any]:
+        result = super().session_finish(session_id)
+        if not self._tab_closed:
+            result["detail"] = (
+                "Extension cleanup requested on disconnect. Tab closure unconfirmed."
+                if self._close_on_disconnect
+                else "Detached. Tab closure unconfirmed. Check Chrome before restarting."
+            )
+        return result
 
 
 class PlaywrightExtensionLauncher:
@@ -129,6 +178,7 @@ class PlaywrightExtensionLauncher:
             ) from None
 
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-web-extension")
+        headers = extension_headers()
 
         def start() -> tuple[Any, Any]:
             playwright = sync_playwright().start()
@@ -136,7 +186,7 @@ class PlaywrightExtensionLauncher:
                 require_cancellable_driver()
                 browser = playwright.chromium.connect_over_cdp(
                     extension_endpoint(options.profile),
-                    headers=extension_headers(),
+                    headers=headers,
                     timeout=min(options.attach_timeout_ms, _MAX_ATTACH_MS),
                     no_defaults=True,
                 )
@@ -156,7 +206,10 @@ class PlaywrightExtensionLauncher:
                 WebLaunchOptions(action_timeout_ms=options.action_timeout_ms),
                 options.url,
             )
-            connection.open(options.url)
+            connection.open(
+                options.url,
+                close_on_disconnect=headers.get(_CLOSE_ON_DISCONNECT) == "true",
+            )
             return connection
         except BaseException as exc:
             if connection is not None:

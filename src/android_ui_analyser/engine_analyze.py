@@ -73,6 +73,7 @@ class _PendingOcr(NamedTuple):
     future: Future[list[TextBox]]
     executor: ThreadPoolExecutor
     started_at: float
+    optional: bool = False
 
 
 class _HierarchyObservation(NamedTuple):
@@ -212,6 +213,23 @@ def _start_hierarchy_ocr(self: Engine, *, with_ocr: bool | None) -> _PendingOcr 
     want_ocr = self.config.ocr.enabled if with_ocr is None else with_ocr
     if not want_ocr or not self.config.ocr.augment_hierarchy or not self.factory.is_enabled("ocr"):
         return None
+    # cancel() cannot stop native OCR once it is executing. Leave the slot occupied
+    # until that job actually ends. Never apply a late reading to a different frame.
+    slot = self._hierarchy_ocr_slot
+    if not slot.acquire(blocking=False):
+        return None
+    pending = None
+    try:
+        pending = _submit_hierarchy_ocr(self)
+        return pending
+    finally:
+        if pending is None:
+            slot.release()
+        else:
+            pending.future.add_done_callback(lambda _: slot.release())
+
+
+def _submit_hierarchy_ocr(self: Engine) -> _PendingOcr | None:
     budget = read_budget.current()
     if budget is not None:
         # Only already-loaded OCR providers may enter a bounded wait. Model construction
@@ -273,10 +291,16 @@ def _finish_hierarchy_ocr(
     timed_out = False
     try:
         elapsed = time.perf_counter() - pending.started_at
-        timeout = max(0.0, self.config.timeouts.vision_ms / 1000.0 - elapsed)
+        limit_ms = self.config.timeouts.vision_ms
+        if pending.optional:
+            limit_ms = min(limit_ms, self.config.timeouts.hierarchy_ocr_ms)
+        timeout = max(0.0, limit_ms / 1000.0 - elapsed)
         budget = read_budget.current()
         if budget is not None:
-            timeout = min(timeout, max(0.0, budget.deadline - budget.clock()))
+            remaining = max(0.0, budget.deadline - budget.clock())
+            # A bounded observation still has to read the foreground context
+            # to publish handles in the same scope as the next action.
+            timeout = min(timeout, remaining / 2 if pending.optional else remaining)
         texts = pending.future.result(timeout=timeout)
         if budget is not None:
             budget.check()
@@ -418,6 +442,10 @@ def _capture_hierarchy_observation(
     if self._map_skips_ocr(device, package, elements, h):
         return _HierarchyObservation(elements, package, surface, xml_hash, [], [], None, None)
     pending = self._start_hierarchy_ocr(with_ocr=True)
+    # On a labelled screen the tree can stand alone. Keep the full vision
+    # budget for opaque screens, explicit OCR and visual predicate checks.
+    if pending and any(el.text or el.content_desc for el in elements):
+        pending = pending._replace(optional=True)
     return self._fuse_hierarchy_ocr(elements, package, surface, xml_hash, pending)
 
 
@@ -980,6 +1008,8 @@ def _analyze_screen(
             # Identical accessibility XML does not imply identical pixels (canvas,
             # charts, video, custom rendering). Current OCR must reach the caller.
             and not hierarchy_observation.ocr_provider
+            # A stalled current read cannot validate the previous frame's pixels.
+            and (with_ocr is False or self._last_analyze_result.screen.source == ScreenSource.hierarchy)
             # XML equality cannot reuse visual identities when an unlabeled control's
             # crop changed underneath the same hierarchy. Exact keys need not match for
             # later fuzzy remapping, but a changed key must run the normal result path.
@@ -1167,19 +1197,14 @@ def _analyze_screen(
 
     if record:
         ocr_helped: bool | None = None
-        if hierarchy_observation is not None and with_ocr is not False:
-            # Evidence for experience-based OCR skip: only count visits where OCR was
-            # allowed. Forced hierarchy-only paths (goto hops) must not inflate the score.
-            if hierarchy_observation.ocr_provider is not None:
-                # Not `bool(ocr_elements)`: the status-bar clock is read on every
-                # screen and never matches the tree's digits, so it survives every
-                # redundancy test and would score every visit as "OCR helped" -
-                # pinning hierarchy_only_ok at zero and disabling the skip forever.
-                ocr_helped = ocr_added_app_content(
-                    [*hierarchy_observation.elements, *hierarchy_observation.ocr_elements]
-                )
-            else:
-                ocr_helped = False  # skipped (map) or unavailable → hierarchy alone
+        # A skipped or stalled reading supplies no evidence that the hierarchy
+        # alone was sufficient. Only completed readings count toward the map.
+        if hierarchy_observation is not None and hierarchy_observation.ocr_provider is not None:
+            # The status-bar clock survives text deduplication but says nothing
+            # about app content. Counting it would disable the map skip forever.
+            ocr_helped = ocr_added_app_content(
+                [*hierarchy_observation.elements, *hierarchy_observation.ocr_elements]
+            )
         known_screen, hints = self._record_screen_safe(
             device,
             package,
