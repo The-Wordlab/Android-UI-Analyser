@@ -123,3 +123,44 @@ def test_element_diff_and_fingerprint() -> None:
     assert diff["curr_count"] == 2
     assert diff["prev_count"] == 2
     assert any(c.get("text") for c in diff["changed"]) or diff["added"] or diff["removed"]
+
+
+def test_selection_without_a_label_change_is_a_real_diff():
+    from android_ui_analyser.engine_support import _hierarchy_fingerprint
+
+    off = _el(1, "Updates").model_copy(update={"checkable": True, "checked": False})
+    on = off.model_copy(update={"checked": True})
+    mixed = off.model_copy(update={"checked": None, "indeterminate": True})
+    unknown = off.model_copy(update={"checked": None})
+    assert len({_hierarchy_fingerprint([e]) for e in [off, on, mixed, unknown]}) == 4
+    assert elements_fingerprint([off]) != elements_fingerprint([on])
+    assert element_diff([on], [off])["changed"][0]["checked"] == {"from": True, "to": False}
+    assert element_diff([off], [mixed])["changed"][0]["indeterminate"]["to"] is True
+    assert not element_diff([on], [unknown])["changed"]
+
+
+def test_android_toggle_returns_the_new_state_without_text_or_focus_churn(tmp_path):
+    from android_ui_analyser.engine import Engine
+    from conftest import FIXTURES, FakeDevice, make_config
+
+    xml = (FIXTURES / "normal_views.xml").read_text()
+    device = FakeDevice(hierarchy_xml=xml)
+    engine = Engine(make_config(
+        memory={"enabled": False}, cache={"dir": str(tmp_path / "cache")},
+        lease={"enabled": False, "registry_dir": str(tmp_path / "leases")},
+        perf={"differential": True},
+    ), device=device)
+    try:
+        before = engine.analyze(source="hierarchy", with_ocr=False, with_image=False)
+        snapshot = engine._pre_action_snapshot(before)
+        device._xml = xml.replace(
+            'checkable="true" checked="false"', 'checkable="true" checked="true"',
+        )
+        after = engine.analyze(source="hierarchy", no_cache=True, with_ocr=False, with_image=False)
+        change = engine._change_summary(snapshot, after)
+        target = next(e for e in after.elements if e.checkable)
+        assert not change["text_added"] and not change["focus_moved"]
+        assert change["changed"] and engine._change_has_semantic_effect(change)
+        assert change["state_changed"] == [{"id": target.published_id, "checked": True}]
+    finally:
+        engine.close()

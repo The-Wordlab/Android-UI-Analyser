@@ -18,13 +18,27 @@ def browser(request, tmp_path_factory):
       .box {position:relative;width:160px;height:40px}
       .box button {position:absolute;inset:0;width:100%;height:100%;border:0}
       .box #part {left:20%;width:80%}
+      .layer,.face {display:block;width:352px;height:56px;position:relative;cursor:pointer}
+      .face {background:#eee;border-radius:12px}
+      .hint {position:absolute;left:124px;top:7px;width:18px;height:18px}
     </style>
     <div class="box"><button id="hidden">Covered</button><button id="cover">Cover</button></div>
     <div class="box"><button id="under">Partial</button><button id="part">Cover center</button></div>
     <div id="shadow"></div><div class="box" role="button" id="outer">
       <button id="independent">Independent child</button></div>
     <p id="result">No action</p>
+    <div id="field"><div role="button" class="layer" tabindex="0">
+      <div role="button" class="face" tabindex="0"><div>Sample item</div>
+        <span class="hint" role="button" aria-label="Help" id="hint"></span>
+        <div>None</div></div></div></div>
+    <div role="button" class="layer" aria-disabled="true">
+      <div role="button" class="face">Disabled field</div></div>
+    <div class="box"><button>Same item</button><button>Same item</button></div>
+    <p id="calls">0</p>
     <script>
+      document.getElementById('field').addEventListener('click', event => {
+        if (event.target.id !== 'hint') calls.textContent = String(Number(calls.textContent) + 1);
+      });
       const root = shadow.attachShadow({mode:'open'});
       root.innerHTML = '<button id="host"><span>Shadow label</span></button>';
       window.addEventListener('click', event => {
@@ -55,6 +69,37 @@ def test_covered_target_never_sends_input_to_the_overlay(browser):
         browser.click_element(hidden, *hidden.center)
     assert error.value.code == "unsafe_action_target"
     assert observed(browser)["result"].text == elements["result"].text
+
+
+def test_identical_nested_surfaces_publish_one_control_and_preserve_help(browser):
+    def buttons():
+        return [e for e in normalize(browser.snapshot(), browser.viewport_size()).elements
+                if e.text == "Sample item None"]
+
+    before = int(observed(browser)["calls"].text)
+    target, = buttons()
+    assert target.clickable and target.enabled
+    browser.click_element(target, *target.center)
+    assert int(observed(browser)["calls"].text) == before + 1
+    assert observed(browser)["result"].text == "field"
+    help_button = observed(browser)["hint"]
+    browser.click_element(help_button, *help_button.center)
+    assert observed(browser)["result"].text == "hint"
+    assert int(observed(browser)["calls"].text) == before + 1
+
+
+def test_nested_button_never_bypasses_disabled_ancestor_or_merges_siblings(browser):
+    elements = normalize(browser.snapshot(), browser.viewport_size()).elements
+    field, = [e for e in elements if e.text == "Disabled field"]
+    assert not field.enabled
+    peers = [e for e in elements if e.text == "Same item"]
+    assert len(peers) == 2
+    before = observed(browser)["result"].text
+    for button in [field, *peers]:
+        with pytest.raises(UsageError) as error:
+            browser.click_element(button, *button.center)
+        assert error.value.code == "unsafe_action_target"
+    assert observed(browser)["result"].text == before
 
 
 def test_partial_target_uses_exposed_edge_and_raw_point_reaches_overlay(browser):

@@ -42,6 +42,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Nested buttons with the same label, identity and bounds now expose one
+  target. AUA rechecks the live target before clicking. Independent controls,
+  disabled wrappers and overlays retain their protections.
+- Web checkboxes and radio buttons no longer expose hidden form values as
+  text. A mixed checkbox reports `indeterminate: true`. An unknown or mixed
+  state cannot pass an unchecked assertion. Action replies identify changed
+  selections in `change.state_changed` even when no label changed.
 - Browser context changes discard stale controls and images, even after
   failed navigation. Compact MCP returns the new page immediately after
   a storage reset, import, clear or HAR change.

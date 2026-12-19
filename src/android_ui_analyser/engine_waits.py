@@ -2471,6 +2471,9 @@ def _check_predicates(
         elif name == "text_contains":
             if not any(want.lower() in v.lower() for v in labels):
                 failures.append(f"text_contains={want!r}!=actual={labels or None!r}")
+        elif name == "checked" and (el.indeterminate or state.get("checked") is None):
+            value = "mixed" if el.indeterminate else "unknown"
+            failures.append(f"checked={str(want).lower()}!=actual={value}")
         else:
             actual = state.get(name)
             if bool(actual) is not bool(want):

@@ -715,6 +715,25 @@ def test_reset_drops_the_old_page_even_if_navigation_fails(tmp_path, monkeypatch
         engine.close()
 
 
+@pytest.mark.parametrize("mixed", [False, True])
+def test_unknown_or_mixed_checked_state_cannot_verify_unchecked(tmp_path, mixed):
+    from android_ui_analyser.schema import Element
+
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, FakeConnection()))
+    try:
+        element = Element(
+            id=0, type="Checkbox", checkable=True, checked=None,
+            indeterminate=mixed, bounds=(10, 10, 20, 20), center=(15, 15),
+        )
+        state = engine._node_state("", element)
+        assert state["checked"] is None
+        for expected in [True, False]:
+            failures = engine._check_predicates(element, state, {"checked": expected})
+            assert failures and ("mixed" if mixed else "unknown") in failures[0]
+    finally:
+        engine.close()
+
+
 def test_web_diagnostics_are_normalized_for_existing_app_log_features(tmp_path: Path) -> None:
     connection = FakeConnection()
     platform = _adapter(tmp_path, connection)

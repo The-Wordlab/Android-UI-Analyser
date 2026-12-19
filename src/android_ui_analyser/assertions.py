@@ -368,6 +368,9 @@ def evaluate_assertion_step(step: RouteStep, elements: Sequence[Element]) -> Ass
         elif name == "text_contains":
             if not any(str(wanted).lower() in value.lower() for value in labels):
                 failures.append(f"text_contains={wanted!r} actual={labels or None!r}")
+        elif name == "checked" and (element.indeterminate or element.checked is None):
+            state = "mixed" if element.indeterminate else "unknown"
+            failures.append(f"checked={wanted!r} actual={state}")
         elif bool(getattr(element, name, None)) is not bool(wanted):
             failures.append(f"{name}={wanted!r} actual={getattr(element, name, None)!r}")
     if failures:

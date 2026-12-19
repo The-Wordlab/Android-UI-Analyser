@@ -52,6 +52,37 @@ def binding_for(
     return matches[0]
 
 
+# A custom component may repeat its button role on an inner surface. Two
+# indistinguishable controls at one point cannot be bound safely. Keep the
+# inner surface, where the click actually lands, and preserve disabled state.
+# This runs before both publication and live revalidation.
+BUTTON_SURFACES = r"""
+(candidates, parentOf) => {
+  const isButton = c => c.role === 'button' || (c.tag === 'button' && !c.role);
+  const byElement = new Map(candidates.map(c => [c.element, c]));
+  const wrappers = new Set();
+  for (const child of candidates) {
+    if (!isButton(child) || !(child.text || child.description)) continue;
+    let node = parentOf(child.element);
+    while (node && !byElement.get(node)?.clickable) node = parentOf(node);
+    const parent = byElement.get(node);
+    if (!parent || !isButton(parent) || child.resource_id !== parent.resource_id ||
+        child.text !== parent.text || child.description !== parent.description ||
+        !child.bounds.every((v, i) => Math.abs(v - parent.bounds[i]) < 0.51)) continue;
+    // Two different controls may have the same *visible slice* at a scroll edge.
+    const inner = child.element.getBoundingClientRect();
+    const outer = parent.element.getBoundingClientRect();
+    if (['left', 'top', 'right', 'bottom'].some(k => Math.abs(inner[k] - outer[k]) >= 0.51)) continue;
+    child.enabled = child.enabled && parent.enabled;
+    child.focused = child.focused || parent.focused;
+    if (parent.busy) child.busy = true;
+    wrappers.add(parent);
+  }
+  return wrappers.size ? candidates.filter(c => !wrappers.has(c)) : candidates;
+}
+"""
+
+
 # A click may land on the target or its decorative descendants. A nested control
 # owns its own pointer events. Build the interactive set once for the document.
 POINTER_HIT_TEST = r"""

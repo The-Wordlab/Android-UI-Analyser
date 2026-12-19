@@ -47,6 +47,14 @@ def browser(request, tmp_path_factory):
           <select style="width:160px"><option>First</option><option>Second</option></select></div>
         <div style="opacity:0"><span>Invisible descendant</span></div>
         <div id="in-progress" aria-busy="true" style="position:absolute;top:380px">Draft</div>
+        <div style="position:absolute;top:500px">
+          <label><input id="toggle" type="checkbox">Updates</label>
+          <label><input id="colour" type="radio" value="unrendered-value">Blue</label>
+          <label><input id="partial-group" type="checkbox">Children</label>
+          <button role="checkbox" aria-checked="mixed" id="group">Groups</button>
+          <button role="checkbox" id="unknown">Others</button>
+        </div>
+        <script>document.getElementById('partial-group').indeterminate = true;</script>
         <button id="mixed" aria-label="Review selected samples" style="position:absolute;top:200px">
           Review <span style="opacity:0">Hidden receipt</span><strong>samples</strong>
           <span style="display:inline-block;width:3px;height:3px;overflow:hidden">
@@ -83,6 +91,31 @@ def test_ancestor_clipping_and_transparency_apply_to_presence_and_bounds(browser
     # Only the top edge of the button is visible; its vertically centered label is clipped.
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Partial") is None
     assert find_bounds(snapshot, screen_size=(1280, 800), query="Floating choice") is not None
+
+
+def test_choices_report_visible_labels_and_preserve_mixed_and_unknown_states(browser):
+    from android_ui_analyser.assertions import evaluate_assertion_step
+    from android_ui_analyser.memory import RouteStep
+
+    snapshot = browser.snapshot()
+    items = normalize(snapshot, (1280, 800)).elements
+    fields = {e.resource_id: e for e in items}
+    for rid, label in [("toggle", "Updates"), ("colour", "Blue")]:
+        assert fields[rid].content_desc == label
+        assert fields[rid].text is None and fields[rid].checked is False
+    for query in ("on", "unrendered-value"):
+        assert find_bounds(snapshot, screen_size=(1280, 800), query=query, match="exact") is None
+    for rid in ("partial-group", "group", "unknown"):
+        field = fields[rid]
+        assert field.checked is None
+        assert bool(field.indeterminate) == (rid != "unknown")
+        for checked in [False, True]:
+            step = RouteStep(kind="assert", resource_id=rid, assertion={"checked": checked})
+            assert not evaluate_assertion_step(step, items).ok
+    toggle = fields["toggle"]
+    browser.click_element(toggle, *toggle.center)
+    toggled = normalize(browser.snapshot(), (1280, 800)).elements
+    assert next(e for e in toggled if e.resource_id == "toggle").checked is True
 
 
 def test_nested_frame_border_padding_and_clipping_deliver_the_published_point(browser):

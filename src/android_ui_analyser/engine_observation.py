@@ -102,6 +102,7 @@ def _change_has_semantic_effect(change: dict[str, Any] | None) -> bool:
         or change.get("focus_moved") is True
         or change.get("text_added")
         or change.get("text_removed")
+        or change.get("state_changed")
     )
 
 
@@ -1626,8 +1627,33 @@ def _change_summary(
         )
         return out
 
-    added = [t for t in dict.fromkeys(after_labels) if t not in set(before["labels"])]
-    removed = [t for t in dict.fromkeys(before["labels"]) if t not in set(after_labels)]
+    old_labels = dict.fromkeys(before["labels"])
+    new_labels = dict.fromkeys(after_labels)
+    added = [t for t in new_labels if t not in old_labels]
+    removed = [t for t in old_labels if t not in new_labels]
+    origin = before.get("source_frame")
+    if origin is not None and not out["activity_changed"]:
+        from .perf import selection_changes
+
+        # A reading-order index may now name a different item. Compare only
+        # durable identities with observable selection state on both frames.
+        prior = {
+            e.published_id: e for e in origin.elements
+            if (e.checkable or e.selected is not None) and e.id_reusable is not False
+            and e.published_id.startswith("el:")
+        }
+        if prior:
+            changes = []
+            for e in obs.elements:
+                old = prior.get(e.published_id)
+                if old is None or e.id_reusable is False:
+                    continue
+                if values := selection_changes(old, e):
+                    changes.append({"id": e.published_id, **values})
+                    if len(changes) == _CHANGE_TEXT_CAP:
+                        break
+            if changes:
+                out["state_changed"] = changes
     focus_moved = before["focused"] != after_focus
     out.update(
         {
@@ -1640,6 +1666,7 @@ def _change_summary(
     )
     out["changed"] = bool(
         out["activity_changed"] or added or removed or out["node_count_delta"] or focus_moved
+        or out.get("state_changed")
     )
     if not out["changed"]:
         out["detail"] = (

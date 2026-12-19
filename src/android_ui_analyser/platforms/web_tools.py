@@ -33,7 +33,14 @@ from .drag_path import drag_path
 from .web_bounded_reads import read as _read
 from .web_bounded_reads import require_cancellable_driver
 from .web_storage import load_state, open_with_session, save_state
-from .web_tap import PICK_TARGET, POINTER_HIT_TEST, TapBinding, binding_for, refused
+from .web_tap import (
+    BUTTON_SURFACES,
+    PICK_TARGET,
+    POINTER_HIT_TEST,
+    TapBinding,
+    binding_for,
+    refused,
+)
 from .web_tree import _bounds as _snapshot_bounds
 
 
@@ -281,7 +288,8 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
   const skipped = new Set(['HEAD', 'META', 'LINK', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const interactiveTags = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY']);
   const interactiveRoles = new Set([
-    'button', 'checkbox', 'combobox', 'link', 'menuitem', 'option', 'radio',
+    'button', 'checkbox', 'combobox', 'link', 'menuitem', 'menuitemcheckbox',
+    'menuitemradio', 'option', 'radio',
     'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox'
   ]);
   const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -326,7 +334,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
   };
   walk(document.documentElement);
 
-  const candidates = [];
+  const rawCandidates = [];
   for (const element of all) {
     if (skipped.has(element.tagName)) continue;
     const box = element.getBoundingClientRect();
@@ -345,8 +353,12 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
     const ownText = compact(Array.from(element.childNodes)
       .filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() && textIsVisible(node))
       .map(node => node.textContent).join(' '));
+    const nativeChoice = inputType === 'checkbox' || inputType === 'radio';
     let text = ownText;
-    if (tag === 'input') {
+    if (nativeChoice) {
+      // The form submission value (often "on") is neither visible text nor a state.
+      text = '';
+    } else if (tag === 'input') {
       text = inputType === 'password' ? compact(element.getAttribute('placeholder')) :
         compact(element.value || element.getAttribute('placeholder'));
     } else if (tag === 'textarea') {
@@ -372,14 +384,17 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       typeof element.onclick === 'function' || element.tabIndex >= 0 || ownPointer;
     const busy = element.getAttribute('aria-busy') === 'true';
     if (!clickable && !scrollable && !busy && !text && !accessibleName && !describedBy && !resourceId) continue;
-    const checkable = inputType === 'checkbox' || inputType === 'radio' || role === 'checkbox' ||
-      role === 'radio' || role === 'switch';
-    const ariaChecked = element.getAttribute('aria-checked');
-    const checked = checkable ? (typeof element.checked === 'boolean' ? element.checked : ariaChecked === 'true') : null;
+    const checkable = nativeChoice || role === 'checkbox' || role === 'radio' ||
+      role === 'switch' || role === 'menuitemcheckbox' || role === 'menuitemradio';
+    const ariaChecked = element.getAttribute('aria-checked')?.toLowerCase();
+    const mixed = nativeChoice ? (inputType === 'checkbox' && element.indeterminate) :
+      ((role === 'checkbox' || role === 'menuitemcheckbox') && ariaChecked === 'mixed');
+    const checked = !checkable || mixed ? null : nativeChoice ? element.checked :
+      ariaChecked === 'true' ? true : ariaChecked === 'false' ? false : null;
     const ariaSelected = element.getAttribute('aria-selected');
     const selected = tag === 'option' || ariaSelected !== null ?
       (typeof element.selected === 'boolean' ? element.selected : ariaSelected === 'true') : null;
-    candidates.push({
+    rawCandidates.push({
       element, tag, role, input_type: inputType || null, text: text || null,
       description: compact([
         accessibleName !== text ? accessibleName : '', describedBy,
@@ -391,6 +406,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
         ? {clipped: true} : {}),
       enabled: !element.disabled && element.getAttribute('aria-disabled') !== 'true',
       focused: document.activeElement === element, checkable: checkable ? true : null,
+      ...(mixed ? {indeterminate: true} : {}),
       checked, selected, scrollable: scrollable ? true : null,
       scroll_axis: scrollsX === scrollsY ? null : (scrollsX ? 'x' : 'y'),
       ...(scrollable ? {scroll_offset: [
@@ -401,6 +417,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       password: tag === 'input' ? inputType === 'password' : null,
     });
   }
+  const candidates = (""" + BUTTON_SURFACES + r""")(rawCandidates, parentOf);
   if (select) return select(candidates);
   const pick = (""" + POINTER_HIT_TEST + r""")(candidates);
   const indexes = new Map(candidates.map((candidate, index) => [candidate.element, index]));

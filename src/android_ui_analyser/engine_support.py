@@ -21,15 +21,24 @@ logger = logging.getLogger("android_ui_analyser.engine")
 
 
 def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
-    """Compare visible app labels and IDs using the same sample on both sides of an action."""
+    """Compare app labels, IDs and selections on both sides of an action."""
     parts: list[str] = []
     for element in elements:
-        if getattr(element, "window", None) == "system":
+        if getattr(element, "window", None) == "system" or element.source in (
+            "ocr", "detection", "grounding"
+        ):
             continue
         rid = (element.resource_id or "").split("/")[-1]
         label = (element.text or element.content_desc or "")[:40]
         if rid or label:
-            parts.append(f"{rid}:{label}")
+            state = ""
+            if element.indeterminate:
+                state = "\x1fmixed"
+            elif element.checkable and element.checked is not None:
+                state = "\x1fchecked" if element.checked else "\x1funchecked"
+            if element.selected:
+                state += "\x1fselected"
+            parts.append(f"{rid}:{label}{state}")
             if len(parts) == 60:
                 break
     return tuple(parts)

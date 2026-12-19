@@ -280,7 +280,7 @@ class PlatformAdapter(ABC):
 
         return {
             "checkable": bool(element.checkable),
-            "checked": bool(element.checked),
+            "checked": element.checked,
             "enabled": element.enabled,
             "selected": bool(element.selected),
             "focused": element.focused,

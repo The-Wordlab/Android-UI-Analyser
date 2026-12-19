@@ -125,6 +125,7 @@ FLAG_DEFAULTS: Mapping[str, bool] = MappingProxyType(
         "pointer_blocked": False,
         "clipped": False,
         "busy": False,
+        "indeterminate": False,
         "enabled": True,
         "focused": False,
         "checkable": False,
@@ -201,6 +202,8 @@ class Element(BaseModel):
     # Bounds describe the visible slice of a partially exposed node.
     clipped: bool | None = None
     busy: bool | None = None
+    # A partially selected group cannot truthfully be reported as on or off.
+    indeterminate: bool | None = None
     enabled: bool = True
     focused: bool = False
     checkable: bool | None = None
@@ -310,7 +313,7 @@ class Element(BaseModel):
             out["checked"] = True
         for name in (
             "selected", "scrollable", "long_clickable", "password",
-            "pointer_blocked", "clipped", "busy",
+            "pointer_blocked", "clipped", "busy", "indeterminate",
         ):
             if getattr(self, name):
                 out[name] = True

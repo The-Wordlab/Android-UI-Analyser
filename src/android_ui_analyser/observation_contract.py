@@ -210,5 +210,5 @@ def prioritize_action(data: dict[str, Any]) -> dict[str, Any]:
         )
     change = data.get("change")
     if isinstance(change, dict):
-        result["change"] = _first(change, "text_added", "text_removed", "activity_changed")
+        result["change"] = _first(change, "state_changed", "text_added", "text_removed", "activity_changed")
     return result

@@ -357,8 +357,27 @@ def elements_fingerprint(elements: list[Element]) -> str:
             continue
         rid = (e.resource_id or "").split("/")[-1]
         label = (e.text or e.content_desc or "")[:40]
-        parts.append(f"{e.id}:{rid}:{label}:{e.bounds}")
+        state = "mixed" if e.indeterminate else "checked" if e.checked else ""
+        if e.selected:
+            state += ":selected"
+        parts.append(f"{e.id}:{rid}:{label}:{e.bounds}" + (f":{state}" if state else ""))
     return hashlib.sha1("|".join(parts).encode()).hexdigest()
+
+
+def selection_changes(old: Element, current: Element) -> dict[str, bool]:
+    """New readings only. Losing visibility of a state never proves it changed."""
+    changes: dict[str, bool] = {}
+    if old.checkable and current.checkable:
+        if current.indeterminate:
+            if old.checked is not None and not old.indeterminate:
+                changes["indeterminate"] = True
+        elif current.checked is not None and (
+            old.indeterminate or (old.checked is not None and old.checked != current.checked)
+        ):
+            changes["checked"] = current.checked
+    if old.selected is not None and current.selected is not None and old.selected != current.selected:
+        changes["selected"] = current.selected
+    return changes
 
 
 def element_diff(prev: list[Element], curr: list[Element]) -> dict[str, Any]:
@@ -399,6 +418,10 @@ def element_diff(prev: list[Element], curr: list[Element]) -> dict[str, Any]:
             delta["content_desc"] = {"from": old.content_desc, "to": e.content_desc}
         if old.bounds != e.bounds:
             delta["bounds"] = {"from": list(old.bounds), "to": list(e.bounds)}
+        for field_name, value in selection_changes(old, e).items():
+            delta[field_name] = {"from": getattr(old, field_name), "to": value}
+        if old.enabled != e.enabled:
+            delta["enabled"] = {"from": old.enabled, "to": e.enabled}
         if len(delta) > 1:
             changed.append(delta)
     return {
