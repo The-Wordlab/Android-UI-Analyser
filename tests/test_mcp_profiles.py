@@ -309,3 +309,22 @@ def test_compact_context_changes_return_new_ids_without_extra_read(monkeypatch):
             assert changes == ["page-2", "page-2"]
 
     anyio.run(run)
+
+
+def test_context_change_scopes_diagnostics_to_the_new_page(monkeypatch):
+    from conftest import FIXTURES
+
+    device = FakeDevice(hierarchy_xml=(FIXTURES / "normal_views.xml").read_text())
+    engine = Engine(make_config(), device=device)
+    read = engine.analyze
+    boundaries = []
+
+    def spy(**kwargs):
+        boundaries.append(kwargs["diagnostics_since_ms"])
+        return read(**kwargs)
+
+    monkeypatch.setattr(engine, "analyze", spy)
+    result = {"ok": True, "action": "browser-proxy-clear"}
+    mcp_server._observe_context_change(engine, result, since_ms=2000)
+    assert boundaries == [2000]
+    assert result["observation_present"]

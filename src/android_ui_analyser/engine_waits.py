@@ -1171,13 +1171,31 @@ def _arrival_predicate_suggestions(
 def _sample_action_destination(self: Engine) -> AnalyzeResult | None:
     """One fresh, hierarchy-only frame for action-arrival mismatch detection."""
     try:
+        if self.platform.direct_arrival_wait:
+            # A private probe needs neither published ids nor a cache entry,
+            # image export, memory write or log window. Do not let a transient
+            # page become the baseline of the caller's final element diff.
+            from .schema import Meta, PathKind, Screen, ScreenSource, Tier
+
+            device, width, height = self._context()
+            elements, app, surface, _ = self._capture_hierarchy(device, width, height)
+            return AnalyzeResult(
+                screen=Screen(
+                    width=width, height=height, package=app, activity=surface,
+                    source=ScreenSource.hierarchy,
+                ),
+                elements=elements,
+                meta=Meta(duration_ms=0, tier_used=Tier.hierarchy, path=PathKind.hierarchy),
+            )
         return self.analyze(
             source="hierarchy",
             with_ocr=False,
             no_cache=True,
             record=False,
+            record_ids=False,
+            with_image=False,
         )
-    except TargetClosedError:
+    except (TargetClosedError, JobCancelledError, read_budget.ReadDeadlineExceeded):
         raise
     except Exception as exc:  # noqa: BLE001 - a missed optimization must not fail the wait
         logger.debug("action arrival sample unavailable: %s", exc)
@@ -1282,7 +1300,7 @@ def await_predicate(
     # early, then back off. Fast probes must never make a transient intermediate
     # screen qualify as a stable mismatch sooner than the ordinary poll would.
     early_probes = (
-        (30, 55, 90, 150, 250)
+        (30, 55, 90, 125, 160, 200)
         if adopt_action and self.platform.direct_arrival_wait and poll_ms == 500
         and all(term.by in {"text", "rid", "desc"} for term in terms)
         else ()
@@ -1345,12 +1363,26 @@ def await_predicate(
             return False
         return window.contains(spec, ignore_case=ignore_case)
 
+    one_frame = (
+        detect_arrival_mismatch and self.platform.direct_arrival_wait
+        and all(term.by in {"text", "rid", "desc"} for term in terms)
+    )
+    sampled: AnalyzeResult | None = None
+
     def evaluate() -> list[dict[str, Any]]:
+        nonlocal sampled
         out: list[dict[str, Any]] = []
         ui_indexes = [i for i, term in enumerate(terms) if term.by not in {"net", "log"}]
         batch: dict[int, bool] | None = None
         batch_error: DeviceError | None = None
-        if len(ui_indexes) > 1 and self.platform.supports("ui.query_batch"):
+        if one_frame:
+            sampled = self._sample_action_destination()
+        if sampled is not None:
+            rows = self._await_terms_on_observation(
+                terms, [], sampled, mode=mode, ignore_case=ignore_case,
+            )
+            batch = {index: bool(row["present"]) for index, row in enumerate(rows)}
+        elif len(ui_indexes) > 1 and self.platform.supports("ui.query_batch"):
             query_device = self.platform.runtime_capability("ui.query_batch", device)
             try:
                 found = query_device.find_texts(
@@ -1437,7 +1469,9 @@ def await_predicate(
         if not rich_ui or not ui_terms:
             return None
         try:
-            observed = self.analyze(source="hierarchy", with_ocr=True, record=False)
+            observed = self.analyze(
+                source="hierarchy", with_ocr=True, record=False, record_ids=False, with_image=False,
+            )
         except TargetClosedError:
             raise
         except Exception:  # noqa: BLE001 - unavailable OCR preserves hierarchy semantics
@@ -1570,6 +1604,7 @@ def await_predicate(
         if (
             budget is not None
             and rich_ui
+            and (sampled is None or not self._observation_is_loading(sampled))
             and any(
                 not term.negated and term.by in {"text", "desc"} and not row["satisfied"]
                 for term, row in zip(terms, results, strict=True)
@@ -1595,7 +1630,7 @@ def await_predicate(
                         hierarchy_only=hierarchy_only,
                     )
         if detect_arrival_mismatch:
-            destination = self._sample_action_destination()
+            destination = sampled if one_frame else self._sample_action_destination()
             if destination is not None:
                 destination_terms = self._await_terms_on_observation(
                     terms,
@@ -1653,6 +1688,14 @@ def await_predicate(
                             destination,
                             action_baseline,
                         )
+                        if self.platform.direct_arrival_wait:
+                            # A field that was already on the source form
+                            # cannot establish that its submission worked.
+                            old_ids = set((action_baseline or {}).get("rids") or ())
+                            suggestions = [
+                                item for item in suggestions
+                                if item.startswith("rid:") and item[4:] not in old_ids
+                            ]
                         satisfied_negatives = [
                             _escape_await_literal(term.text)
                             for term, row in zip(terms, destination_terms, strict=True)
@@ -1726,7 +1769,7 @@ def await_predicate(
                 adopt_action,
                 hierarchy_only=hierarchy_only,
             )
-        interval = early_probes[checks - 1] if checks <= len(early_probes) else poll_ms
+        interval = early_probes[min(checks, len(early_probes)) - 1] if early_probes else poll_ms
         self._sleep_between_polls(max(10.0, float(interval)), deadline)
         if time.monotonic() < deadline:
             results = evaluate()

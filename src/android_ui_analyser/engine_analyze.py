@@ -811,6 +811,7 @@ def analyze(
     no_cache: bool = False,
     record: bool = True,
     record_ids: bool = True,
+    diagnostics_since_ms: int | None = None,
 ) -> AnalyzeResult:
     budget = read_budget.current()
     if budget is not None:
@@ -832,6 +833,7 @@ def analyze(
                 no_cache=no_cache,
                 record=record,
                 record_ids=record_ids,
+                diagnostics_since_ms=diagnostics_since_ms,
                 with_image=False,  # already applying session/per-call image below
             ),
             wi,
@@ -870,11 +872,13 @@ def analyze(
             record_ids=record_ids,
         )
     # Refresh even when the tree was reused: an unchanged screen can still log an error.
-    result.meta.browser_diagnostics = browser_diagnostics(self) if record_ids else None
+    result.meta.browser_diagnostics = (
+        browser_diagnostics(self, action_start=diagnostics_since_ms) if record_ids else None
+    )
     return result
 
 
-def browser_diagnostics(self: Engine) -> dict[str, Any] | None:
+def browser_diagnostics(self: Engine, *, action_start: int | None = None) -> dict[str, Any] | None:
     """Fold the adapter's buffered browser events into the screen, without another tool call.
 
     Windows deliberately overlap. Internal settle/wait reads must not consume the events the
@@ -883,9 +887,8 @@ def browser_diagnostics(self: Engine) -> dict[str, Any] | None:
     if not self.config.logs.enabled or not self.platform.supports("browser.diagnostics"):
         return None
     now_ms = int(time.time() * 1000)
-    action_start = (
-        self._diagnostic_window_start_ms if self._call_started_epoch_ms is not None else None
-    )
+    if action_start is None and self._call_started_epoch_ms is not None:
+        action_start = self._diagnostic_window_start_ms
     since_ms = action_start if action_start is not None else now_ms - 30_000
     limit = max(1, min(self.config.logs.limit, 100))
     try:

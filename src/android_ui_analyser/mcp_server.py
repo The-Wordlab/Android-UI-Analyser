@@ -396,19 +396,22 @@ _PHASE_DONE_PROP = {
 _CONTEXT_TOOLS = frozenset({"browser_pages", "browser_proxy"})
 
 
-def _observe_context_change(engine: Engine, result: dict[str, Any]) -> None:
+def _observe_context_change(engine: Engine, result: dict[str, Any], *, since_ms: int) -> None:
     """A changed browser context invalidates all preceding ids, including on read failure."""
     result["observation_present"] = False
     try:
         # Keep this read to the new DOM. Never replay a proxy or page change
         # because its readback failed (for instance if the last tab closed).
-        frame = engine.analyze(source="hierarchy", no_cache=True, with_image=False)
+        frame = engine.analyze(
+            source="hierarchy", no_cache=True, with_image=False, diagnostics_since_ms=since_ms,
+        )
         if engine._observation_is_loading(frame):
             frame.meta.arrival_state = "loading"
             result["note"] = "The new page is loading. Wait for the expected destination."
         result["observation"] = _dump(frame)
         result["observation_present"] = True
-    except Exception:
+    except Exception as exc:
+        result["observation_error"] = exc.code if isinstance(exc, AuaError) else "read_failed"
         result["note"] = (
             "Browser context changed. The new page could not be read. "
             "Discard prior ids and check the active page before continuing."
@@ -5762,6 +5765,7 @@ def build_server(
             changed_context = name == "browser_proxy" or (
                 name == "browser_pages" and args_in.get("action") in ("select", "close")
             )
+            context_started_ms = int(time.time() * 1000) if changed_context else None
             try:
                 payload = _dispatch(engine, name, args_in)
             finally:
@@ -5769,10 +5773,10 @@ def build_server(
                     engine._prefetch.invalidate()
                     engine._invalidate_cache()
             if (
-                changed_context and profile is ToolProfile.compact
+                context_started_ms is not None and profile is ToolProfile.compact
                 and isinstance(payload, dict) and payload.get("ok")
             ):
-                _observe_context_change(engine, payload)
+                _observe_context_change(engine, payload, since_ms=context_started_ms)
             payload = _fold_action_until(engine, name, args_in, payload)
             payload = prepare_response(payload)
             if isinstance(payload, dict):

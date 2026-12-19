@@ -26,6 +26,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Combined web clicks and checks use one tree per poll, without writing
+  intermediate screenshots or exposing temporary handles. Mismatch advice
+  skips fields from the original form. MCP page and proxy changes report
+  diagnostics for the new action only.
 - Busy regions and in-progress saves keep a wait open. A confirmation
   arriving on the final read replaces an earlier mismatch verdict within
   the wait budget, without repeating the action.

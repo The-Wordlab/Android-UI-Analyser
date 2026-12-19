@@ -190,3 +190,39 @@ def test_verified_action_samples_early_only_for_direct_default_poll(
         )
     assert result.await_outcome == "satisfied"
     assert intervals == [expected]
+
+
+def test_direct_action_uses_one_probe_per_poll_and_only_publishes_the_final_screen(monkeypatch):
+    from test_action_arrival_mismatch import _observation, _seed_action_baseline
+
+    device = FakeDevice()
+    cfg = make_config(memory={"enabled": False}, lease={"enabled": False})
+    with closing(Engine(cfg, device=device)) as engine:
+        monkeypatch.setattr(engine.platform, "direct_arrival_wait", True)
+        _seed_action_baseline(engine)
+        names = iter(["Saving", "Receipt"])
+        samples = []
+        calls = []
+        original = engine.analyze
+
+        def sampled(*args, **kwargs):
+            sample = _observation(title=next(names))
+            samples.append(sample)
+            return sample.elements, sample.screen.package, sample.screen.activity, ""
+
+        def analyze(**kwargs):
+            calls.append(kwargs)
+            return original(**kwargs)
+
+        monkeypatch.setattr(engine, "_capture_hierarchy", sampled)
+        monkeypatch.setattr(engine, "analyze", analyze)
+        monkeypatch.setattr(device, "find_text", lambda *a, **k: pytest.fail("second UI probe"))
+        monkeypatch.setattr(device, "find_texts", lambda *a, **k: pytest.fail("second batch"))
+        monkeypatch.setattr(engine, "_analyze_post_action", lambda *a, **kw: samples[-1])
+        result = engine.await_predicate(
+            "text:Receipt,!text:Saving", observe=True, adopt_action=True,
+            rich_ui=False, with_image=False, timeout_ms=1000,
+        )
+        assert result.ok and result.await_outcome == "satisfied"
+        assert len(samples) == 2 and not calls
+        assert result.observation.elements[0].text == "Receipt"
