@@ -29,6 +29,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Web flows with a new positive arrival after their final targeted click
+  wait directly for that result. A confirmation already on the source
+  page keeps normal settling. Compact results put arrival evidence first
+  and avoid suggesting unchanged navigation controls after route changes.
 - Recorded flows preserve a freshly verified action condition even on a
   named page. A duplicate-only OCR read now matches a fresh hierarchy
   preview. New visual content still changes the page fingerprint.

@@ -188,6 +188,11 @@ def _first(data: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 def prioritize_action(data: dict[str, Any]) -> dict[str, Any]:
     """Put the decision before a potentially very large element list, without reordering ids."""
+    if "flow" in data and "arrival_verified" in data:
+        return _first(
+            data, "ok", "flow", "arrival_verified", "arrival_status", "browser_issues",
+            "new_controls", "steps_run", "final_screen", "arrival_screen", "arrival",
+        )
     if "action" not in data or not ("observation_contract" in data or "observation" in data):
         return data
     result = _first(

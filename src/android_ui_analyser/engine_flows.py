@@ -16,9 +16,11 @@ import shlex
 import time
 from collections.abc import Sequence
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from .action_wait import checking_dispatched_action
 from .assertions import evaluate_order
 from .engine_support import (
     _ASSIST_MAX_STEPS,
@@ -39,7 +41,7 @@ from .memory import (
     route_step_risks,
     step_display,
 )
-from .schema import ActionResult, AnalyzeResult
+from .schema import ActionResult, AnalyzeResult, MatchMode, Source
 from .selectors import _match_step
 
 if TYPE_CHECKING:
@@ -66,6 +68,30 @@ class _ResolvedFlowPlan(NamedTuple):
     flow_graph: dict[tuple[str | None, str], _ResolvedFlowNode]
     flags: dict[int, _ResolvedFlagsResource]
     cassettes: dict[int, _ResolvedCassetteResource]
+
+
+@dataclass
+class _TerminalArrival:
+    """One flow's terminal click can own the otherwise separate arrival wait."""
+
+    predicate: str | None
+    observation: ActionResult | None = None
+
+    def can_verify(self, engine: Engine, before: AnalyzeResult) -> bool:
+        if not self.predicate or not engine.platform.direct_arrival_wait:
+            return False
+        terms = _parse_await_terms(self.predicate, require_positive=True)
+        if not all(term.by in {"text", "desc", "rid"} for term in terms):
+            return False
+        # A match already on the source page could acknowledge the wrong
+        # screen before navigation begins. Keep normal settling in that case.
+        prior = engine._await_terms_on_observation(
+            terms, [], before, mode=MatchMode.contains, ignore_case=False
+        )
+        return any(
+            not term.negated and not row["present"]
+            for term, row in zip(terms, prior, strict=True)
+        )
 
 
 #: Leading flow steps that leave the flow's own app dead and the device on the launcher. A flow
@@ -789,6 +815,7 @@ def _run_steps(
     allow_unsafe_route_effects: bool = True,
     flow_plan: _ResolvedFlowPlan | None = None,
     flow_artifacts: Any | None = None,
+    terminal: _TerminalArrival | None = None,
 ) -> tuple[StepFailure | None, AnalyzeResult]:
     """Execute *steps* with selector matching, settle waits, and re-perception.
 
@@ -898,7 +925,27 @@ def _run_steps(
                 el = _match_step(res.elements, s)
             if el is None:
                 return StepFailure("element_not_found", i, s), res
-            if kind == "tap":
+            if (
+                kind == "tap" and i + 1 == len(steps) and terminal is not None
+                and terminal.predicate and el.source == Source.hierarchy
+                and self.platform.supports("ui.target_tap") and terminal.can_verify(self, res)
+            ):
+                action = self.tap(el.id, observe=True, _await_arrival=True)
+                if not action.ok:
+                    return StepFailure("tap_failed", i, s), action.observation or res
+                with checking_dispatched_action(terminal.predicate):
+                    checked = self.await_predicate(
+                        terminal.predicate, timeout_ms=30_000, observe=True, adopt_action=True
+                    )
+                    terminal.observation = checked
+                    if checked.observation is not None:
+                        res = checked.observation
+                    else:
+                        # The action ran. Never expose the source controls as
+                        # its destination or dispatch it again after a timeout.
+                        res = self.analyze(source="hierarchy", with_ocr=False, no_cache=True)
+                reanalyze = False
+            elif kind == "tap":
                 self.tap(el.id, observe=False)
             elif kind == "long-press":
                 self.long_press(el.id, observe=False)
@@ -1238,9 +1285,11 @@ def _run_steps(
                 return StepFailure("route_unknown", i, s), res
             sub, sub_dir, _source_id, sub_steps = node
             nested_executed: list[dict[str, Any]] = []
+            sub_arrival = _TerminalArrival(sub.arrival)
             subfail, res = self._execute_flow_steps(
                 sub,
                 sub_steps,
+                terminal=sub_arrival,
                 res=res,
                 allow_destructive=allow_destructive,
                 scroll_fallback=scroll_fallback,
@@ -1271,7 +1320,7 @@ def _run_steps(
             if subfail is not None:
                 return StepFailure(subfail.code, i, s, subfail.detail), res
             arrival_verified, arrival_code, res, _arrival_evidence = (
-                self._flow_arrival_evidence(sub, res)
+                self._flow_arrival_evidence(sub, res, checked=sub_arrival.observation)
             )
             if arrival_verified is False:
                 return StepFailure(arrival_code or "arrival_unverified", i, s), res
@@ -1763,6 +1812,7 @@ def _execute_flow_steps(
     steps: list[RouteStep],
     *,
     res: AnalyzeResult,
+    terminal: _TerminalArrival,
     allow_destructive: bool,
     scroll_fallback: bool,
     flow_depth: int,
@@ -1782,6 +1832,7 @@ def _execute_flow_steps(
         chunk_executed: list[dict[str, Any]] = []
         failure, latest = self._run_steps(
             chunk,
+            terminal=terminal if start + len(chunk) == len(steps) else None,
             origin_package=flow.app,
             allow_destructive=allow_destructive,
             allow_goto_steps=True,
@@ -1837,6 +1888,8 @@ def _flow_arrival_evidence(
     self: Engine,
     flow: Any,
     res: AnalyzeResult,
+    *,
+    checked: ActionResult | None = None,
 ) -> tuple[bool | None, str | None, AnalyzeResult, dict[str, Any]]:
     """Verify every declared arrival condition against one terminal observation.
 
@@ -1850,16 +1903,24 @@ def _flow_arrival_evidence(
     terminal = res
     terminal_is_fresh = False
     if flow.arrival:
-        arrival = self.await_predicate(
+        arrival = checked if checked is not None else self.await_predicate(
             flow.arrival,
             timeout_ms=30_000,
             poll_ms=300,
             observe=True,
         )
-        evidence["arrival"] = arrival.model_dump(mode="json")
-        predicate_ok = arrival.ok
-        if not arrival.ok:
-            predicate_code = f"arrival_{arrival.await_outcome or 'unverified'}"
+        proof = arrival.model_dump(mode="json")
+        if checked is not None:
+            from .observation_contract import build_observation_contract
+
+            proof["observation_contract"] = build_observation_contract(proof, command="flow_run")
+        evidence["arrival"] = proof
+        predicate_ok = arrival.ok and (checked is None or arrival.observation is not None)
+        if not predicate_ok:
+            predicate_code = (
+                "arrival_unverified" if arrival.ok
+                else f"arrival_{arrival.await_outcome or 'unverified'}"
+            )
         # When a legacy predicate and mapped screen are both present, this exact folded
         # observation is the screen proof too.  Checking the earlier last-step frame would
         # combine two different moments and could accept a transient destination.
@@ -2239,6 +2300,8 @@ def flow_run(
         )
     executed: list[dict[str, Any]] = []
 
+    terminal = _TerminalArrival(flow.arrival)
+
     def _exec(
         slice_start: int, res_in: AnalyzeResult | None
     ) -> tuple[Any, AnalyzeResult, int | None]:
@@ -2249,6 +2312,7 @@ def flow_run(
         f, r = self._execute_flow_steps(
             flow,
             steps[slice_start:],
+            terminal=terminal,
             res=res_in,
             allow_destructive=allow_destructive,
             scroll_fallback=True,
@@ -2324,6 +2388,7 @@ def flow_run(
     arrival_verified, arrival_code, res, arrival_evidence = self._flow_arrival_evidence(
         flow,
         res,
+        checked=terminal.observation,
     )
     out = {
         "ok": True,

@@ -896,3 +896,66 @@ def test_failed_readback_after_a_web_click_never_claims_arrival(tmp_path, failur
         assert sum(row[0] == "click" for row in connection.calls) == 1
     finally:
         engine.close()
+
+
+@pytest.mark.parametrize("already_visible", [False, True])
+def test_web_flow_terminal_click_uses_one_fresh_arrival(tmp_path, monkeypatch, already_visible):
+    from android_ui_analyser.agent_compact import compact_result
+    from android_ui_analyser.schema import publish_ids
+
+    class Connection(FakeConnection):
+        arrived = False
+
+        def diagnostics(self, *, limit, kinds, since_ms):
+            return {"ok": True, "events": []}
+
+        def snapshot(self):
+            before = "Details ready" if already_visible else "Ready"
+            screen = super().snapshot().replace("Web fixture", before)
+            if self.arrived:
+                return (
+                    super().snapshot().replace("Web fixture", "Details ready")
+                    .replace("Continue", "Review details").replace("submit", "review")
+                )
+            return screen
+
+        def click(self, x, y):
+            super().click(x, y)
+            self.arrived = True
+
+    conn = Connection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    settles = []
+    waits = []
+    real_wait = engine.await_predicate
+
+    def wait(*args, **kwargs):
+        waits.append(kwargs.get("adopt_action", False))
+        return real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "wait_stable", lambda **kw: settles.append(kw))
+    monkeypatch.setattr(engine, "await_predicate", wait)
+    try:
+        result = engine.flow_run(yaml="""
+name: open_details
+app: example.test
+arrival: text:Details ready
+steps:
+  - tap: {id: submit}
+""")
+        assert result["ok"] and result["arrival_verified"]
+        assert bool(settles) == already_visible
+        assert waits == [not already_visible]
+        assert [c for c in conn.calls if c[0] == "target"] == [("target", "submit")]
+        compact = compact_result(publish_ids(result))
+        assert list(compact).index("arrival_verified") < list(compact).index("elements")
+        control = next(row for row in compact["elements"] if row.get("text") == "Review details")
+        assert control["id"].startswith("el:")
+        if not already_visible:
+            assert compact["arrival"]["observation_contract"]["reusable"]
+            assert compact["arrival"]["observation"]["elements_ref"] == "#/elements"
+            assert compact["new_controls"][0]["id"] == control["id"]
+        assert engine.tap(control["id"], observe=False).ok
+        assert ("target", "review") in conn.calls
+    finally:
+        engine.close()

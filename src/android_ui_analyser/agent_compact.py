@@ -92,6 +92,10 @@ def _new_controls(
     # A passive loading poll may already have seen the destination. In that case
     # element_diff compares two post-action trees, whereas change spans the click.
     labels_added = set(change.get("text_added") or []) if isinstance(change, dict) else set()
+    if isinstance(change, dict) and change.get("activity_changed"):
+        # A new route can replace every handle, including the unchanged
+        # header and sidebar. Only changed labels are evidence of new UI.
+        added.clear()
     if not added and not labels_added:
         return []
     rows = [r for r in frame.get("elements", []) if isinstance(r, dict)]
@@ -112,7 +116,8 @@ def _new_controls(
         ):
             continue
         counts[label.casefold()] += 1
-    controls = []
+    controls: list[dict[str, str]] = []
+    other_controls: list[dict[str, str]] = []
     for row, label in zip(rows, labels, strict=True):
         key = row.get("id")
         if (
@@ -124,10 +129,12 @@ def _new_controls(
             and row.get("id_reusable", True) and not row.get("password")
             and 0 < len(label) <= 80 and counts[label.casefold()] == 1
         ):
-            controls.append({"id": key, "label": label})
+            bucket = controls if label in labels_added else other_controls
+            if len(bucket) < 4:
+                bucket.append({"id": key, "label": label})
             if len(controls) == 4:
                 break
-    return controls
+    return (controls + other_controls)[:4]
 
 
 def _action_context(result: dict[str, Any]) -> None:
@@ -190,12 +197,18 @@ def compact_result(data: dict[str, Any]) -> dict[str, Any]:
     if isinstance(arrival, dict) and isinstance(arrival.get("observation"), dict):
         proof = {k: v for k, v in arrival.items() if v is not None}
         frame = _frame(arrival["observation"])
+        proof["observation"] = frame
         if frame.get("elements") and frame["elements"] == result.get("elements"):
+            if result.get("arrival_verified") and proof.get("observation_contract"):
+                _action_context(proof)
+                _trim_verified_action(proof)
+                for field in ("new_controls", "browser_issues"):
+                    if field in proof:
+                        result[field] = proof.pop(field)
             # Only share identical published rows, never substitute a stale frame.
             del frame["elements"]
             frame["elements_ref"] = "#/elements"
-        proof["observation"] = frame
-        result["arrival"] = proof
+        result["arrival"] = prioritize_action(proof)
     result.pop("caller", None)
     result.pop("relevant_capabilities", None)
     progress = data.get("goal_progress")

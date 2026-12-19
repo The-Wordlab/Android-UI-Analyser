@@ -240,6 +240,28 @@ def test_compact_results_keep_ambiguity_state_and_negative_evidence():
     assert compact_result({"ok": False, "error": {"result": data}})["error"]["result"] == data
 
 
+def test_route_change_does_not_make_old_navigation_controls_new():
+    from android_ui_analyser.agent_compact import compact_result
+
+    labels = ["Home", "Catalog", "Help", "Profile", "Review details"]
+    elements = [
+        {"id": f"el:{i}", "clickable": True, "text": label}
+        for i, label in enumerate(labels)
+    ]
+    data = {
+        "action": "tap", "ok": True,
+        "change": {"activity_changed": True, "text_added": ["Review details"]},
+        "observation_contract": {"readiness": "ready", "reusable": True, "evidence_fresh": True},
+        "observation": {
+            "elements": elements,
+            "meta": {"element_diff": {"added": [row["id"] for row in elements]}},
+        },
+    }
+    assert compact_result(data)["new_controls"] == [{"id": "el:4", "label": "Review details"}]
+    data["change"]["activity_changed"] = False
+    assert compact_result(data)["new_controls"][0]["id"] == "el:4"
+
+
 def test_compact_action_leads_with_the_verdict_and_only_unambiguous_new_controls():
     from android_ui_analyser.agent_compact import compact_result
 
