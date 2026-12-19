@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- The warm daemon honors explicit capture, screenshot, OCR, logging, memory
+  and timing settings from `--config` and profiles. A different configuration
+  can no longer silently inherit a previous session's observation settings.
+
 ## [0.63.0] - 2026-12-19
 
 ### Added

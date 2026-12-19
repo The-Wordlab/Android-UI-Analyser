@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import wave
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,6 +50,7 @@ from .leases import _worker_scope
 from .platforms.identity import LEGACY_PLATFORM, TargetRef
 from .platforms.options_transport import (
     PLATFORM_ENV_PREFIX,
+    encode_platform_options,
     platform_options_fingerprint,
     read_platform_options_fd,
     selected_platform_options,
@@ -200,6 +202,38 @@ def _read_platform_options_fd(fd: int) -> dict[str, Any]:
     return read_platform_options_fd(fd, consumer="daemon")
 
 
+# Session defaults that affect evidence, timing and what the engine persists.
+# This deliberately excludes model credentials, profiles, other platforms,
+# device identity and policy (which has its own transport).
+_OBSERVATION_SECTIONS = {
+    "capture", "detection", "logs", "memory", "network", "ocr", "output",
+    "perception", "perf", "routing", "timeouts",
+}
+
+
+def _observation_settings(config: Config) -> dict[str, Any]:
+    settings = config.model_dump(mode="json", include=_OBSERVATION_SECTIONS)
+    settings.update(config._session_defaults)
+    return settings
+
+
+@cache
+def _default_observation_settings() -> dict[str, Any]:
+    from .config import Config
+
+    return _observation_settings(Config())
+
+
+def _with_observation_settings(config: Config, fd: int) -> Config:
+    """Replace whole sections so child discovery cannot re-enable capture or OCR."""
+    from .config import Config
+
+    settings = read_platform_options_fd(fd, consumer="observation settings")
+    if settings.keys() != _OBSERVATION_SECTIONS:
+        raise UsageError("invalid daemon observation settings")
+    return Config.model_validate({**config.model_dump(), **settings})
+
+
 def policy_config_fingerprint(config: Config) -> str:
     """Opaque identity for the policy config transported to a detached daemon.
 
@@ -226,15 +260,20 @@ def runtime_config_fingerprint(config: Config) -> str:
 
     platform = effective_platform(config)
 
+    # Keep an unconfigured adapter independent of the local HMAC key. A cache
+    # prune must not make a default target unreachable.
+    identity: dict[str, Any] = {}
+    if options := _selected_platform_options(config, platform):
+        identity["adapter"] = options
+    settings = _observation_settings(config)
+    if settings != _default_observation_settings():
+        identity["observation"] = settings
     payload = json.dumps(
         {
             "cache_dir": str(Path(config.cache.dir).expanduser().resolve()),
             "lease_registry_dir": str(Path(config.lease.registry_dir).expanduser().resolve()),
             "platform": platform,
-            "platform_options": platform_options_fingerprint(
-                _selected_platform_options(config, platform),
-                key_dir=config.cache.dir,
-            ),
+            "runtime": platform_options_fingerprint(identity, key_dir=config.cache.dir),
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -2021,11 +2060,18 @@ def start(
         # inspected in diagnostics, and Config deliberately tolerates/masks an accidentally
         # pasted literal secret. An anonymous inherited file has no pathname to retain, and the
         # child receives the exact selected option tree before constructing its adapter.
-        with tempfile.TemporaryFile(mode="w+b") as platform_options:
+        with (
+            tempfile.TemporaryFile(mode="w+b") as platform_options,
+            tempfile.TemporaryFile(mode="w+b") as observation,
+        ):
             platform_options.write(_platform_options_payload(config, platform_name))
             platform_options.seek(0)
             options_fd = platform_options.fileno()
             cmd += ["--platform-options-fd", str(options_fd)]
+            observation.write(encode_platform_options(_observation_settings(config)))
+            observation.seek(0)
+            settings_fd = observation.fileno()
+            cmd += ["--observation-settings-fd", str(settings_fd)]
             proc = subprocess.Popen(
                 cmd,
                 stdout=log_fh,
@@ -2033,7 +2079,7 @@ def start(
                 env=_daemon_environment(config),
                 start_new_session=True,
                 close_fds=True,
-                pass_fds=(options_fd,),
+                pass_fds=(options_fd, settings_fd),
             )
     finally:
         log_fh.close()
@@ -2305,6 +2351,7 @@ if __name__ == "__main__":
         default=None,
         help=argparse.SUPPRESS,
     )
+    parser.add_argument("--observation-settings-fd", type=int, help=argparse.SUPPRESS)
     ns = parser.parse_args()
 
     # The parent redirects our stdout/stderr into daemon.log, but nothing ever configured a
@@ -2322,6 +2369,11 @@ if __name__ == "__main__":
     if ns.serial:
         overrides["device"]["serial"] = ns.serial
     cfg = load_config(cli_overrides=overrides)
+    if ns.observation_settings_fd is not None:
+        try:
+            cfg = _with_observation_settings(cfg, ns.observation_settings_fd)
+        except (UsageError, ValueError):
+            parser.error("invalid daemon observation settings")
     if ns.platform_options_fd is not None:
         try:
             transported_options = _read_platform_options_fd(ns.platform_options_fd)

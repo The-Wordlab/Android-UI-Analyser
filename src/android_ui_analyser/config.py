@@ -23,7 +23,7 @@ from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
 
 from .errors import ConfigError
 from .schema import OutputFormat, Tier
@@ -856,6 +856,11 @@ class ControllerCfg(BaseModel):
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # A one-call display/logging/timeout flag must not become the next browser's
+    # defaults, or replace a daemon that owns a live page. Only the affected
+    # sections are saved. Private attributes never appear in config dumps.
+    _session_defaults: dict[str, Any] = PrivateAttr(default_factory=dict)
+
     log_level: str = "warn"
     device: DeviceCfg = Field(default_factory=DeviceCfg)
     perception: PerceptionCfg = Field(default_factory=PerceptionCfg)
@@ -1147,11 +1152,18 @@ def load_config(
     merged = _deep_merge(merged, env_overrides(env))
 
     # CLI flag overrides (highest).
+    before_flags = merged
     if cli_overrides:
         merged = _deep_merge(merged, _prune_none(cli_overrides))
 
     try:
-        return Config.model_validate(merged)
+        config = Config.model_validate(merged)
+        overridden = {"output", "logs", "timeouts"}.intersection(cli_overrides or {})
+        if overridden:
+            config._session_defaults = Config.model_validate(before_flags).model_dump(
+                mode="json", include=overridden
+            )
+        return config
     except ValidationError as exc:
         first = exc.errors()[0]
         loc = ".".join(str(p) for p in first.get("loc", ()))

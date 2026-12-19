@@ -1081,6 +1081,9 @@ def test_daemon_start_passes_selected_platform_options_only_through_private_fd(
         captured["env"] = kwargs["env"]
         options_fd = int(command[command.index("--platform-options-fd") + 1])
         captured["options"] = json.loads(os.pread(options_fd, 1_048_576, 0))
+        settings_fd = int(command[command.index("--observation-settings-fd") + 1])
+        captured["settings"] = json.loads(os.pread(settings_fd, 1_048_576, 0))
+        assert kwargs["pass_fds"] == (options_fd, settings_fd)
         captured["pass_fds"] = kwargs["pass_fds"]
         return FakeProcess()
 
@@ -1093,7 +1096,9 @@ def test_daemon_start_passes_selected_platform_options_only_through_private_fd(
 
     assert result["status"] == "started"
     assert captured["options"] == config.platform_options()
-    assert len(captured["pass_fds"]) == 1
+    assert captured["settings"] == daemon_mod._observation_settings(config)
+    assert "literal-private-value" not in json.dumps(captured["settings"])
+    assert "models" not in captured["settings"]
     visible_transport = json.dumps(
         {"command": captured["command"], "env": captured["env"]}, sort_keys=True
     )
