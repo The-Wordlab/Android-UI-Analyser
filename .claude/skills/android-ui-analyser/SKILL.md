@@ -27,7 +27,7 @@ in `--config PATH`. MCP `session_start` cannot switch an active session.
   Approved attachment only (no browser download) via `existing-chrome` (Playwright
   Extension) or `existing-cdp`. Both exclusive. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
-  (MCP `id`). Earlier: `page-up`.
+  (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 
 ## Operating loop
 

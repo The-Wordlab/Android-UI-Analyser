@@ -626,16 +626,13 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
     ),
     (
         "Wait on the backend when the screen cannot tell you",
-        "`await` / `--until` terms are not limited to what is drawn. `net:<[METHOD ]PATH[=STATUS]>` "
-        "waits for a completed HTTP exchange (`net:POST /v1/chat`, `net:/v1/chat=200`) — "
-        "mitmproxy's response hook fires at *stream completion*, so it is the honest signal for a "
-        "streamed chat turn; it needs `aua proxy start` running. `log:<substring>` matches logcat "
-        "since the wait began and needs no proxy, but is only as good as what the app logs. "
-        'Terms are ANDed, so `--until "net:POST /v1/chat,text:x ="` reads as *the backend '
-        "replied and the screen shows it* — which matters because a streamed LaTeX answer reaches "
-        "the hierarchy as U+FFFD, so no `text:` term alone can confirm it arrived. Both take a "
-        "baseline when the wait starts, so the previous turn's response can never satisfy this "
-        "one. Still not network idle: this app never is.",
+        "Combine `--until 'net:POST /drafts=201,text:Saved'` with the click when a confirmation "
+        "may already be visible. Both terms must match. `net:<[METHOD ]PATH[=STATUS]>` checks "
+        "a completed HTTP exchange. Match a distinct path since paths use substring matching. "
+        "On web, the request must start during the action and its response body must finish. "
+        "Web `log:<substring>` checks console messages, page errors and failed requests. "
+        "Both work without a proxy. On Android, start `aua proxy start` for `net:` and use "
+        "`log:` for logcat. For a streamed response, allow time for the stream to finish.",
     ),
     (
         "Test a backend the way the app calls it, with no device",
@@ -2407,7 +2404,7 @@ in `--config PATH`. MCP `session_start` cannot switch an active session.
   Approved attachment only (no browser download) via `existing-chrome` (Playwright
   Extension) or `existing-cdp`. Both exclusive. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
-  (MCP `id`). Earlier: `page-up`.
+  (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 
 ## Operating loop
 

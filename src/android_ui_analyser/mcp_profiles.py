@@ -68,7 +68,8 @@ WEB_INSTRUCTIONS = (
     "Use its recommended_call when available. Analyzed actions already return a fresh "
     "observation and element ids: do not follow them with analyze_screen unless you need "
     "a different view. Put semantic arrival terms in until to fold verification into the "
-    "action; include at least one positive arrival term. Use phase_done on the next call "
+    "action. For repeated saves use the actual path and status, e.g. "
+    "until='net:POST /drafts=201,text:Saved'. Use phase_done on the next call "
     "to acknowledge a goal checkpoint without an extra round trip. Use browser_pages "
     "for tabs/popups and frames, browser_logs for console/page/network diagnostics, and "
     "browser_network/browser_cors/browser_proxy/browser_har/browser_mock for browser "
@@ -95,9 +96,10 @@ COMPACT_WEB_TOOLS = frozenset({
 
 COMPACT_INSTRUCTIONS = (
     "Start once with session_start(platform='web', url=..., goal=...). Prefer verified goto "
-    "or flow_run. Use a unique id with until='text:Saved,!text:Saving' for a new outcome. "
-    "Only observation_contract.readiness=ready confirms arrival. Use change, new_controls "
-    "and fresh ids without analyze_screen. Never replay uncertain input. Scroll page-down "
+    "or flow_run. Use a unique id and until='text:Saved,!text:Saving'. For repeats include "
+    "the actual request, e.g. 'net:POST /drafts=201,text:Saved'. Only observation_contract."
+    "readiness=ready confirms arrival. Reuse change, new_controls and fresh ids without "
+    "analyze_screen. Never replay uncertain input. Scroll page-down "
     "for later rows, id for a panel. Check browser_issues before browser_logs. Proxy changes "
     "restart the context. Storage values and unsafe actions need approval. Omitted flags "
     "default false except enabled. Pass phase_done on the next call. End with session_finish."
