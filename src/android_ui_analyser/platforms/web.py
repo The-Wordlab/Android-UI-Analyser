@@ -136,7 +136,7 @@ class WebPlatform(PlatformAdapter):
         self._uses_default_launcher = launcher is None
         self._runtimes: dict[str, WebRuntime] = {}
         self._initial_url: str | None = None
-        self._desktop_fallback = False
+        self._desktop_fallback: bool | None = None
         self._diagnostic_marks: dict[tuple[str, str], int] = {}
 
     def _connection_mode(self) -> str:
@@ -165,7 +165,7 @@ class WebPlatform(PlatformAdapter):
         return super().supports(key)
 
     @contextlib.contextmanager
-    def initial_link(self, uri: str, *, desktop_fallback: bool = False) -> Iterator[None]:
+    def initial_link(self, uri: str, *, desktop_fallback: bool | None = None) -> Iterator[None]:
         """Use the requested URL on first attach without changing the warm daemon identity."""
         if not self.supports("session.initial_link"):
             raise UsageError("The initial link requires an existing Chrome connection.")
@@ -177,7 +177,7 @@ class WebPlatform(PlatformAdapter):
             yield
         finally:
             self._initial_url = None
-            self._desktop_fallback = False
+            self._desktop_fallback = None
 
     def validate_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
         known = {

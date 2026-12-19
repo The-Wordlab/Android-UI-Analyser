@@ -11,6 +11,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- Local Chrome sessions now use existing Mac Accessibility permission automatically
+  to recover the same tab after debugger loss. No extra flag or permission prompt
+  is needed. Use `--no-desktop-fallback` or MCP `desktop_fallback=false` to opt out.
+  Isolated browsers and remote sessions stay unchanged.
+
 ## [0.66.0] - 2026-12-19
 
 ### Added

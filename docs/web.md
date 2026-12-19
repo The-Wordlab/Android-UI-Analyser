@@ -315,8 +315,11 @@ entry for the original document and its time origin in Playwright's isolated scr
 An identical URL by itself is insufficient. AuA discards old element handles
 and can repeat a passive read on the recovered page.
 
-On macOS, get separate user approval for Accessibility and add `--desktop-fallback`
-to the opening command (local MCP `desktop_fallback=true`). This keeps the tab visible.
+Local Chrome sessions on macOS automatically use existing Accessibility permission.
+AuA keeps its tab visible in this mode. It never prompts for or changes OS permissions.
+Without that permission, Chrome still works through the extension. To keep the
+session browser-only, use `--no-desktop-fallback` (local MCP `desktop_fallback=false`).
+Use `--desktop-fallback` (`desktop_fallback=true`) only to require the permission at startup.
 If a new frame coincides with debugger loss after a click, AuA can return controls
 from the original Chrome window and web area. It checks their identity and address
 again before each read. A new, explicit click can press a verified Close, Cancel or

@@ -4130,9 +4130,9 @@ def hide_keyboard(
 def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     ctx: typer.Context,
     uri: str = typer.Argument(..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome."),
-    desktop_fallback: bool = typer.Option(
-        False, "--desktop-fallback",
-        help="With permission, start Chrome in front and use Mac Accessibility if the tab drops.",
+    desktop_fallback: bool | None = typer.Option(
+        None, "--desktop-fallback/--no-desktop-fallback",
+        help="Chrome automatically uses existing Mac Accessibility permission. Require it or opt out.",
     ),
     app_pkg: str | None = typer.Option(
         None,
@@ -4170,8 +4170,8 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     """
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
-        if desktop_fallback and not _opts(ctx).chrome:
-            raise UsageError("--desktop-fallback requires --platform chrome and Mac approval.")
+        if desktop_fallback is not None and not _opts(ctx).chrome:
+            raise UsageError("The fallback option requires --platform chrome.")
         if _opts(ctx).chrome:
             from . import leases
             from .platforms.web import chrome_destination
@@ -4201,10 +4201,10 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
                         result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
                 _emit(result, fmt)
                 return
-            if desktop_fallback:
+            if desktop_fallback is not None:
                 raise UsageError(
-                    "Desktop access can be enabled only when starting the approved session.",
-                    hint="Omit --desktop-fallback to keep the current session's access.",
+                    "Choose the fallback setting at session start.",
+                    hint="Omit the flag for subsequent pages.",
                 )
         else:
             destination = uri
@@ -4544,9 +4544,9 @@ def session_start_cmd(
     ctx: typer.Context,
     goal: str = typer.Option(..., "--goal", help="The end-to-end verification goal."),
     url: str | None = typer.Option(None, "--url", help="Initial URL for --platform chrome."),
-    desktop_fallback: bool = typer.Option(
-        False, "--desktop-fallback",
-        help="With permission, start Chrome in front and use Mac Accessibility if the tab drops.",
+    desktop_fallback: bool | None = typer.Option(
+        None, "--desktop-fallback/--no-desktop-fallback",
+        help="Chrome automatically uses existing Mac Accessibility permission. Require it or opt out.",
     ),
     contract: Path | None = typer.Option(
         None,
@@ -4687,8 +4687,8 @@ def session_start_cmd(
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         initial: dict[str, Any] = {}
-        if desktop_fallback and not url:
-            raise UsageError("--desktop-fallback requires --platform chrome and --url.")
+        if desktop_fallback is not None and not url:
+            raise UsageError("The fallback option requires --platform chrome and --url.")
         if url is not None:
             if not _opts(ctx).chrome:
                 raise UsageError("--url requires --platform chrome.")

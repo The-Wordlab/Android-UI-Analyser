@@ -28,8 +28,8 @@ MCP `session_start` cannot switch mid-session.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved: `aua --platform chrome open-and-analyze URL` (MCP `platform="chrome"`). Playwright
   Extension (`existing-chrome`) or `existing-cdp`, exclusive, no browser download.
-  Separate Mac approval: `--desktop-fallback` (`desktop_fallback=true`) for reads/dialog
-  dismissal after detach. MCP `--tool-profile web-compact`.
+  Mac fallback is automatic with existing Accessibility permission. Use the returned
+  screen after a disconnect. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
   (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 

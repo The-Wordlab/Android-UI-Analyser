@@ -239,7 +239,7 @@ class PlatformAdapter(ABC):
         """Connect to a target, or choose the sole available target."""
 
     def initial_link(
-        self, uri: str, *, desktop_fallback: bool = False,
+        self, uri: str, *, desktop_fallback: bool | None = None,
     ) -> contextlib.AbstractContextManager[None]:
         """Supply a destination for one session bootstrap, never as durable target config."""
         raise UnsupportedPlatformCapabilityError(self.name, "session.initial_link")

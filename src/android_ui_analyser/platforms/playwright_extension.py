@@ -18,7 +18,7 @@ from urllib.parse import quote
 from .. import DISPLAY_NAME, read_budget
 from ..errors import DeviceError, ScreenNotDrawnError, TargetChangedBeforeInput, TargetClosedError
 from ..schema import Element
-from .macos_tools import macos_fallback_hint
+from .macos_tools import macos_fallback_hint, remote_host
 from .web_bounded_reads import read, require_cancellable_driver
 from .web_cdp import CdpConnection
 from .web_extension_document import (
@@ -147,7 +147,22 @@ class PlaywrightExtensionOptions:
     attach_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
     click_timeout_ms: int = 1_800
-    desktop_fallback: bool = False
+    # None uses existing local permission. True requires it, False opts out.
+    desktop_fallback: bool | None = None
+
+
+def _chrome_fallback(requested: bool | None) -> ChromeFallback | None:
+    if requested is False:
+        return None
+    if requested is None and (sys.platform != "darwin" or remote_host()):
+        return None
+    try:
+        return ChromeFallback(ChromeAccess())
+    except DeviceError as exc:
+        if requested is True or exc.code not in {"web_desktop_missing", "web_desktop_permission"}:
+            raise
+        # A browser session must work without Accessibility. Never prompt for it.
+        return None
 
 
 class PlaywrightExtensionConnection(CdpConnection):
@@ -485,8 +500,7 @@ class PlaywrightExtensionConnection(CdpConnection):
                 "Chrome detached just after a frame appeared. The original tab may still be open.",
                 code="web_target_closed",
                 hint="The click may have succeeded. Do not repeat it. Verify the original tab "
-                "before session finish. With separate Mac Accessibility approval, start the next "
-                "Chrome session with --desktop-fallback (MCP desktop_fallback=true).",
+                "before session finish. On Mac, the automatic fallback needs Accessibility.",
             )
         return TargetClosedError(
             "the Playwright Extension lost its target"
@@ -544,9 +558,8 @@ class PlaywrightExtensionLauncher:
             ) from None
 
         headers = extension_headers()
-        desktop = None
-        if options.desktop_fallback:
-            desktop = ChromeFallback(ChromeAccess())
+        desktop = _chrome_fallback(options.desktop_fallback)
+        if desktop is not None:
             headers["x-playwright-extension-background"] = "false"
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aua-web-extension")
 

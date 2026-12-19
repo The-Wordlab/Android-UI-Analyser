@@ -895,9 +895,9 @@ def session_start(self: Engine, *args: Any, **kwargs: Any) -> dict[str, Any]:
         # A link supplied by the caller belongs to this single startup.
         # The adapter opens it during connect, before the first observation.
         initial_link = kwargs.pop("_initial_link", None)
-        desktop_fallback = kwargs.pop("_desktop_fallback", False)
-        if type(desktop_fallback) is not bool or (desktop_fallback and not initial_link):
-            raise UsageError("Desktop fallback needs explicit approval and an initial URL.")
+        desktop_fallback = kwargs.pop("_desktop_fallback", None)
+        if desktop_fallback is not None and (type(desktop_fallback) is not bool or not initial_link):
+            raise UsageError("The Chrome fallback setting needs a boolean and an initial URL.")
         destination = (
             self.platform.adapter_capability("session.initial_link").initial_link(
                 initial_link, desktop_fallback=desktop_fallback,

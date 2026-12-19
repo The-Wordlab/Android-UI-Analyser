@@ -543,9 +543,8 @@ def _tool_definitions() -> list[types.Tool]:
             "desktop_fallback": {
                 "type": "boolean",
                 "description": (
-                    "Only with separate Mac approval. Opens local Chrome in front. "
-                    "If the debugger drops, read the same tab via Accessibility and "
-                    "press a verified dialog button on request. Never retries input."
+                    "Omit for automatic same-tab recovery using existing local Mac Accessibility "
+                    "permission. False disables it. True requires it. Never replays input."
                 ),
             },
         }
@@ -4090,12 +4089,12 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 str(args["until"]), int(args.get("until_timeout", 30000)),
                 int(args.get("until_poll", 500)),
             )
-        if args.get("desktop_fallback"):
-            if (args.get("platform") != "chrome" or args.get("desktop_fallback") is not True
+        if "desktop_fallback" in args:
+            if (args.get("platform") != "chrome" or type(args["desktop_fallback"]) is not bool
                     or not args.get("url") or os.environ.get(WORKSPACE_ENV)
                     or os.environ.get(PUBLIC_URL_ENV)):
                 raise UsageError("Desktop fallback requires approved local Chrome and a URL.")
-            start_kwargs.update(_initial_link=args["url"], _desktop_fallback=True)
+            start_kwargs.update(_initial_link=args["url"], _desktop_fallback=args["desktop_fallback"])
         for key in ("contract_yaml", "artifacts_dir", "evidence", "junit", "wait_for_lease_s"):
             if key in args:
                 start_kwargs[key] = args[key]
@@ -5803,9 +5802,9 @@ def build_server(
                     isError=True,
                 )
         start_args = arguments or {}
-        if name == "session_start" and start_args.get("desktop_fallback") and (
+        if name == "session_start" and "desktop_fallback" in start_args and (
             not desktop or start_args.get("platform") != "chrome"
-            or start_args["desktop_fallback"] is not True
+            or type(start_args["desktop_fallback"]) is not bool
         ):
             approval_error = UsageError("Desktop fallback requires approved local Chrome.")
             return types.CallToolResult(
