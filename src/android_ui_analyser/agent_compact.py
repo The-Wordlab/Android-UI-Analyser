@@ -89,8 +89,8 @@ def _new_controls(
     """Index a few unique additions. The complete ordered frame remains authoritative."""
     diff = meta.get("element_diff")
     added = set(diff.get("added") or []) if isinstance(diff, dict) else set()
-    # A passive loading poll may already have seen the destination. In that case
-    # element_diff compares two post-action trees, whereas change spans the click.
+    # A control can retain its id while gaining a new label. The change
+    # summary also works when differential tracking is disabled.
     labels_added = set(change.get("text_added") or []) if isinstance(change, dict) else set()
     if isinstance(change, dict) and change.get("activity_changed"):
         # A new route can replace every handle, including the unchanged

@@ -2261,11 +2261,10 @@ class Engine:
                 from . import imaging
 
                 self._pre_action_sig = imaging.frame_signature(self._screenshot(max_reuse_ms=40.0))
-        # Cheap tree fingerprint from the last analyze (no extra dump) — used to
-        # early-accept observe once the accessibility tree has moved and stabilised.
-        self._pre_action_tree_fp = self._tree_fingerprint()
-        # Same cache read, richer shape: what the result will diff against to say what changed.
-        self._pre_action_state = self._pre_action_snapshot()
+        # Settle and change reporting must start from the same cached frame.
+        cached = self._read_cache()
+        self._pre_action_tree_fp = self._tree_fingerprint(cached) if cached else None
+        self._pre_action_state = self._pre_action_snapshot(cached) if cached else None
         try:
             yield
         finally:
@@ -2276,7 +2275,7 @@ class Engine:
         if prefetch and (self.config.perf.prefetch or self.config.perf.predictive_prefetch):
             self._kick_hierarchy_prefetch()
 
-    def _pre_action_snapshot(self) -> dict[str, Any] | None:
+    def _pre_action_snapshot(self, cached: AnalyzeResult) -> dict[str, Any]:
         """What the screen was, cheaply, so the next result can say what *changed*.
 
         Observed need: an action reported that it dispatched, never what it did. The most reusable
@@ -2296,9 +2295,6 @@ class Engine:
         Every later action reuses the value the previous observation recorded, so a sequence pays
         once rather than per action.
         """
-        cached = self._read_cache()
-        if cached is None:
-            return None
         labels: list[str] = []
         rids: list[str] = []
         focused: ElementId | None = None
@@ -2314,6 +2310,7 @@ class Engine:
         app_context = self._last_app_context or self._read_app_context()
         return {
             "count": len(cached.elements),
+            "diff_elements": cached.elements if self.config.perf.differential else None,
             "focused": focused,
             "labels": labels,
             "rids": rids,
@@ -2358,9 +2355,9 @@ class Engine:
 
         return self._activity_string(self._read_app_context())
 
-    def _tree_fingerprint(self) -> tuple[str, ...] | None:
+    def _tree_fingerprint(self, cached: AnalyzeResult | None = None) -> tuple[str, ...] | None:
         """Stable-ish fingerprint of the last cached screen (rids + labels)."""
-        cached = self._read_cache()
+        cached = cached or self._read_cache()
         if cached is None:
             return None
         return _hierarchy_fingerprint(cached.elements) or None

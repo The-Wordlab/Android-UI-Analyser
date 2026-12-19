@@ -16,7 +16,6 @@ import shlex
 import threading
 import time
 from collections.abc import Callable, Sequence
-from copy import deepcopy
 from functools import partial, wraps
 from typing import TYPE_CHECKING, Any
 
@@ -1278,7 +1277,8 @@ def await_predicate(
         else None
     )
     mode = MatchMode(match)
-    action_baseline = deepcopy(self._action_observation_baseline) if adopt_action else None
+    # Read-only. _observe consumes the reference, leaving this snapshot intact.
+    action_baseline = self._action_observation_baseline if adopt_action else None
     positive_terms = [term for term in terms if not term.negated]
     # Which name a fully-held predicate earns. An absence-only predicate holding proves the
     # screen the caller left is gone; it says nothing about where it landed, and the two must

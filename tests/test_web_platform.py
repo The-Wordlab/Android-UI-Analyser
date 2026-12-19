@@ -433,6 +433,9 @@ def test_web_action_until_executes_once_and_returns_arrival(tmp_path, monkeypatc
         assert not settle_calls, "the arrival predicate already takes a fresh observation"
         assert payload["change"]["node_count_before"] == 3
         assert any(e.get("text") == "Arrived" for e in payload["observation"]["elements"])
+        summary = payload["action_diff_summary"]
+        assert summary["prev_count"] == 3 and summary["curr_count"] == 3
+        assert summary["changed"] or (summary["added"] and summary["removed"])
         diagnostics = payload["observation"]["meta"]["browser_diagnostics"]
         assert diagnostics["status"] == "ok", diagnostics
         assert diagnostics["scope"] == "action"
@@ -498,6 +501,42 @@ def test_plain_click_returns_the_confirmed_tree_without_older_prefetch(tmp_path,
         assert out.settle["via"] == "hierarchy" and "content_ms" not in out.settle
         assert not started
         assert sum(c[0] == "click" for c in conn.calls) == 1
+    finally:
+        engine.close()
+
+
+def test_element_diff_compares_the_click_with_its_final_frame_after_a_private_poll(
+    tmp_path, monkeypatch,
+):
+    class Connection(FakeConnection):
+        label = "Web fixture"
+
+        def snapshot(self):
+            return super().snapshot().replace("Web fixture", self.label)
+
+    conn = Connection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        first = engine.analyze(source="hierarchy", with_ocr=False)
+        poll = engine._await_rendered_destination
+
+        def progress(**kw):
+            conn.label = "Saving"
+            return {"via": "progress", "changed": True, "timeout": True}
+
+        def complete(*a, **kw):
+            conn.label = "Saved"
+            return poll(*a, **kw, poll_ms=1)
+
+        monkeypatch.setattr(engine, "_await_post_action_ready", progress)
+        monkeypatch.setattr(engine, "_await_rendered_destination", complete)
+        out = engine.tap(element_id=first.elements[-1].published_id, observe=True)
+        assert out.ok and out.arrival["state"] == "settled"
+        assert out.change["text_added"] == ["Saved"]
+        diff = out.observation.meta.element_diff
+        assert diff["added"] or diff["changed"]
+        assert out.action_diff_summary == engine._compact_action_diff(diff)
+        assert not out.observation.meta.unchanged
     finally:
         engine.close()
 

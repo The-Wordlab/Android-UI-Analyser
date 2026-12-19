@@ -732,6 +732,16 @@ def _observe(
                             f"{arrival_unready[1]} AUA already waited {content_wait_ms}ms "
                             "beyond the settle for content; none arrived."
                         )
+            # A private poll or OCR pass can already have read the final
+            # frame. Count changes from the same origin as the text delta.
+            origin = (before_state or {}).get("diff_elements")
+            if origin is not None:
+                from .perf import element_diff
+
+                diff = element_diff(origin, obs.elements)
+                obs.meta.element_diff = diff
+                if diff["added"] or diff["removed"] or diff["changed"]:
+                    obs.meta.unchanged = False
             result.observation = obs
             if change is not None and measured and scroll_evidence == "scroll-offset":
                 change["scroll_moved"] = True
