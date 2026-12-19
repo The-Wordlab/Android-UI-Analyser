@@ -270,6 +270,9 @@ static int exit_code_for_error(const char *resp) {
 }
 
 static void fallback_exec_aua(int argc, char **argv) {
+    const char *strict = getenv("AUA_FAST_REQUIRE_DAEMON");
+    if (strict && !strcmp(strict, "1"))
+        die("no warm route for this command; no action sent, check this session or use the full CLI");
     /* Rebuild argv with program name "aua". */
     char **nargv = calloc((size_t)argc + 1, sizeof(char *));
     if (!nargv) {
@@ -280,7 +283,7 @@ static void fallback_exec_aua(int argc, char **argv) {
         nargv[i] = argv[i];
     }
     if (argc > 1) {
-        const char *aliases[] = {"tap", "input", "key", "swipe", "wait"};
+        const char *aliases[] = {"tap", "click", "input", "key", "scroll", "swipe", "wait"};
         for (size_t i = 0; i < sizeof(aliases) / sizeof(*aliases); ++i) {
             if (!strcmp(argv[1], aliases[i])) {
                 nargv[1] = malloc(32);
@@ -297,6 +300,77 @@ static void fallback_exec_aua(int argc, char **argv) {
 
 static int streq(const char *a, const char *b) {
     return a && b && strcmp(a, b) == 0;
+}
+
+/* Parse only complete, unambiguous forms. Unknown options go to the CLI
+ * before connecting. Never drop a bound, assertion or gesture target. */
+static int decimal_arg(const char *s, long *out) {
+    if (!*s || strspn(s, "0123456789") != strlen(s)) return -1;
+    errno = 0;
+    *out = strtol(s, NULL, 10);
+    return errno || *out > INT_MAX ? -1 : 0;
+}
+
+static int action_target(const char *id, int scroll, char *target, size_t cap) {
+    int n;
+    if (!strncmp(id, "el:", 3) && id[3]) {
+        char handle[192];
+        if (json_escape(handle, sizeof(handle), id) != 0) return -1;
+        n = snprintf(target, cap, "\"selector\":{\"key\":%s},", handle);
+    } else {
+        long ordinal;
+        if (decimal_arg(id, &ordinal)) return -1;
+        n = snprintf(target, cap, "\"%s\":%ld,", scroll ? "from_id" : "element_id", ordinal);
+    }
+    return n >= 0 && (size_t)n < cap ? 0 : -1;
+}
+
+static int build_action(int argc, char **argv, char *buf, size_t cap) {
+    const char *name = argv[1], *cmd = NULL;
+    if (streq(name, "tap") || streq(name, "tap-and-analyze") ||
+        streq(name, "click") || streq(name, "click-and-analyze")) cmd = "tap";
+    else if (streq(name, "input") || streq(name, "input-and-analyze")) cmd = "input";
+    else if (streq(name, "key") || streq(name, "key-and-analyze")) cmd = "key";
+    else if (streq(name, "scroll") || streq(name, "scroll-and-analyze")) cmd = "scroll";
+    else return -1;
+    int input = streq(cmd, "input"), scroll = streq(cmd, "scroll");
+    int first_flag = input ? 4 : 3;
+    if (argc < first_flag || (input && argv[3][0] == '-')) return -1;
+    const char *anchor = NULL, *until = NULL;
+    long timeout = 0, poll = 0;
+    for (int i = first_flag; i < argc; i += 2) {
+        if (i + 1 >= argc) return -1;
+        const char *flag_name = argv[i], *value = argv[i + 1];
+        if (streq(flag_name, "--from") && scroll && !anchor) anchor = value;
+        else if (streq(flag_name, "--until") && !until) until = value;
+        else if (streq(flag_name, "--until-timeout") && !timeout) {
+            if (decimal_arg(value, &timeout) || !timeout) return -1;
+        } else if (streq(flag_name, "--until-poll") && !poll) {
+            if (decimal_arg(value, &poll) || !poll) return -1;
+        } else return -1;
+    }
+    if (!until && (timeout || poll)) return -1;
+
+    char target[256] = "", esc[4096], extra[4200] = "", verify[4300] = "";
+    if (streq(cmd, "tap") || input) anchor = argv[2];
+    if (anchor && action_target(anchor, scroll, target, sizeof(target))) return -1;
+    if (!streq(cmd, "tap")) {
+        const char *key = input ? "text" : scroll ? "direction" : "name";
+        if (json_escape(esc, sizeof(esc), argv[input ? 3 : 2]) != 0) return -1;
+        int n = snprintf(extra, sizeof(extra), "\"%s\":%s,", key, esc);
+        if (n < 0 || (size_t)n >= sizeof(extra)) return -1;
+    }
+    if (until) {
+        /* An older daemon cannot silently ignore the predicate and run a bare click. */
+        if (json_escape(esc, sizeof(esc), until) != 0) return -1;
+        int n = snprintf(verify, sizeof(verify),
+            ",\"until\":%s,\"until_timeout\":%ld,\"until_poll\":%ld,\"decorate_response\":true",
+            esc, timeout ? timeout : 30000L, poll ? poll : 500L);
+        if (n < 0 || (size_t)n >= sizeof(verify)) return -1;
+    }
+    int n = snprintf(buf, cap, "{\"cmd\":\"%s%s\",\"args\":{%s%s\"observe\":true}%s}",
+                     until ? "verify_" : "", cmd, target, extra, verify);
+    return n >= 0 && (size_t)n < cap ? 0 : -1;
 }
 
 /* Build daemon request JSON into buf. Returns 0 on success. */
@@ -330,39 +404,6 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
         snprintf(buf, cap, "{\"cmd\":\"has\",\"args\":{\"text\":%s}}", esc);
         return 0;
     }
-    int tap = streq(cmd, "tap") || streq(cmd, "tap-and-analyze");
-    int input = streq(cmd, "input") || streq(cmd, "input-and-analyze");
-    if ((tap && argc == 3) || (input && argc == 4 && argv[3][0] != '-')) {
-        const char *id = argv[2];
-        char target[256];
-        if (!strncmp(id, "el:", 3) && id[3]) {
-            char handle[192];
-            if (json_escape(handle, sizeof(handle), id) != 0) return -1;
-            snprintf(target, sizeof(target), "\"selector\":{\"key\":%s}", handle);
-        } else {
-            if (!*id || strspn(id, "0123456789") != strlen(id)) return -1;
-            errno = 0;
-            long ordinal = strtol(id, NULL, 10);
-            if (errno || ordinal > INT_MAX) return -1;
-            snprintf(target, sizeof(target), "\"element_id\":%ld", ordinal);
-        }
-        if (input && json_escape(esc, sizeof(esc), argv[3]) != 0) return -1;
-        int n;
-        if (tap) {
-            n = snprintf(buf, cap, "{\"cmd\":\"tap\",\"args\":{%s,\"observe\":true}}", target);
-        } else {
-            n = snprintf(buf, cap, "{\"cmd\":\"input\",\"args\":{%s,\"text\":%s,\"observe\":true}}",
-                         target, esc);
-        }
-        return n >= 0 && (size_t)n < cap ? 0 : -1;
-    }
-    if (streq(cmd, "key") && argc == 3) {
-        if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
-            return -1;
-        }
-        snprintf(buf, cap, "{\"cmd\":\"key\",\"args\":{\"name\":%s,\"observe\":true}}", esc);
-        return 0;
-    }
     if (streq(cmd, "swipe") && argc == 3) {
         if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
             return -1;
@@ -387,7 +428,7 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
         snprintf(buf, cap, "{\"cmd\":\"wait\",\"args\":{\"for_\":%s,\"observe\":false}}", esc);
         return 0;
     }
-    return -1; /* unsupported → Python fallback */
+    return build_action(argc, argv, buf, cap);
 }
 
 int main(int argc, char **argv) {
@@ -397,7 +438,8 @@ int main(int argc, char **argv) {
             "aua-fast — fast daemon client (no Python import)\n"
             "  aua-fast ping|analyze|devices|has <text>|tap <id>|key <name>|\n"
             "           input <id> <text>|swipe <dir>|wait [--for] <text>\n"
-            "Use AUA_FAST_COMPACT=1 for smaller analyze, tap and input replies.\n"
+            "  tap|click|input|key|scroll [--from id (scroll)] --until <terms>\n"
+            "  [--until-timeout ms] [--until-poll ms]. AUA_FAST_COMPACT=1 for brief replies.\n"
             "Falls back to `aua` on PATH when the daemon is down.\n"
             "Socket: $AUA_DAEMON_SOCKET or %s\n",
             DEFAULT_SOCK
@@ -405,7 +447,13 @@ int main(int argc, char **argv) {
         return argc < 2 ? 2 : 0;
     }
 
-    char req[8192];
+    char req[16384];
+    /* A web session uses a target-specific socket. Never guess the host's default
+     * socket when asked to drive a web session without an explicit route. */
+    const char *selected_socket = getenv("AUA_DAEMON_SOCKET");
+    if ((!selected_socket || !*selected_socket) &&
+        (streq(getenv("AUA_PLATFORM"), "web") || streq(getenv("AUA_DEVICE__PLATFORM"), "web")))
+        fallback_exec_aua(argc, argv);
     if (build_request(argc, argv, req, sizeof(req)) != 0) {
         /* Unknown shape — let the full CLI handle flags / rare commands. */
         fallback_exec_aua(argc, argv);
@@ -445,8 +493,10 @@ int main(int argc, char **argv) {
         die("daemon result missing; inspect state before retrying");
     }
     int has_miss = streq(argv[1], "has") && flag(result, "found", "false");
+    int scroll_miss = (streq(argv[1], "scroll") || streq(argv[1], "scroll-and-analyze"))
+                      && flag(result, "ok", "false");
     fwrite(result, 1, (size_t)(stop - result), stdout);
     fputc('\n', stdout);
     free(resp);
-    return has_miss ? 1 : 0;
+    return scroll_miss ? 6 : has_miss ? 1 : 0;
 }

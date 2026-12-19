@@ -2308,6 +2308,7 @@ def key(
     observe: bool = True,
     with_image: bool | str | None = None,
     _hierarchy_settle: bool = False,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     candidate = self.platform.normalize_key(name)
     step = self._step("key", arg=name)
@@ -2315,7 +2316,8 @@ def key(
         _input_runtime(self).press(candidate)
     self._record_action_safe(step)
     return self._observe(
-        ActionResult(ok=True, action="key", detail=candidate), observe, with_image
+        ActionResult(ok=True, action="key", detail=candidate), observe, with_image,
+        defer_until=_await_arrival and observe and self.platform.direct_arrival_wait,
     )
 
 

@@ -419,8 +419,10 @@ def _validate_until(name: str, args: dict[str, Any]) -> None:
     """Validate a folded action wait before the action can mutate device state."""
     predicate = args.get("until")
     dangling = [key for key in ("until_timeout", "until_poll") if key in args]
-    if predicate:
-        _parse_await_terms(str(predicate), require_positive=True)
+    if "until" in args:
+        if not isinstance(predicate, str):
+            raise UsageError("until needs a string predicate")
+        _parse_await_terms(predicate, require_positive=True)
         return
     if name in _POST_ACTION_WAIT_TOOLS and dangling:
         raise UsageError(
@@ -3853,7 +3855,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
-    await_arrival = internal_name in {"tap", "input", "scroll"} and bool(args.get("until"))
+    await_arrival = internal_name in {"tap", "input", "scroll", "key"} and bool(args.get("until"))
     if internal_name in {"scroll", "scroll_to"} and "id" in args:
         anchor = args["id"]
         if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
@@ -4203,6 +4205,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 args["name"],
                 observe=args.get("observe", True),
                 with_image=img,
+                **({"_await_arrival": True} if await_arrival else {}),
             )
         )
     if name == "back_gesture":

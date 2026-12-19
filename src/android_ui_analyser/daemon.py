@@ -602,6 +602,56 @@ _LEASE_FREE_COMMANDS = frozenset(
 )
 
 
+# Distinct wire commands are intentional. A legacy daemon must reject an
+# unsupported assertion before the gesture, never run it and ignore "until".
+_VERIFIED_COMMANDS = {
+    "verify_tap": "tap", "verify_input": "input",
+    "verify_key": "key", "verify_scroll": "scroll",
+}
+
+
+def _action_name(request: dict[str, Any]) -> str:
+    wire = str(request.get("cmd") or "")
+    return _VERIFIED_COMMANDS.get(wire, wire)
+
+
+def _verified_action(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
+    """Keep dispatch, confirmation and final read under one device-use fence."""
+    from .action_wait import adopted_action_fields, checking_dispatched_action
+    from .engine_support import _parse_await_terms
+    from .observation_contract import build_observation_contract
+
+    cmd = _VERIFIED_COMMANDS[request["cmd"]]
+    args = request.get("args")
+    predicate = request.get("until")
+    timeout = request.get("until_timeout", 30_000)
+    poll = request.get("until_poll", 500)
+    if not isinstance(predicate, str) or not predicate.strip():
+        raise UsageError("verified actions require an until predicate")
+    _parse_await_terms(predicate, require_positive=True)
+    if any(type(n) is not int or n < 1 or n > 2_147_483_647 for n in (timeout, poll)):
+        raise UsageError("until_timeout and until_poll must be positive milliseconds")
+    if not isinstance(args, dict) or args.get("observe", True) is not True:
+        raise UsageError("verified actions require an observation")
+    if "_await_arrival" in args or (cmd == "input" and not isinstance(args.get("text"), str)):
+        raise UsageError("invalid verified action arguments")
+    method = getattr(engine, "input_text" if cmd == "input" else cmd)
+    result = method(**args, _await_arrival=True)
+    if result.ok and result.observation_present is not None:
+        with checking_dispatched_action(predicate):
+            awaited = engine.await_predicate(
+                predicate, timeout_ms=timeout, poll_ms=poll, observe=True, adopt_action=True,
+                **({"with_image": args["with_image"]} if "with_image" in args else {}),
+            )
+            for key, value in adopted_action_fields(
+                awaited, predicate=predicate, requested_ms=timeout, previous_change=result.change,
+            ).items():
+                setattr(result, key, value)
+    data = result.model_dump(mode="json")
+    data["observation_contract"] = build_observation_contract(data, command=cmd)
+    return _result_ok(data, compact=request.get("compact") is True)
+
+
 def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
     """Map a request dict to an Engine call and return a response dict.
 
@@ -700,7 +750,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
         if cmd == "job_list":
             return _result_ok(manager_for(engine).list(limit=int(args.get("limit", 20))))
         if hasattr(engine, "config"):
-            reject_if_active(engine, str(cmd))
+            reject_if_active(engine, _action_name(request))
         # A warm Engine keeps its Device between requests. Revalidate the accepted lease and
         # hold the physical-target fence before any command can reach that cached object.
         if cmd not in _LEASE_FREE_COMMANDS:
@@ -708,6 +758,8 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             if callable(begin_device_use):
                 begin_device_use()
 
+        if cmd in _VERIFIED_COMMANDS:
+            return _verified_action(engine, request)
         if cmd == "analyze":
             result: Any = engine.analyze(**args)
             return _result_ok(result.model_dump(mode="json"), compact=request.get("compact") is True)
@@ -1341,7 +1393,9 @@ def _journal_dispatch(
     duration_ms: float,
     source: str = "daemon",
 ) -> str | None:
-    cmd = str(request.get("cmd") or "")
+    # Verified input has exactly the same redaction rules as ordinary input.
+    # Keep the predicate outside the arguments saved by the journal.
+    cmd = _action_name(request)
     if request.get("journal") is False:
         return None
     if cmd in {"ping", "capture_status"}:
@@ -1420,7 +1474,7 @@ def _decorate_requested_response(
 
     if request.get("decorate_response") is not True or response.get("ok") is not True:
         return response
-    cmd = str(request.get("cmd") or "")
+    cmd = _action_name(request)
     try:
         from .coaching import decorate_result
 
@@ -1438,6 +1492,10 @@ def _decorate_requested_response(
             response.get("result"),
             **decorate_kwargs,
         )
+        if request.get("compact") is True and isinstance(result, dict):
+            from .agent_compact import compact_result
+
+            result = compact_result(result)
     except Exception:  # pragma: no cover - coaching is optional; caller retains its fallback
         logger.exception("daemon response decoration failed for cmd=%r", cmd)
         return response
@@ -1495,7 +1553,10 @@ def _handle_connection(
                 if journal_detail_id:
                     response["journal_detail_id"] = journal_detail_id
 
-                resp_bytes = json.dumps(response, ensure_ascii=False).encode() + b"\n"
+                compact = isinstance(request, dict) and request.get("compact") is True
+                resp_bytes = json.dumps(
+                    response, ensure_ascii=False, separators=(",", ":") if compact else None,
+                ).encode() + b"\n"
                 conn.sendall(resp_bytes)
     except OSError:
         pass  # connection closed by peer

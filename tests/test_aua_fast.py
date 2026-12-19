@@ -192,7 +192,10 @@ def test_fast_does_not_repeat_an_action_after_losing_the_reply(aua_fast, tmp_pat
 
 
 @pytest.mark.parametrize("args", [
-    ["tap", "4bad"], ["tap", "4", "--until", "text:Done"],
+    ["tap", "4bad"], ["tap", "4", "--until", "text:Done", "--with-image"],
+    ["tap", "1", "--until", "text:One", "--until", "text:Two"],
+    ["input", "1", "fixture", "--until-poll", "60"],
+    ["click", "2", "--until", "text:Ready", "--until-timeout", "999999999999"],
     ["analyze", "--no-cache"], ["input", "--rid", "field", "text"],
 ])
 def test_fast_preserves_flags_and_does_not_guess_at_partial_numbers(aua_fast, tmp_path, args):
@@ -205,3 +208,66 @@ def test_fast_preserves_flags_and_does_not_guess_at_partial_numbers(aua_fast, tm
         capture_output=True, text=True, timeout=5, check=True,
     )
     assert result.stdout.splitlines()[1:] == args[1:]
+
+
+@pytest.mark.parametrize("command", ["tap", "click-and-analyze", "input", "key", "scroll-and-analyze"])
+def test_fast_verified_actions_send_one_guarded_request(aua_fast, command):
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-verify.sock")
+    seen = {}
+    handle = "el:" + "fedc" * 8
+    condition = 'text:Saved "ok",!text:Saving'
+    values = {
+        "input": [handle, 'a quote " and \nnewline'],
+        "key": ["ArrowRight"],
+        "scroll-and-analyze": ["page-down", "--from", handle],
+    }
+    args = values.get(command, [handle])
+
+    def handler(req):
+        seen.update(req)
+        return {"ok": True, "result": {"ok": True, "await_outcome": "satisfied"}}
+
+    _serve_once(sock, handler)
+    proc = subprocess.run(
+        [aua_fast, command, *args, "--until", condition, "--until-poll", "45",
+         "--until-timeout", "2000"],
+        env={**os.environ, "AUA_DAEMON_SOCKET": str(sock), "AUA_FAST_COMPACT": "1"},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert proc.returncode == 0 and json.loads(proc.stdout)["await_outcome"] == "satisfied"
+    op = "tap" if command.startswith("click") else command.split("-")[0]
+    assert seen["cmd"] == f"verify_{op}" and seen["compact"] is True
+    assert seen["until"] == condition and seen["until_timeout"] == 2000 and seen["until_poll"] == 45
+    assert seen["args"]["observe"] is True
+    if op != "key":
+        assert seen["args"]["selector"] == {"key": handle}
+    if op == "scroll":
+        assert seen["args"]["direction"] == "page-down"
+    if op == "input":
+        assert seen["args"]["text"] == args[1]
+
+
+def test_legacy_daemon_cannot_cause_a_second_unverified_action(aua_fast, tmp_path):
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-old.sock")
+    cli = tmp_path / "aua"
+    cli.write_text("#!/bin/sh\necho unverified\n")
+    cli.chmod(0o700)
+    _serve_once(sock, lambda _: {"ok": False, "error": {"code": "unknown_command"}})
+    proc = subprocess.run(
+        [aua_fast, "tap", "1", "--until", "text:Ready"],
+        env={**os.environ, "AUA_DAEMON_SOCKET": str(sock), "PATH": str(tmp_path)},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert proc.returncode != 0 and not proc.stdout
+    assert json.loads(proc.stderr)["error"]["code"] == "unknown_command"
+
+
+@pytest.mark.parametrize("args", [["click","4","--until","text:Done"], ["tap", "--rid", "button"]])
+def test_strict_warm_mode_never_launches_another_client(aua_fast, tmp_path, args):
+    cli = tmp_path / "aua"
+    cli.write_text("#!/bin/sh\necho fallback\n")
+    cli.chmod(0o700)
+    env = {**os.environ, "PATH": str(tmp_path), "AUA_DAEMON_SOCKET":f"/tmp/missing-{os.getpid()}.sock",
+           "AUA_FAST_REQUIRE_DAEMON":"1"}
+    proc = subprocess.run([aua_fast, *args], env=env, capture_output=True, text=True, timeout=5)
+    assert proc.returncode != 0 and not proc.stdout and "no action sent" in proc.stderr

@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- `aua-fast` now sends `tap`, `click`, `input`, `key` and `scroll` with
+  `--until` and optional wait bounds in one request. A previous daemon
+  rejects these commands before dispatch. Set `AUA_FAST_REQUIRE_DAEMON=1`
+  to prevent starting a replacement session when the socket is gone.
 - Use `page-down` to see later items and `page-up` for earlier ones. Existing
   finger directions still work. Target a panel with `--from el:…` or MCP `id`
   on scroll and scroll-to. Scoped searches ignore labels in other panels.

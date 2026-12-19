@@ -452,7 +452,7 @@ def _run(ctx: typer.Context, fn: Callable[[Engine, OutputFormat], T]) -> T:
         # the engine or applying any side effect.  Previously the parser lived only inside
         # `await_predicate`, which runs after the tap/input: a typo could therefore mutate the
         # device and then fail as a usage error.  A usage error must mean zero device actions.
-        if opts.until:
+        if opts.until is not None:
             standalone_until = getattr(ctx.command, "name", None) == "wait-and-analyze"
             try:
                 terms = _parse_await_terms(opts.until, require_positive=False)
@@ -3925,6 +3925,7 @@ def key(
                 name=name,
                 observe=observe,
                 with_image=_annotate_arg(with_image),
+                **({"_await_arrival": True} if _UNTIL is not None else {}),
             ),
             fmt,
         )
