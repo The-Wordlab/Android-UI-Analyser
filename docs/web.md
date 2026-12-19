@@ -263,7 +263,8 @@ also request extension cleanup on disconnect, including popups opened from that 
 an ungrouped tab so dragging a personal tab into a group cannot enroll it in cleanup. Keep
 personal work in independent tabs. Interactive approval leaves group cleanup disabled because
 the picker can include existing tabs. If the driver loses the target, finish reports when
-closure is unconfirmed. Verify the last action before starting another session. AUA never
+closure is unconfirmed. Check `cleanup[].result.tab_close_confirmed` on the
+`browser_session_restore` entry. Verify the last action before starting another session. AUA never
 replays the action or picks another tab based on its address.
 
 **Background recording** is off by default for both attached modes. AUA still

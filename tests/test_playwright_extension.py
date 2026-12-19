@@ -163,7 +163,12 @@ def test_the_launcher_opens_the_page_in_its_own_tab_and_closes_that_tab_at_finis
     endpoint, kwargs = calls[0]
     assert endpoint == "extension://chrome/Profile%201"
     assert kwargs["timeout"] == 45_000
-    connection.session_finish("s1")
+    finished = connection.session_finish("s1")
+    assert finished["tab_close_confirmed"] is True
+    summary = Engine._session_finish_summary({
+        "cleanup": [{"action": "browser_session_restore", "ok": True, "result": finished}]
+    })
+    assert summary["cleanup"][0]["result"] == {"detached": True, "tab_close_confirmed": True}
     assert page.closed
     assert stopped == [True]
 
@@ -265,6 +270,7 @@ def test_failed_manual_tab_cleanup_is_reported_without_holding_the_lease(monkeyp
     monkeypatch.setattr(page, "close", close_failed)
     result = connection.session_finish("s1")
     assert result["detached"] and "Check Chrome" in result["detail"]
+    assert result["tab_close_confirmed"] is False
     assert stopped == [True]
 
 

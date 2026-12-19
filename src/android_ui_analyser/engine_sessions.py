@@ -2088,6 +2088,8 @@ def _session_finish_summary(result: dict[str, Any]) -> dict[str, Any]:
                     "serial",
                     "released",
                     "retained",
+                    "detached",
+                    "tab_close_confirmed",
                     "leased",
                     "auto_stop",
                     "idle_stop_s",

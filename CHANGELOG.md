@@ -20,6 +20,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Chrome extension cleanup reports `tab_close_confirmed` separately from
+  detaching the driver, including in compact session summaries.
 - Native dropdowns accept an arrival condition through MCP `select_option`,
   CLI and `aua-fast select-option`. Select by exact label or value, including
   the empty value, and get the updated page in the same response.

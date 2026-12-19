@@ -157,6 +157,9 @@ class PlaywrightExtensionConnection(CdpConnection):
 
     def session_finish(self, session_id: str) -> dict[str, Any]:
         result = super().session_finish(session_id)
+        # Detachment succeeds even after losing the tab. Expose what AUA
+        # actually confirmed without searching for another tab by its URL.
+        result["tab_close_confirmed"] = self._tab_closed
         if not self._tab_closed:
             result["detail"] = (
                 "Extension cleanup requested on disconnect. Tab closure unconfirmed."
