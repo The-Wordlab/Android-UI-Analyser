@@ -41,6 +41,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A web click no longer treats an unchanged confirmation that already
+  matched before dispatch as proof of a new result. Check
+  `observation_contract.readiness` or include a request in `until`.
 - Action change counts compare the result with the page before the action,
   even if a private readiness check already saw the final page.
 - An ordinary web click now checks visible progress before relying on

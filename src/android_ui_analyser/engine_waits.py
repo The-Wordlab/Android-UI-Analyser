@@ -1377,6 +1377,38 @@ def await_predicate(
         detect_arrival_mismatch and self.platform.direct_arrival_wait
         and all(term.by in {"text", "rid", "desc"} for term in terms)
     )
+    # A previous confirmation can stay visible while another write is in
+    # flight. Only the repeated, already-true UI check needs this guard.
+    before = (action_baseline or {}).get("source_frame")
+    already_held = False
+    clicked: Element | None = None
+    disabled_window = 0.0
+    if one_frame and before is not None and action_baseline and self._last_action_kind == "tap":
+        prior = self._await_terms_on_observation(
+            terms, [], before, mode=mode, ignore_case=ignore_case,
+        )
+        already_held = all(row["satisfied"] for row in prior)
+        if already_held:
+            from .perf import arrival_extension_for
+
+            disabled_window = arrival_extension_for(self.config) / 1000
+            clicked = next((
+                e for e in before.elements if e.published_id == action_baseline.get("clicked_id")
+            ), None)
+
+    def old_match_pending(frame: AnalyzeResult | None) -> bool:
+        if frame is None or self._observation_is_loading(frame):
+            return True
+        # Some forms only disable the submit control. Allow a short
+        # response window, since a button can also stay disabled by design.
+        if clicked is None or not clicked.enabled or time.monotonic() - started_at >= disabled_window:
+            return False
+        return any(
+            not e.enabled and e.type == clicked.type and e.resource_id == clicked.resource_id
+            and e.bounds == clicked.bounds
+            for e in frame.elements
+        )
+
     sampled: AnalyzeResult | None = None
 
     def evaluate() -> list[dict[str, Any]]:
@@ -1604,7 +1636,21 @@ def await_predicate(
     while True:
         self._job_checkpoint()
         checks += 1
-        if all(t["satisfied"] for t in results):
+        if already_held and any(
+            r.get("present") is not None and not r["satisfied"] for r in results
+        ):
+            already_held = False  # A later match will be a new transition.
+        pending = already_held and (
+            old_match_pending(sampled)
+            or (bool(early_probes) and checks == 1 and deadline - time.monotonic() > 0.1)
+        )
+        if pending and budget is not None:
+            budget.terms = [
+                {**row, "satisfied": False, "evidence": "unconfirmed",
+                 "reason": "condition_already_met_before_action"}
+                for row in results
+            ]
+        if not pending and all(t["satisfied"] for t in results):
             if not negative_ui_terms:
                 return finish(
                     held_outcome,
@@ -1616,6 +1662,7 @@ def await_predicate(
                     observe,
                     adopt_action,
                     hierarchy_only=hierarchy_only,
+                    already_held=already_held,
                 )
             # A negated accessibility miss is not proof of visual absence. Verify with OCR,
             # but at most every two seconds while a canvas/loading label remains visible.
@@ -1633,10 +1680,12 @@ def await_predicate(
                         observe,
                         adopt_action,
                         hierarchy_only=hierarchy_only,
+                        already_held=already_held,
                     )
                 results = rich
         if (
             budget is not None
+            and not pending
             and rich_ui
             and (sampled is None or not self._observation_is_loading(sampled))
             and any(
@@ -1663,7 +1712,7 @@ def await_predicate(
                         adopt_action,
                         hierarchy_only=hierarchy_only,
                     )
-        if detect_arrival_mismatch:
+        if detect_arrival_mismatch and not pending:
             destination = sampled if one_frame else self._sample_action_destination()
             if destination is not None:
                 destination_terms = self._await_terms_on_observation(
@@ -1690,6 +1739,7 @@ def await_predicate(
                         observe,
                         adopt_action,
                         hierarchy_only=hierarchy_only,
+                        already_held=already_held,
                     )
                 unmet_positive = [
                     row["term"]
@@ -1847,6 +1897,7 @@ def _await_result(
     hierarchy_only: bool = False,
     arrival_mismatch: dict[str, Any] | None = None,
     capture_terms: list[_AwaitTerm] | None = None,
+    already_held: bool = False,
     mode: MatchMode = MatchMode.contains,
     ignore_case: bool = False,
     require_visual_absence: bool = False,
@@ -1937,10 +1988,20 @@ def _await_result(
                 observed.await_terms = latest
                 observed.detail = "screen-changed: final observation did not confirm the predicate"
                 observed.note = "The final frame did not confirm the earlier match."
+            elif outcome == "satisfied" and already_held:
+                # The literal UI predicate holds, but cannot prove a new
+                # effect. Preserve its truth and decline to learn an arrival.
+                observed.arrival = {"state": "unconfirmed", "evidence": ["condition_already_met"]}
+                frame.meta.arrival_state = "unconfirmed"
+                observed.note = (
+                    "This condition already held before the click. A new effect is unconfirmed. "
+                    "Check the request or a changed label. Do not replay the click."
+                )
         observed = self._finalize_observed_action(observed)
     if (
         adopt_action
         and outcome == "satisfied"
+        and (observed.arrival or {}).get("state") != "unconfirmed"
         and observed.observation is not None
         and capture_terms
     ):

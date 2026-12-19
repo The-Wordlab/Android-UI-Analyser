@@ -417,6 +417,13 @@ page errors and request failures. Use `browser_logs` with kind
 An action can see events from the moment of dispatch, even if a console
 message preceded the driver's return. Requests already in flight cannot
 confirm a new click. A standalone wait can watch an earlier request finish.
+
+For repeated clicks, an old "Saved" label can stay visible during a new
+request. AUA waits through a busy indicator and allows briefly for a disabled
+submit control. If the condition already held and the page stays unchanged,
+`await_outcome` reports the literal match while `observation_contract.readiness`
+is `unconfirmed`. Check the actual request path and expected HTTP status in
+the original action whenever the text alone cannot establish a new result.
 Use a specific path and visible result because other activity in the same
 tab can match broad terms. Incomplete history cannot prove an event was absent.
 

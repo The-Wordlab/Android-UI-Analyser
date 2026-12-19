@@ -122,6 +122,8 @@ def build_observation_contract(
     elif unconfirmed:
         readiness = "unconfirmed"
         reason = str(stale or "the returned frame does not confirm arrival")
+        if not stale and "condition_already_met" in (arrival.get("evidence") or []):
+            reason = "the condition already matched before the click. No new effect was verified"
     elif empty:
         readiness = "unconfirmed"
         reason = (

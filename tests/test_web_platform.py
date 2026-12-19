@@ -473,6 +473,63 @@ def test_tree_confirmation_requires_new_stable_content(tmp_path, monkeypatch, la
         engine.close()
 
 
+@pytest.mark.parametrize("signal", ["busy", "disabled", "unchanged", "unrelated", "new_match"])
+def test_previous_confirmation_cannot_certify_a_repeated_click(tmp_path, monkeypatch, signal):
+    from android_ui_analyser.observation_contract import build_observation_contract
+
+    class Connection(FakeConnection):
+        samples = 0
+
+        def snapshot(self):
+            page = json.loads(super().snapshot())
+            status, _, button = page["nodes"]
+            status["text"] = "Saved"
+            if 0 < self.samples <= 2:
+                if signal == "busy":
+                    status["busy"] = True
+                elif signal == "disabled":
+                    button["enabled"] = False
+                elif signal == "new_match":
+                    status["text"] = "Saving"
+                elif signal == "unrelated":
+                    button["text"] = "Retry"
+            elif self.samples > 2 and signal in {"busy", "disabled"}:
+                status["text"] = "Write failed"
+            return json.dumps(page)
+
+    conn = Connection()
+    cfg = _config(tmp_path)
+    cfg.perf.differential = False
+    engine = Engine(cfg, platform=_adapter(tmp_path, conn))
+    try:
+        screen = engine.analyze(source="hierarchy", with_ocr=False)
+        sample = engine._sample_action_destination
+
+        def advance():
+            conn.samples += 1
+            return sample()
+
+        monkeypatch.setattr(engine, "_sample_action_destination", advance)
+        engine.tap(screen.elements[-1].published_id, observe=True, _await_arrival=True)
+        out = engine.await_predicate(
+            "text:Saved", adopt_action=True, observe=True, timeout_ms=2000,
+        )
+        contract = build_observation_contract(out.model_dump(mode="json"), command="tap")
+        if signal in {"unchanged", "unrelated"}:
+            assert out.await_outcome == "satisfied"  # the label itself is still there
+            assert out.arrival["evidence"] == ["condition_already_met"]
+            assert contract["readiness"] == "unconfirmed"
+            assert "Do not replay" in out.note
+        elif signal == "new_match":
+            assert out.await_outcome == "satisfied" and contract["readiness"] == "ready"
+        else:
+            assert out.await_outcome == "settled-unmet" and contract["readiness"] == "unmet"
+            assert out.observation.elements[0].text == "Write failed"
+        assert sum(c[0] == "click" for c in conn.calls) == 1
+    finally:
+        engine.close()
+
+
 def test_plain_click_returns_the_confirmed_tree_without_older_prefetch(tmp_path, monkeypatch):
     class Connection(FakeConnection):
         samples = 0

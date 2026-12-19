@@ -2310,7 +2310,9 @@ class Engine:
         app_context = self._last_app_context or self._read_app_context()
         return {
             "count": len(cached.elements),
-            "diff_elements": cached.elements if self.config.perf.differential else None,
+            "source_frame": cached if (
+                self.config.perf.differential or self.platform.direct_arrival_wait
+            ) else None,
             "focused": focused,
             "labels": labels,
             "rids": rids,

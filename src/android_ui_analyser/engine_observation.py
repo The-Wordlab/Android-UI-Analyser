@@ -505,6 +505,8 @@ def _observe(
         # Compare its fresh frame against the original screen, without a second
         # settle, prefetch or recording of an intermediate loading screen.
         self._action_observation_baseline = self._pre_action_state
+        if self._action_observation_baseline is not None and result.action == "tap":
+            self._action_observation_baseline["clicked_id"] = result.id
         self._pre_action_state = None
         self._pre_action_tree_fp = None
         self._pre_action_sig = None
@@ -734,11 +736,11 @@ def _observe(
                         )
             # A private poll or OCR pass can already have read the final
             # frame. Count changes from the same origin as the text delta.
-            origin = (before_state or {}).get("diff_elements")
-            if origin is not None:
+            origin = (before_state or {}).get("source_frame")
+            if origin is not None and self.config.perf.differential:
                 from .perf import element_diff
 
-                diff = element_diff(origin, obs.elements)
+                diff = element_diff(origin.elements, obs.elements)
                 obs.meta.element_diff = diff
                 if diff["added"] or diff["removed"] or diff["changed"]:
                     obs.meta.unchanged = False
