@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from . import read_budget
@@ -59,6 +59,31 @@ def _compact_action_diff(element_diff: dict[str, Any] | None) -> dict[str, Any] 
     return out
 
 
+def _focused_dialog(elements: Sequence[Element]) -> bool:
+    """A usable dialog can be much smaller than the screen it replaced."""
+    roots = {el.id for el in elements if el.type == "Dialog"}
+    if not roots:
+        return False
+    parents = {el.id: el.parent for el in elements}
+    controls = 0
+    focused = False
+    for el in elements:
+        if not (el.enabled and el.clickable and (el.text or el.content_desc)):
+            continue
+        parent = el.parent
+        visited: set[int | str] = set()
+        while parent is not None and parent not in visited:
+            if parent in roots:
+                controls += 1
+                focused |= el.focused
+                if focused and controls >= 2:
+                    return True
+                break
+            visited.add(parent)
+            parent = parents.get(parent)
+    return False
+
+
 def _analyze_post_action(
     self: Engine,
     with_image: bool | str | None,
@@ -66,15 +91,20 @@ def _analyze_post_action(
     record_screen: bool = False,
 ) -> AnalyzeResult:
     """Read the post-action screen, escalating thin trees exactly as ``analyze`` would."""
+    # analyze resolves the session default once. Resolving False to None
+    # here would turn the caller's opt-out back into the session default.
     obs = self.analyze(
         source="hierarchy",
         record=record_screen,
-        with_image=self._effective_with_image(with_image),
+        with_image=with_image,
     )
     # Hierarchy first because it is tens of milliseconds and answers for most screens.
     # But pinning the folded observation to hierarchy made every Compose/canvas/WebView
     # caller pay for a second explicit analyze. Escalate once through the normal gate.
-    if self.config.perception.observe_escalates_to_vision and read_budget.current() is None:
+    if (
+        self.config.perception.observe_escalates_to_vision and read_budget.current() is None
+        and not (self.platform.direct_arrival_wait and _focused_dialog(obs.elements))
+    ):
         with contextlib.suppress(Exception):
             decision = self._gate_decide(
                 obs.elements,
@@ -85,7 +115,7 @@ def _analyze_post_action(
                 richer = self.analyze(
                     source="auto",
                     record=record_screen,
-                    with_image=self._effective_with_image(with_image),
+                    with_image=with_image,
                 )
                 # Keep the hierarchy answer unless escalation actually found more.
                 if len(richer.elements) > len(obs.elements):
@@ -1169,7 +1199,9 @@ def _confirmed_tree_change(
         interval = min(0.1, interval * 1.5)
     after = _hierarchy_fingerprint(nodes)
     added = len(set(after) - set(before))
-    if not added or len(after) < len(before):
+    # A modal drops the background controls. New labels, a focused control
+    # and two identical full reads are stronger evidence than the row count.
+    if not added or (len(after) < len(before) and not _focused_dialog(nodes)):
         return 0
     if time.monotonic() + quiet_s >= deadline:
         return 0

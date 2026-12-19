@@ -44,6 +44,13 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Web observations focus on the active modal, including its embedded frames.
+  Existing Chrome checks the opening layout once more before returning
+  button positions. An interrupted click can return a fresh screen with
+  `retry_safe: false` so the agent can inspect the result in the same call.
+- Opening a smaller dialog with usable controls skips repeated screenshot
+  comparisons once the layout settles. Ordinary actions now honor an
+  explicit `with_image: false` even when images are enabled for the session.
 - Existing Chrome can continue after a brief debugger disconnect when
   the extension presents the same document again. AUA resumes passive
   reads without repeating input. If the disconnect interrupted a button

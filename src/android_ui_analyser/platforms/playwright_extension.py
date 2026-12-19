@@ -6,6 +6,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -13,7 +14,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 from urllib.parse import quote
 
-from ..errors import DeviceError, TargetClosedError
+from .. import read_budget
+from ..errors import DeviceError, TargetChangedBeforeInput, TargetClosedError
 from .macos_tools import macos_fallback_hint
 from .web_bounded_reads import read, require_cancellable_driver
 from .web_cdp import CdpConnection
@@ -171,6 +173,18 @@ class PlaywrightExtensionConnection(CdpConnection):
                 self._on_page(replacement)
         super()._ensure_active_page()
 
+    def _page_retired(self, page: Any) -> bool:
+        # A destroyed execution context may reach the driver just before
+        # the extension reports closure. Only wait on the error path.
+        if self._identity and not page.is_closed():
+            budget = read_budget.current()
+            timeout = min(40.0, budget.remaining() * 1000) if budget else 40.0
+            with contextlib.suppress(Exception):
+                page.wait_for_event("close", timeout=timeout)
+            if budget:
+                budget.check()
+        return bool(page.is_closed())
+
     def _read_page(self, operation: Callable[[], _T]) -> _T:
         try:
             return self._call(operation)
@@ -181,6 +195,30 @@ class PlaywrightExtensionConnection(CdpConnection):
                 raise
             return self._call(operation)
 
+    def snapshot(self) -> str:
+        # A dialog's first paint can precede its embedded content, moving
+        # every button just after we publish its coordinates. Give only a
+        # newly opened modal one short settling window. A debugger detach
+        # during this wait consumes that window instead of starting it over.
+        previous = self._modal_visible
+        page = self._page
+        result = super().snapshot()
+        if previous or not self._modal_visible or page is not self._page:
+            return result
+        budget = read_budget.current()
+        delay = min(0.2, budget.remaining() / 2) if budget else 0.2
+        if delay < 0.02:
+            return result
+        until = time.monotonic() + delay
+
+        def settle() -> None:
+            remaining = until - time.monotonic()
+            if remaining > 0:
+                read(self._page, "wait_for_timeout", remaining * 1000)
+
+        self._read_page(settle)
+        return super().snapshot()
+
     def _send_input(self, operation: Callable[[], _T]) -> _T:
         # A detach during image encoding may still be queued on the driver.
         # Drain it before sending keys or pointer input. Bound-element taps
@@ -188,18 +226,29 @@ class PlaywrightExtensionConnection(CdpConnection):
         self._read_page(lambda: read(self._page, "wait_for_timeout", 0))
         return self._call(operation)
 
+    def _lost_during_resolution(self, error: TargetClosedError) -> DeviceError:
+        if error.code != "web_target_closed" or not self._identity:
+            return error
+        # _call verifies the original document before granting a fresh lookup.
+        self._call(lambda: None)
+        return self._interrupted_lookup()
+
+    @staticmethod
+    def _interrupted_lookup() -> TargetChangedBeforeInput:
+        return TargetChangedBeforeInput(
+            "Chrome reconnected during target lookup. No input was sent.",
+            hint="Choose a current control from the attached observation.",
+        )
+
     def _click_target(self, target: Any, position: dict[str, float]) -> None:
         nonce = watch_click(target, position, self._options.click_timeout_ms) if self._identity else None
+        if self._page.is_closed():
+            self._ensure_active_page()
+            raise self._interrupted_lookup()
         try:
             super()._click_target(target, position)
         except Exception:
-            if not nonce:
-                raise
-            if not self._page.is_closed():
-                # The driver error may beat the Page.close event by one turn.
-                with contextlib.suppress(Exception):
-                    self._page.wait_for_event("close", timeout=40)
-            if not self._page.is_closed():
+            if not nonce or not self._page_retired(self._page):
                 raise
             self._ensure_active_page()
             if not received_click(self._page, nonce):

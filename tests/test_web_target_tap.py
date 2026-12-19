@@ -62,6 +62,66 @@ def observed(browser):
     return {element.resource_id: element for element in tree.elements}
 
 
+def test_modal_excludes_obscured_controls_and_frames_until_dismissed(browser):
+    browser._call(lambda: browser._page.evaluate("""() => {
+        const area = document.createElement('section');
+        area.id = 'modal-fixture';
+        area.innerHTML = `
+            <button id="outside">Continue</button>
+            <iframe srcdoc="<button id='behind'>Continue</button>"></iframe>
+            <dialog id="front"><h2>Confirm</h2>
+                <button id="inside" autofocus>Continue</button>
+                <iframe srcdoc="<button id='embedded'>Details</button>"></iframe>
+            </dialog>`;
+        document.body.prepend(area);
+        document.getElementById('inside').onclick = () => document.getElementById('front').close();
+    }"""))
+    try:
+        browser._call(lambda: browser._page.wait_for_load_state())
+        before = observed(browser)
+        assert "outside" in before
+        browser._call(lambda: browser._page.evaluate("document.getElementById('front').showModal()"))
+        browser._call(lambda: browser._page.frame_locator("#front iframe").locator("#embedded")
+                      .wait_for(state="visible", timeout=2500))
+        elements = observed(browser)
+        assert elements["front"].type == "Dialog"
+        assert not {"outside", "behind", "hidden"}.intersection(elements)
+        assert "embedded" in elements
+        inside = elements["inside"]
+        assert inside.clickable and inside.focused
+        with pytest.raises(UsageError):
+            browser.click_element(before["outside"], *before["outside"].center)
+        browser.click_element(inside, *inside.center)
+        final = observed(browser)
+        assert "inside" not in final and "outside" in final and "behind" in final
+    finally:
+        browser._call(lambda: browser._page.evaluate("document.getElementById('modal-fixture').remove()"))
+
+
+def test_shadow_dialog_focus_and_modeless_surfaces(browser):
+    browser._call(lambda: browser._page.evaluate("""() => {
+        const area = document.createElement('section');
+        area.id = 'dialog-fixture';
+        area.innerHTML = '<button id="opener">Open</button><dialog id="modeless">Help</dialog>';
+        const host = document.createElement('div');
+        const root = host.attachShadow({mode:'open'});
+        root.innerHTML = '<div role="dialog" aria-modal="true" id="sheet"><input id="query"></div>';
+        area.appendChild(host);
+        document.body.prepend(area);
+        document.getElementById('modeless').show();
+        document.getElementById('opener').focus();
+    }"""))
+    try:
+        before = observed(browser)
+        assert "opener" in before and "modeless" in before and "query" in before
+        browser._call(lambda: browser._page.locator("#query").focus())
+        elements = observed(browser)
+        assert "opener" not in elements and "modeless" not in elements
+        assert elements["sheet"].type == "Dialog" and elements["query"].focused
+    finally:
+        browser._call(lambda: browser._page.evaluate("document.getElementById('dialog-fixture').remove()"))
+
+
 def test_covered_target_never_sends_input_to_the_overlay(browser):
     elements = observed(browser)
     hidden = elements["hidden"]

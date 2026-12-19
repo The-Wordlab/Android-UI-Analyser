@@ -111,6 +111,16 @@ def test_tap_with_image_lands_in_observation() -> None:
     assert Path(raw).exists()
 
 
+def test_tap_can_decline_a_session_image_without_an_arrival_predicate() -> None:
+    engine = _engine()
+    engine._default_with_image = True
+    first = engine.analyze(source="hierarchy", with_image=False)
+    button = next(e for e in first.elements if e.text == "Continue")
+    result = engine.tap(button.id, with_image=False)
+    assert result.observation is not None
+    assert result.observation.meta.raw_image is None
+
+
 def test_mcp_analyze_names_the_frame_without_attaching_it() -> None:
     server = build_server(_engine())
 

@@ -21,6 +21,7 @@ TREE_FORMAT = "aua-web-dom/1"
 _BY_TOKENS = frozenset({"text", "id", "rid", "desc"})
 
 _TYPE_BY_ROLE = {
+    "alertdialog": "Dialog",
     "button": "Button",
     "checkbox": "Checkbox",
     "combobox": "ComboBox",
@@ -41,6 +42,7 @@ _TYPE_BY_ROLE = {
 _TYPE_BY_TAG = {
     "a": "Link",
     "button": "Button",
+    "dialog": "Dialog",
     "input": "TextField",
     "select": "ComboBox",
     "textarea": "TextView",

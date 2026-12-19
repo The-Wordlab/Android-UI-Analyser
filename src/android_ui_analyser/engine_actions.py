@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import read_budget
 from .engine_support import (
     _SYSTEM_BAR_BAND,
     _ActionSite,
@@ -27,9 +28,12 @@ from .errors import (
     AuaError,
     DeviceError,
     ElementNotFoundError,
+    InterruptedInputError,
+    JobCancelledError,
     SelectorAmbiguousError,
     SelectorNotFoundError,
     StaleElementIdError,
+    TargetChangedBeforeInput,
     UnsupportedPlatformCapabilityError,
     UsageError,
 )
@@ -892,6 +896,51 @@ def tap(
     with_image: bool | str | None = None,
     _hierarchy_settle: bool = False,
     _await_arrival: bool = False,
+) -> ActionResult:
+    from .element_handles import is_handle
+
+    # Only a durable handle can be looked up again. Never repeat an input
+    # command or substitute a new match for a selector or numeric id.
+    can_rebind = is_handle((selector or {}).get("key") if selector else element_id)
+    while True:
+        try:
+            return _tap_once(
+                self, element_id, selector, observe, with_image, _hierarchy_settle, _await_arrival
+            )
+        except InterruptedInputError as exc:
+            if can_rebind and isinstance(exc, TargetChangedBeforeInput):
+                can_rebind = False
+                continue
+            if observe:
+                _attach_interrupted_observation(self, exc)
+            raise
+
+
+def _attach_interrupted_observation(self: Engine, error: InterruptedInputError) -> None:
+    # Keep delivery unknown. A bounded, fresh hierarchy lets the caller
+    # inspect the outcome without another gesture or a separate analyze.
+    budget = read_budget.current() or read_budget.ReadBudget(time.monotonic() + 0.6, time.monotonic)
+    try:
+        with read_budget.activate(budget):
+            current = self.analyze(
+                source="hierarchy", with_image=False, with_ocr=False, no_cache=True, record=False,
+            )
+            error.observation = self._miss_observation(current)
+    except JobCancelledError:
+        raise
+    except Exception:
+        # Failure to collect optional evidence must preserve the original error.
+        pass
+
+
+def _tap_once(
+    self: Engine,
+    element_id: ElementId | None,
+    selector: dict[str, Any] | None,
+    observe: bool,
+    with_image: bool | str | None,
+    _hierarchy_settle: bool,
+    _await_arrival: bool,
 ) -> ActionResult:
     named = self._target(element_id, selector)
     # The label a caller names is often not the node that acts — see `_acting_target`.

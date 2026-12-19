@@ -277,16 +277,26 @@ replays the action or picks another tab based on its address.
 Chrome can briefly report a closed target while the tab remains open. On the
 same connection, AUA allows up to 700 ms of the remaining read budget for
 the extension to return a single matching page. It checks the original
-navigation entry and document time origin in an isolated browser context.
+navigation entry and document time origin in Playwright's isolated script world.
 An identical URL by itself is insufficient. AUA discards old element handles
 and can repeat a passive read on the recovered page.
 
 If a semantic click loses its reply, AUA also checks for a trusted click on
 the intended control and point. This check is temporary and records no page
 content. Delivery alone cannot confirm a save. Use `until` to verify the result.
-For `web_click_unconfirmed`, inspect the result before taking another action.
+For `web_click_unconfirmed`, inspect `error.observation` when available.
+AUA keeps `retry_safe: false` even when the new screen looks correct. It can
+look up an `el:` handle once more if the driver confirms that the connection
+was restored before any input was attempted.
 For `web_target_closed` or `web_extension_disconnected`, check the original
 tab before starting a new session.
+
+When a native modal or a focused ARIA modal opens, the observation includes
+its controls and embedded frames. Background controls return when the modal
+closes. Modeless panels keep surrounding controls visible. In existing Chrome,
+AUA allows up to 200 ms on the first observation of a new modal for embedded
+content to move its controls, then reads the positions again. This check
+respects the caller's deadline.
 
 **Background recording** is off by default for both attached modes. AUA still
 checks the live DOM before a click, reads pixels for visual evidence when needed

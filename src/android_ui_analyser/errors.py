@@ -322,6 +322,19 @@ class _CarriesObservation(AuaError):
         return payload
 
 
+class InterruptedInputError(_CarriesObservation, DeviceError):
+    """The original target is available for inspection after an interrupted gesture."""
+
+    code = "input_unconfirmed"
+    retry_safe = False
+
+
+class TargetChangedBeforeInput(InterruptedInputError):
+    """An adapter proved the target is back and no input was attempted."""
+
+    code = "target_changed_before_input"
+
+
 class ElementNotFoundError(_CarriesObservation):
     """A referenced element id is not in the cached analyze result."""
 

@@ -662,6 +662,28 @@ def test_element_diff_compares_the_click_with_its_final_frame_after_a_private_po
         engine.close()
 
 
+@pytest.mark.parametrize("focused", [False, True])
+def test_smaller_page_requires_a_stable_focused_dialog(tmp_path, focused):
+    from android_ui_analyser.engine_observation import _confirmed_tree_change
+
+    conn = FakeConnection()
+    engine = Engine(_config(tmp_path), platform=_adapter(tmp_path, conn))
+    try:
+        before = tuple(f"row:{n}" for n in range(50))
+        page = json.loads(conn.snapshot())
+        page["nodes"][0].update(tag="dialog", text="Confirm choice", bounds=[10, 10, 350, 360])
+        page["nodes"][1].update(parent=0, focused=focused)
+        page["nodes"][2].update(parent=0)
+        conn.snapshot = lambda: json.dumps(page)
+        assert bool(_confirmed_tree_change(engine, before, 0, time.monotonic() + 1)) is focused
+        if focused:
+            samples = iter([conn.snapshot(), conn.snapshot().replace("Continue", "Still moving")])
+            conn.snapshot = lambda: next(samples)
+            assert _confirmed_tree_change(engine, before, 0, time.monotonic() + 1) == 0
+    finally:
+        engine.close()
+
+
 def test_progress_does_not_settle_on_static_pixels_or_retry_the_click(tmp_path, monkeypatch):
     class Connection(FakeConnection):
         def snapshot(self):

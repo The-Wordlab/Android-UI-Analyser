@@ -23,6 +23,7 @@ from ..errors import (
     AuaError,
     ConfigError,
     DeviceError,
+    InterruptedInputError,
     JobCancelledError,
     ScreenNotDrawnError,
     TargetClosedError,
@@ -206,6 +207,24 @@ class WebLauncher(Protocol):
 # here are CSS pixels in the element's own document, including inside shadow trees.
 _DOM_GEOMETRY_SCRIPT = r"""
   const parentOf = element => element.assignedSlot || element.parentElement || element.getRootNode()?.host;
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  // Focus picks the front dialog when several are open. A modeless dialog
+  // and a stale aria-modal marker elsewhere must not hide the rest of the UI.
+  const modal = (() => {
+    for (let node = focused; node; node = parentOf(node)) {
+      if (node.matches('dialog:modal') || (node.getAttribute('aria-modal') === 'true' &&
+          node.matches('[role="dialog"], [role="alertdialog"]'))) return node;
+    }
+    return document.querySelector('dialog:modal');
+  })();
+  const inSurface = element => {
+    if (!modal || modal.contains(element)) return true;
+    for (let node = element; node; node = parentOf(node)) {
+      if (node === modal) return true;
+    }
+    return false;
+  };
   const viewport = visibleViewport || {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
   const styles = new Map(), clips = new Map();
   const styleOf = el => {
@@ -268,6 +287,7 @@ _DOM_GEOMETRY_SCRIPT = r"""
 # The child document's origin is the iframe's content edge (inside its border and
 # padding). Return its visible viewport in child CSS pixels, ready for the next frame.
 _FRAME_GEOMETRY_SCRIPT = "(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIPT + r"""
+  if (!inSurface(element)) return null;
   const visible = visibleRect(element);
   if (!visible || !element.offsetWidth || !element.offsetHeight) return null;
   const box = element.getBoundingClientRect(), style = styleOf(element);
@@ -336,7 +356,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
 
   const rawCandidates = [];
   for (const element of all) {
-    if (skipped.has(element.tagName)) continue;
+    if (skipped.has(element.tagName) || !inSurface(element)) continue;
     const box = element.getBoundingClientRect();
     const rect = visibleRect(element, box);
     if (!rect) continue;
@@ -383,7 +403,8 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
     const clickable = interactiveTags.has(element.tagName) || interactiveRoles.has(role) ||
       typeof element.onclick === 'function' || element.tabIndex >= 0 || ownPointer;
     const busy = element.getAttribute('aria-busy') === 'true';
-    if (!clickable && !scrollable && !busy && !text && !accessibleName && !describedBy && !resourceId) continue;
+    if (element !== modal && !clickable && !scrollable && !busy && !text &&
+        !accessibleName && !describedBy && !resourceId) continue;
     const checkable = nativeChoice || role === 'checkbox' || role === 'radio' ||
       role === 'switch' || role === 'menuitemcheckbox' || role === 'menuitemradio';
     const ariaChecked = element.getAttribute('aria-checked')?.toLowerCase();
@@ -405,7 +426,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
       ...(rect.right - rect.left < box.width - 1 || rect.bottom - rect.top < box.height - 1
         ? {clipped: true} : {}),
       enabled: !element.disabled && element.getAttribute('aria-disabled') !== 'true',
-      focused: document.activeElement === element, checkable: checkable ? true : null,
+      focused: focused === element, checkable: checkable ? true : null,
       ...(mixed ? {indeterminate: true} : {}),
       checked, selected, scrollable: scrollable ? true : null,
       scroll_axis: scrollsX === scrollsY ? null : (scrollsX ? 'x' : 'y'),
@@ -434,7 +455,7 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
   });
   return {
     format: 'aua-web-dom/1', url: location.href, title: document.title,
-    viewport: {width: innerWidth, height: innerHeight}, nodes,
+    viewport: {width: innerWidth, height: innerHeight}, nodes, modal: Boolean(modal),
   };
 }
 """
@@ -515,7 +536,7 @@ async kinds => {
 _T = TypeVar("_T")
 
 
-class UnconfirmedClick(DeviceError):
+class UnconfirmedClick(InterruptedInputError):
     """No safe inference about delivery after losing the driver's response."""
 
     code = "web_click_unconfirmed"
@@ -540,6 +561,7 @@ class PlaywrightConnection:
         self._browser_type = browser_type
         self._options = options
         self._tap_bindings: list[TapBinding] = []
+        self._modal_visible = False
         self._home_url = home_url
         self._context: Any = None
         self._page: Any = None
@@ -599,7 +621,7 @@ class PlaywrightConnection:
                 raise
             except Exception:
                 # The sync driver can deliver a pending close during the first protocol call.
-                if page is not None and page.is_closed():
+                if page is not None and self._page_retired(page):
                     raise self._closed_page_error(
                         "the browser page closed during the operation"
                     ) from None
@@ -628,6 +650,9 @@ class PlaywrightConnection:
                 f"browser operation failed: {exc}",
                 code="web_operation_failed",
             ) from None
+
+    def _page_retired(self, page: Any) -> bool:
+        return bool(page.is_closed())
 
     def _read_page(self, operation: Callable[[], _T]) -> _T:
         """A passive observation that can be restarted with fresh page handles."""
@@ -1057,6 +1082,7 @@ class PlaywrightConnection:
                 "nodes": merged,
             }
             self._tap_bindings = bindings
+            self._modal_visible = bool(main.get("modal"))
             return json.dumps(payload, ensure_ascii=False)
 
         return self._read_page(capture)
@@ -1192,8 +1218,14 @@ class PlaywrightConnection:
     def _click_target(self, target: Any, position: dict[str, float]) -> None:
         target.click(position=position, timeout=self._options.click_timeout_ms)
 
+    def _lost_during_resolution(self, error: TargetClosedError) -> DeviceError:
+        return error
+
     def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        attempted = False
+
         def dispatch() -> tuple[int, int]:
+            nonlocal attempted
             viewport = self._snapshot_viewport()
             binding = binding_for(self._tap_bindings, element, (viewport["width"], viewport["height"]))
             if binding.frame.page != self._page or binding.frame.is_detached():
@@ -1214,6 +1246,7 @@ class PlaywrightConnection:
                 # ElementHandle.click rechecks actionability, including interception in
                 # parent frames. Its input interceptor guards the actual pointer events.
                 try:
+                    attempted = True
                     self._click_target(target, position)
                 except Exception as exc:
                     from playwright.sync_api import TimeoutError as DriverTimeout
@@ -1231,7 +1264,12 @@ class PlaywrightConnection:
             left, top, right, bottom = binding.bounds
             return round(left + fraction[0] * (right - left)), round(top + fraction[1] * (bottom - top))
 
-        return self._call(dispatch)
+        try:
+            return self._call(dispatch)
+        except TargetClosedError as error:
+            if attempted:
+                raise
+            raise self._lost_during_resolution(error) from None
 
     def click(self, x: int, y: int) -> None:
         def dispatch() -> None:

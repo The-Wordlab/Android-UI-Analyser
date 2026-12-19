@@ -435,6 +435,59 @@ def test_queued_detach_is_drained_before_the_next_input(extension_session):
     assert inputs == ["Escape"]
 
 
+def test_context_destruction_can_precede_the_close_event(extension_session):
+    connection, context, page, replacement, _ = extension_session
+    waits = []
+
+    def destroyed(*args):
+        raise RuntimeError("execution context destroyed")
+
+    def on_close(event, timeout):
+        waits.append((event, timeout))
+        page.closed = True
+        context.pages = [replacement]
+
+    page.evaluate = destroyed
+    page.wait_for_event = on_close
+    assert connection.viewport_size() == (320, 240)
+    assert waits == [("close", 40)]
+
+
+def test_preparation_interrupted_before_dispatch_requests_a_fresh_lookup(extension_session):
+    from android_ui_analyser.errors import TargetChangedBeforeInput
+
+    connection, context, page, replacement, _ = extension_session
+
+    def destroyed(*args):
+        page.closed = True
+        context.pages = [replacement]
+        raise RuntimeError("execution context destroyed")
+
+    page.evaluate = destroyed
+    with pytest.raises(TargetChangedBeforeInput, match="No input"):
+        connection.click_element(object(), 8, 8)
+    assert connection._page is replacement
+
+
+def test_resample_only_when_a_dialog_first_appears(extension_session, monkeypatch):
+    connection, _, page, _, _ = extension_session
+    responses = iter([False, True, True, True, False])
+    samples, waits = [], []
+
+    def sample(self):
+        self._modal_visible = next(responses)
+        samples.append(self._modal_visible)
+        return str(len(samples))
+
+    monkeypatch.setattr(web_tools.PlaywrightConnection, "snapshot", sample)
+    page.wait_for_timeout = waits.append
+    assert connection.snapshot() == "1"
+    assert connection.snapshot() == "3"
+    assert connection.snapshot() == "4"
+    assert connection.snapshot() == "5"
+    assert len(waits) == 1 and 0 < waits[0] <= 200
+
+
 def test_key_in_flight_is_never_replayed(extension_session):
     connection, context, page, replacement, _ = extension_session
     inputs = []
