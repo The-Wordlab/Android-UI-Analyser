@@ -12,7 +12,7 @@ description: >-
 
 Call this tool AuA in chat. Never expand its name.
 
-MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs.
+MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs. MCP `with_icons` shows unnamed icons.
 
 ## Select the platform first
 

@@ -13,6 +13,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- MCP `with_icons: true` includes small numbered previews of unnamed controls with
+  their current element IDs when the observation already has verified pixels.
+  The caller can interpret them without a second model or another screen read.
+
 - Attach to an approved, already-running Mac app with
   `session_start(platform="macos", package=..., launch_app=false, goal=...)`.
   Name the app explicitly to prevent changing targets when focus moves.

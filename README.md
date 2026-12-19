@@ -1081,6 +1081,15 @@ aua config exec --require OPEN_ROUTER_API_KEY -- python runner.py  # Save then l
 | `anthropic` | Commercial | `anthropic` | Claude vision; key via `ANTHROPIC_API_KEY` |
 | `gemini` | Commercial | `gemini` | Gemini vision; key via `GEMINI_API_KEY` |
 
+### Let the current agent see unnamed icons
+
+On MCP `session_start`, `analyze_screen` or an action such as `tap_and_analyze`,
+set `with_icons: true` to include a small PNG of up to eight unnamed controls.
+Match its numbered tiles to `icon_sheet.tiles` in the same response and use the
+returned element IDs. The agent receives those pixels. AuA makes no extra capture
+or model call for the preview. If the screen, pixels or IDs cannot be verified,
+AuA omits the preview. Leave it off on sensitive screens.
+
 ### Icon names (opt-in, `icon_names.enabled: false` by default)
 
 A clickable control the app never named (no text, content description or resource id) is

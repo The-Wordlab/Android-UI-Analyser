@@ -2376,7 +2376,7 @@ def render_brief() -> str:
 def render_skill_markdown() -> str:
     """Compact triggered instructions; deeper guidance stays in the CLI manual."""
     return f"# {DISPLAY_NAME}\n\n{CHAT_NAME_INSTRUCTION}\n" + """
-MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs.
+MCP or CLI (plugin adds no `aua` to `PATH`). Use `clickable` IDs. MCP `with_icons` shows unnamed icons.
 
 ## Select the platform first
 

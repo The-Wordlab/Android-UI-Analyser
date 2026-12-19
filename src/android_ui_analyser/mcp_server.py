@@ -365,6 +365,9 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
 }
 _ANALYZED_TOOL_BASES = {public: base for base, public in _ANALYZED_TOOL_NAMES.items()}
 _POST_ACTION_WAIT_TOOLS = frozenset({*_ANALYZED_TOOL_BASES, "app_launch_and_analyze", "select_option"})
+_ICON_TOOLS = _POST_ACTION_WAIT_TOOLS | {
+    "analyze_screen", "session_start", "await_and_analyze", "back_until_and_analyze",
+}
 _OBSERVATION_TOOL_NAMES = frozenset(
     {
         *_POST_ACTION_WAIT_TOOLS,
@@ -493,10 +496,18 @@ def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
 
 def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
     """Give every MCP operation the same no-extra-call phase checkpoint as the CLI."""
-    if tool.name in {"session_start", "credential_request", "desktop_access"}:
+    if tool.name in {"credential_request", "desktop_access"}:
         return tool
     schema = dict(tool.inputSchema)
     properties = dict(schema.get("properties") or {})
+    if tool.name in _ICON_TOOLS:
+        properties["with_icons"] = {
+            "type": "boolean",
+            "description": "Include up to 8 unnamed icon crops keyed to visible IDs when fresh pixels exist.",
+        }
+    if tool.name == "session_start":
+        schema["properties"] = properties
+        return tool.model_copy(update={"inputSchema": schema})
     properties["phase_done"] = _PHASE_DONE_PROP
     properties["expect_error"] = {
         "type": "string",
@@ -5262,10 +5273,31 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     raise AuaError(f"unknown tool '{name}'", code="usage")
 
 
+def _icon_block(
+    engine: Engine, payload: dict[str, Any], fingerprint: str | None,
+) -> types.ImageContent | None:
+    """Include optional hints without letting a rendering failure invalidate an action."""
+    frame, pixels = engine._last_analyze_result, engine._last_analyze_image
+    if frame is None or pixels is None:
+        return None
+    with contextlib.suppress(Exception):
+        from .icon_sheet import render_icon_sheet
+
+        rendered = render_icon_sheet(frame, pixels, payload, fingerprint=fingerprint)
+        if rendered is not None:
+            png, tiles = rendered
+            image = types.ImageContent(
+                type="image", mimeType="image/png", data=base64.b64encode(png).decode("ascii"),
+            )
+            payload["icon_sheet"] = {"tiles": tiles, "hint": "Use element IDs to act."}
+            return image
+    return None
+
+
 def _image_block(name: str, payload: Any) -> types.ImageContent | None:
     """Return the picture a tool was asked for as an inline image block, when there is one.
 
-    Only `screenshot`, `capture_sheet` and `preview_render` answer with pixels. The frame an
+    This handles full pictures. Opt-in icon previews use :func:`_icon_block`. The frame an
     analyze or action saved stays a path in `meta.raw_image` (over `aua mcp --http` also
     `meta.raw_image_url`, see :func:`_link_frames`), opened only when the caller wants it.
     """
@@ -5678,8 +5710,14 @@ def build_server(
                 isError=name == "credential_request" and not result.get("ok", False),
             )
         from . import journal as journal_mod
+        from .coaching import emitted_fingerprint
 
         args_in = dict(arguments or {})
+        with_icons = args_in.pop("with_icons", False) is True and name in _ICON_TOOLS
+        icon_image: types.ImageContent | None = None
+        previous_frame = engine._last_analyze_result if with_icons else None
+        if with_icons and name in _POST_ACTION_WAIT_TOOLS:
+            args_in.setdefault("with_image", False)
         compact = (
             profile is ToolProfile.compact
             and not args_in.pop("full_result", False)
@@ -5809,11 +5847,16 @@ def build_server(
             ):
                 _observe_context_change(engine, payload, since_ms=context_started_ms)
             payload = _fold_action_until(engine, name, args_in, payload)
+            # Projection can strip the fingerprint. Preserve the final frame identity
+            # before trimming, but use only handles that survived in the actual response.
+            fingerprint = emitted_fingerprint(payload) if with_icons else None
             payload = prepare_response(payload)
             if isinstance(payload, dict):
                 from .observation_contract import prioritize_action
 
                 payload = compact_result(payload) if compact else prioritize_action(payload)
+                if with_icons and engine._last_analyze_result is not previous_frame:
+                    icon_image = _icon_block(engine, payload, fingerprint)
             text = json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":") if compact else None
             )
@@ -5864,8 +5907,6 @@ def build_server(
                 error["observation"] = payload["observation"]
                 emitted_error_result = payload
             journal_call(ok=False, error=error if isinstance(error, dict) else None)
-            from .coaching import emitted_fingerprint
-
             engine.close_caller_turn(emitted_fingerprint(emitted_error_result))
             _link_frames(engine, envelope)
             error_blocks: list[types.ContentBlock] = [
@@ -5891,14 +5932,12 @@ def build_server(
             raise
         finally:
             engine.release_device_use()
-        from .coaching import emitted_fingerprint
-
         engine.close_caller_turn(emitted_fingerprint(payload))
         journal_call(ok=not (isinstance(payload, dict) and payload.get("ok") is False))
         if _link_frames(engine, payload):
             text = json.dumps(payload, ensure_ascii=False)
         blocks: list[types.ContentBlock] = [types.TextContent(type="text", text=text)]
-        image = _image_block(name, payload)
+        image = icon_image or _image_block(name, payload)
         if getattr(engine, "_mcp_agent_response", False):
             return _agent_response(engine, name, payload, image)
         if image is not None:

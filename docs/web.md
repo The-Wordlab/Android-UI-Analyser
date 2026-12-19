@@ -126,6 +126,15 @@ per-worker `AUA_DAEMON_SOCKET` before starting the session and keep it throughou
 For attached work, `AUA_FAST_REQUIRE_DAEMON=1` prevents falling back to a
 second client. `AUA_FAST_COMPACT=1` requests the compact response.
 
+### Unnamed buttons
+
+If you expect icon-only controls, add `"with_icons":true` to the same MCP call.
+The optional PNG maps to `icon_sheet.tiles` (under `result` in agent-response mode).
+Use the corresponding element ID. Tile numbers are local to the picture. The preview
+reuses the final observation and skips unconfirmed, protected, blank or ambiguous
+controls. It makes no separate request to a vision provider. The calling agent can
+see those pixels, so leave this option off for sensitive pages.
+
 ## Connections and sessions
 
 On a page with labelled controls, automatic text recognition waits up to 500 ms by
