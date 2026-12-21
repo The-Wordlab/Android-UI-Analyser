@@ -135,8 +135,6 @@ class XCTestTap:
                         "-only-testing:AuATap/Tap/testTap",
                         "-parallel-testing-enabled",
                         "NO",
-                        "-test-iterations",
-                        "1",
                         "-collect-test-diagnostics",
                         "never",
                         "-resultBundlePath",
