@@ -1362,8 +1362,10 @@ aua --platform ios-device --phase-done 'phase_1=Current screen captured and visu
 
 This requires a connected, trusted device with Developer Mode and an Xcode version supporting
 CoreDevice screenshot capture. The default is read-only and needs no helper. For
-[opt-in coordinate taps](docs/ios.md#enable-physical-device-taps), install the separate
-AuATap XCUITest runner in Xcode and select the phone and app in a local config. Use
+[opt-in coordinate taps](docs/ios.md#enable-physical-device-taps), preview setup with
+`aua ios-device setup --app com.example.app` or local MCP `ios_device_setup`. Use the
+installed app's bundle ID. Ask the owner before allowing Xcode to sign and install
+the bundled AuATap runner. Use the returned `--config` on every CLI call. Use
 `tap-and-analyze --point X,Y` (MCP `tap_and_analyze` with `point: [X, Y]`) and inspect
 the new PNG. Physical devices provide no element handles or semantic assertions.
 

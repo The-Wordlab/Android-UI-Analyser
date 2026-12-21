@@ -11,6 +11,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Preview physical iPhone and iPad tap setup with `aua ios-device setup --app com.example.app`
+  or local MCP `ios_device_setup`. AuA includes the unsigned Xcode project, detects
+  signing teams and reuses an existing runner. With explicit approval, it can sign,
+  install or renew AuATap and save a private profile. Screenshots remain available
+  without setup.
+
 ## [0.67.1] - 2026-12-21
 
 ### Added

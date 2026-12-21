@@ -130,6 +130,12 @@ conflicts = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/android_ui_analyser"]
 
+# Ship only the unsigned sources. Never include a developer's DerivedData or Xcode user state.
+[tool.hatch.build.targets.wheel.force-include]
+"ios-helper/Tap.swift" = "android_ui_analyser/resources/ios-helper/Tap.swift"
+"ios-helper/AuATap.xcodeproj/project.pbxproj" = "android_ui_analyser/resources/ios-helper/AuATap.xcodeproj/project.pbxproj"
+"ios-helper/AuATap.xcodeproj/xcshareddata/xcschemes/AuATap.xcscheme" = "android_ui_analyser/resources/ios-helper/AuATap.xcodeproj/xcshareddata/xcschemes/AuATap.xcscheme"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

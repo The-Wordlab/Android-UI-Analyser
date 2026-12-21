@@ -36,6 +36,7 @@ from . import (
     engine_policy,
     engine_previews,
     engine_sessions,
+    engine_tap_setup,
     engine_virtual_targets,
     engine_waits,
     engine_walk,
@@ -2670,6 +2671,7 @@ class Engine:
     _offload_from = engine_flows._offload_from
     _recorder = engine_flows._recorder
     helper_status = engine_flows.helper_status
+    setup_point_taps = engine_tap_setup.setup_point_taps
     helper_install = engine_flows.helper_install
     helper_enable = engine_flows.helper_enable
     helper_disable = engine_flows.helper_disable

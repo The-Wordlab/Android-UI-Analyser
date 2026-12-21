@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 _SETUP = (
-    "See docs/ios.md for the one-time AuATap setup. Ask before signing or installing. "
+    "Preview `aua ios-device setup --app BUNDLE_ID`. Ask before signing or installing. "
     "Screenshots work without the runner."
 )
 

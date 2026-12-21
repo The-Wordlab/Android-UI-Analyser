@@ -25,9 +25,9 @@ from .projection import FIELD_ALIASES, TSV_DEFAULT_FIELDS
 # and Codex auto-activate the skill on supported UI tasks.
 SKILL_NAME = "android-ui-analyser"
 SKILL_DESCRIPTION = (
-    "Use AuA MCP or CLI to test Android, iOS simulator and Mac apps, websites, web apps and "
-    "Chromium/Electron UIs. Covers UI automation, debugging, screenshots, browser logs, network "
-    "diagnostics, Compose previews, journeys and Android CLI tools. "
+    "Use AuA MCP or CLI for Android, iPhone, iPad, iOS simulator, Mac, websites, web apps and "
+    "Chromium/Electron. UI tests, debugging, screenshots, browser logs, network diagnostics, "
+    "Compose previews, journeys and Android CLI tools. "
     "Not for general web research or backend tests except `aua api run`. "
     "Respect an explicitly requested tool."
 )
@@ -1830,9 +1830,12 @@ def render_markdown(*, brief: bool = False) -> str:
         "inspect it visually (over `aua mcp --http`, fetch `raw_image_url`). `aua --platform ios-device screenshot /tmp/current.png` captures "
         "another frame through the same lease. Finish with `aua --platform ios-device "
         "--phase-done 'phase_1=Current screen captured and visually inspected' session finish`. "
-        "For optional `ui.tap_point` follow `docs/ios.md`. Ask before signing, installing or "
-        "controlling the phone. Pin `device.serial` to its UDID and set `platforms.ios-device.tap` "
-        "with the installed AuATap runner and foreground app bundle IDs. Use the same config for "
+        "Before a tap session preview `aua ios-device setup --app BUNDLE_ID` or local MCP "
+        "`ios_device_setup(app=BUNDLE_ID)`. Ask before provisioning, signing, installing, "
+        "renewing or controlling the phone. Follow the preview with the exact device, app "
+        "and team. Use configure to reuse AuATap. Have the user handle Xcode sign-in and trust. "
+        "Local MCP can set `activate=true` when applying setup and call "
+        "`session_start(platform='ios-device', goal=...)`. For CLI, use the returned `--config PATH` for "
         "every call. Use original PNG pixels with `tap-and-analyze --point X,Y` or MCP "
         "`tap_and_analyze(point=[X,Y])`. Inspect the new image. Never replay an unconfirmed tap. "
         "No hierarchy, element handles or semantic assertions. Screenshots remain independent of control."
@@ -2392,10 +2395,11 @@ Set `--platform` before every subcommand or `device.platform` in `--config PATH`
 MCP `session_start` cannot switch mid-session.
 
 - Android: default. `--app` selects, `--apk` installs.
-- iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
-  No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
-  Finish releases it, leaving the simulator booted.
-- `ios-device` screenshots. Ask before XCUITest taps.
+- iOS: Xcode 26+, AXe, booted simulator. `--app ID --no-provision-target`.
+  No physical iPhones, automatic provisioning or recording. Finish releases it, leaving the simulator booted.
+- `ios-device` screenshots. For taps preview `aua ios-device setup --app BUNDLE_ID` or
+  `ios_device_setup(app=ID)`. Ask before signing, installing, renewing or tapping.
+  Apply with MCP `activate=true` or use CLI `--config`. Tap original PNG pixels.
 - Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
@@ -2410,15 +2414,14 @@ MCP `session_start` cannot switch mid-session.
 
 1. MCP `session_start(goal="<what must be verified>")` or `aua session start --goal "<goal>"`
    leaves leased targets alone. Reuse its observation and `recommended_call`.
-2. Prefer verified `goto`, saved `flow`, proven deeplink. Match `logical_name`, state and surface.
-   MCP `session_walk`: 1-4 steps or `compare=true` for two approved reversible routes.
-   Never probe unknown effects.
+2. Prefer proven `goto`, `flow` or deeplink. Match `logical_name`, state and surface.
+   MCP `session_walk` runs 1-4 steps or compares approved routes. Never probe unknown effects.
 3. Send reusable `el:` IDs back directly. For `id_reusable: false`, pass `selector` fields.
    If `--submit` returns `submitted: false`, use `recommended_call` or `--send rid:<control>`.
    Never retype. Verify in one call with `--until 'text:Saved,!text:Saving'`.
 4. `observation_contract`: `ready` confirms arrival. `not_checked` means untested.
    Check `evidence_fresh`, `elements_available`. Reuse IDs, `change`, `new_controls`.
-   Check evidence on `settled-unmet`, `daemon_outcome_unknown` or disconnect. Never replay input.
+   Inspect uncertain outcomes. Never replay input.
 5. Pass `--phase-done` (MCP `phase_done`) on the next call. End with MCP `session_finish` or
    `aua session finish` (compact). `--full` for evidence. Incomplete stays active unless
    abandoned with `--allow-incomplete`. Stop only owned targets.
@@ -2426,9 +2429,9 @@ MCP `session_start` cannot switch mid-session.
    `lifecycle_calls` + `task_calls`. `journal_events` adds `folded_internal_events` (action-bound wait).
    `reporting_call_included` is false. `top_level_calls_including_reporting_call` adds this call.
 
-No scenario? `prepare_start` → `prepare_answer` → `prepare_run` for contract verdict and evidence.
-Flow previews expose `selector_resilience`. Only a same-frame privacy-safe positive `--until`
-yields an unmapped `satisfied_action_until` arrival.
+`prepare_start` → `prepare_answer` → `prepare_run` for contract verdict.
+Check flow `selector_resilience`. Unmapped `satisfied_action_until` requires a same-frame
+privacy-safe positive `--until`.
 
 ## Dev tools
 

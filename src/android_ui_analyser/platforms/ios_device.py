@@ -191,7 +191,14 @@ class IOSDeviceRuntime(TargetRuntime):
 class IOSDevicePlatform(PlatformAdapter):
     """Physical iPhone/iPad capture. Only an explicit, pinned configuration enables taps."""
 
-    capabilities = frozenset({"ui.screenshot"})
+    capabilities = frozenset({"ui.screenshot", "point_tap_setup"})
+
+    def load_capability(self, capability: str) -> Any | None:
+        if capability == "point_tap_setup":
+            from .ios_device_setup import IOSDeviceSetup
+
+            return IOSDeviceSetup(self)
+        return super().load_capability(capability)
 
     def __init__(self, config: Config, runner: CommandRunner | None = None) -> None:
         super().__init__(config)
@@ -209,8 +216,8 @@ class IOSDevicePlatform(PlatformAdapter):
         if normalize_capability(capability) == "ui.tap_point" and self._tap is None:
             error = UnsupportedPlatformCapabilityError(self.name, "ui.tap_point")
             error.hint = (
-                "Screenshots only. Ask before setting up the signed AuATap runner, then "
-                "configure device.serial and platforms.ios-device.tap as shown in docs/ios.md."
+                "Screenshots only. Preview with `aua ios-device setup --app BUNDLE_ID`. "
+                "Ask before signing, installing or controlling the device."
             )
             raise error
         return super().runtime_capability(capability, runtime)
@@ -267,6 +274,10 @@ class IOSDevicePlatform(PlatformAdapter):
                     hint="Pass --serial <UDID>; `aua --platform ios-device devices` lists phones.",
                 )
             target_id = available[0].target_id
+        info, _ = self.connected_device(target_id)
+        return IOSDeviceRuntime(self.tools, info.target_id, self._tap)
+
+    def connected_device(self, target_id: str) -> tuple[TargetInfo, dict[str, Any]]:
         device = self.tools.details(target_id)
         info = _target_info(device)
         if info.status != TargetStatus.online:
@@ -283,7 +294,7 @@ class IOSDevicePlatform(PlatformAdapter):
                 code="ios_screenshot_unsupported",
                 hint=_SETUP_HINT,
             )
-        return IOSDeviceRuntime(self.tools, info.target_id, self._tap)
+        return info, _property(device, "state", "deviceProperties")
 
     def capture_screenshot(self, runtime: TargetRuntime) -> ScreenImage:
         return runtime.screenshot()

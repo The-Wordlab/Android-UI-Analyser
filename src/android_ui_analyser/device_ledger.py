@@ -1007,6 +1007,13 @@ def _undo_remove_device_agent(ctx: UndoContext, args: dict[str, Any]) -> str:
     return "automatically installed on-device helper removed"
 
 
+def _undo_pending_tap_helper(ctx: UndoContext, args: dict[str, Any]) -> str:
+    if args.get("preexisting") is not False:
+        return "Kept the previously installed helper. A signature renewal cannot be reversed."
+    ctx.require_capability("point_tap_setup").remove_incomplete(ctx.serial, args["team"])
+    return "Removed the new helper left by incomplete setup"
+
+
 @dataclass(frozen=True)
 class UndoOp:
     """One replayable undo. *order* replays device-facing undos before host cleanup."""
@@ -1025,6 +1032,10 @@ class UndoOp:
 
 
 UNDO_OPS: dict[str, UndoOp] = {
+    "remove_pending_tap_helper": UndoOp(
+        _undo_pending_tap_helper, False, 61, "remove only a new, unconfirmed input helper",
+        target_bound=True,
+    ),
     "restore_development_ui": UndoOp(
         _undo_development_ui, True, 5, "release the owned tool UI helper and restore its installation baseline"
     ),
@@ -1113,6 +1124,11 @@ class Mutation:
 
 
 MUTATION_CATALOGUE: dict[str, Mutation] = {
+    "pending_tap_helper": Mutation(
+        "pending_tap_helper", "platforms/ios_device_setup.py:install", "remove_pending_tap_helper",
+        "Undo interrupted first installs. Explicitly verified installations are retained "
+        "for later sessions. A renewal must never remove an existing helper.",
+    ),
     "native_choice": Mutation(
         "native_choice", "engine_actions.py:select_option", None,
         "Native selection is an explicit application interaction, like a tap. Reversing it "

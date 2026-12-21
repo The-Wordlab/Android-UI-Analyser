@@ -98,7 +98,7 @@ def setup(tmp_path, monkeypatch):
 def test_registered_adapter_only_promises_capture(tmp_path):
     platform = PlatformFactory(config(tmp_path)).create()
     assert isinstance(platform, IOSDevicePlatform)
-    assert platform.capabilities == {"ui.screenshot"}
+    assert platform.capabilities == {"ui.screenshot", "point_tap_setup"}
 
 
 def test_discovery_filters_simulators_and_non_ios_and_understands_new_json(setup):

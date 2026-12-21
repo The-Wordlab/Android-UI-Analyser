@@ -7,7 +7,7 @@ it supports, but claiming a service means implementing its complete structural s
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from inspect import Parameter, signature
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
@@ -49,6 +49,19 @@ VIRTUAL_DEVICES: Final = "virtual_devices"
 WEBVIEW: Final = "webview"
 DEVELOPMENT_TOOLS: Final = "development_tools"
 DESKTOP_ACCESS: Final = "desktop_access"
+POINT_TAP_SETUP: Final = "point_tap_setup"
+
+
+class PointTapSetupService(Protocol):
+    """Local setup for a separately signed point-input helper. Never dispatches input."""
+
+    def select_target(self, device: str | None) -> str: ...
+    def inspect(self, target: str, app: str | None, team: str | None) -> dict[str, Any]: ...
+    def install(
+        self, target: str, team: str, *, replace: bool, before_install: Callable[[], None],
+    ) -> None: ...
+    def configure(self, target: str, app: str, team: str) -> dict[str, Any]: ...
+    def remove_incomplete(self, target: str, team: str) -> None: ...
 
 
 class DesktopAccessService(Protocol):
@@ -178,6 +191,7 @@ class TargetSupervisionService(Protocol):
 
 
 CAPABILITY_PROTOCOLS: dict[str, type[Any]] = {
+    POINT_TAP_SETUP: PointTapSetupService,
     DESKTOP_ACCESS: DesktopAccessService,
     PROXY: ProxyProcessService,
     DEVELOPMENT_TOOLS: DevelopmentToolsService,
@@ -186,6 +200,7 @@ CAPABILITY_PROTOCOLS: dict[str, type[Any]] = {
 }
 
 CAPABILITY_METHODS: dict[str, frozenset[str]] = {
+    POINT_TAP_SETUP: frozenset({"select_target", "inspect", "install", "configure", "remove_incomplete"}),
     DESKTOP_ACCESS: frozenset({"check"}),
     DEVELOPMENT_TOOLS: frozenset({"status", "setup", "catalogue", "validate", "execute"}),
     APP_DATABASE: frozenset(
@@ -478,6 +493,8 @@ __all__ = [
     "CAPABILITY_METHODS",
     "CAPABILITY_PROTOCOLS",
     "DESKTOP_ACCESS",
+    "POINT_TAP_SETUP",
+    "PointTapSetupService",
     "DesktopAccessService",
     "DEVELOPER_SETTINGS",
     "DEVICE_AGENT",

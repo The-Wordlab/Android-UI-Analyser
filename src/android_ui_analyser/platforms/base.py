@@ -36,6 +36,7 @@ from .services import (
     PROXY,
     DesktopAccessService,
     LegacyProxyService,
+    PointTapSetupService,
     TargetSupervisionService,
     VirtualTargetsService,
     missing_members,
@@ -670,6 +671,9 @@ class PlatformAdapter(ABC):
 
     @overload
     def capability(self, capability: Literal["desktop_access"]) -> DesktopAccessService: ...
+
+    @overload
+    def capability(self, capability: Literal["point_tap_setup"]) -> PointTapSetupService: ...
 
     @overload
     def capability(self, capability: str) -> Any: ...

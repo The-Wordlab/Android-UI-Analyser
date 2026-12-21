@@ -76,6 +76,48 @@ is a standalone iOS UI testing target. It needs no changes to the app you want t
 It uses [XCUITest coordinates](https://developer.apple.com/documentation/xcuiautomation/xcuicoordinate)
 and has no network listener. Use Xcode with the screenshot support above and iOS 17 or later.
 
+### Set up with AuA
+
+On the Mac, sign in to Xcode with your Apple Account. Connect and unlock the device,
+enable Developer Mode and handle trust prompts yourself. Finish any session on the
+device. Preview setup using the installed app's bundle ID.
+
+```bash
+aua ios-device setup --app com.example.app
+```
+
+The preview identifies the device, checks the app and looks for a signing team and
+runner. It never signs, installs, launches or taps. If selection is ambiguous, supply
+`--device UDID` or `--team TEAM_ID`. The user can choose the team in Xcode and manage
+certificates in Accounts. Never ask them to share their credentials or signing keys.
+
+Follow the returned `next` command with the exact device, app and team.
+
+- `--action configure` reuses an installed runner. If the result already says
+  `configured`, use the existing profile.
+- `--action install` requires the owner's approval. Xcode can register this device
+  with Apple, provision the selected team and sign a local build. AuA checks the
+  signature and bundle ID and installs only the AuATap runner. The unsigned sources
+  ship with the Python package. No checkout or App Store download is needed.
+- `--action renew` replaces an existing runner only with fresh approval. Use it when
+  signing expires or a runner update is needed. Apple's
+  [Personal Team provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account)
+  lasts seven days. The presence check cannot detect every expired signature.
+
+Use the returned private `config` path in place of `~/aua-phone.yaml` in the session
+example below. AuA keeps separate profiles under `~/.config/aua/ios-device/` and
+leaves your defaults alone. An interrupted first install can be rolled back through
+the device ledger. A completed install stays available across sessions.
+
+For local MCP, preview with `ios_device_setup(app="com.example.app")`. After approval,
+call it with the returned `device`, `team`, `app`, the chosen `action` and `activate=true`.
+Start `session_start(platform="ios-device", goal="Check the selected control")` on
+the same connection. Setup is unavailable over HTTP. The user must authorize control
+separately. Check the first screenshot before tapping. If setup is unavailable, use
+the default screenshot workflow above.
+
+### Manual setup in Xcode
+
 1. Open `ios-helper/AuATap.xcodeproj` in Xcode. Select the **AuATap** target, choose your
    [signing team](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
    under **Signing & Capabilities** and select the intended physical phone as the destination.
@@ -96,6 +138,8 @@ platforms:
       runner: org.example.AuATapTEAM123456.xctrunner
       app: com.example.app
 ```
+
+### Run a tap session
 
 Open the app full screen on the unlocked phone. Keep it still during the request.
 

@@ -497,7 +497,7 @@ def _as_analyzed_tool(tool: types.Tool) -> types.Tool:
 
 def _with_phase_checkpoint(tool: types.Tool) -> types.Tool:
     """Give every MCP operation the same no-extra-call phase checkpoint as the CLI."""
-    if tool.name in {"credential_request", "desktop_access", "companion_status"}:
+    if tool.name in {"credential_request", "desktop_access", "companion_status", "ios_device_setup"}:
         return tool
     schema = dict(tool.inputSchema)
     properties = dict(schema.get("properties") or {})
@@ -561,6 +561,28 @@ def _tool_definitions() -> list[types.Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {"details": {"type": "boolean"}},
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="ios_device_setup",
+            description=(
+                "Local physical iPhone/iPad setup. Preview with app (bundle ID) first. "
+                "Pin the returned device, team and app. Configure reuses a runner. "
+                "Ask the owner before install or renew, which sign and install AuATap. "
+                "Set activate=true on apply to pin this server's next explicit "
+                "session_start(platform='ios-device'), or use the returned --config. No tap."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "app": {"type": "string"},
+                    "device": {"type": "string"},
+                    "team": {"type": "string"},
+                    "activate": {"type": "boolean", "default": False},
+                    "action": {"type": "string", "default": "preview",
+                               "enum": ["preview", "configure", "install", "renew"]},
+                },
                 "additionalProperties": False,
             },
         ),
@@ -3891,6 +3913,7 @@ def _remote_files_note() -> dict[str, str] | None:
 def _engine_for_platform(
     engine: Engine, platform: str, *, url: str | None = None,
     restore_web: dict[str, Any] | None = None,
+    prepared: Config | None = None,
 ) -> Engine:
     """``engine``, or a fresh Engine on ``platform`` (and web ``url``) once nothing is left
     running on this one."""
@@ -3915,7 +3938,7 @@ def _engine_for_platform(
         web_options["connection"] = "existing-chrome"
     if url is not None and platform != "web":
         raise UsageError("url is the page to open on platform 'web'", hint='Add platform: "web".')
-    if (not chrome and restore_web is None and platform == current
+    if (prepared is None and not chrome and restore_web is None and platform == current
             and (url is None or url == web_options.get("url"))):
         return engine
     session_id = getattr(engine, "_session_id", None)
@@ -3938,6 +3961,9 @@ def _engine_for_platform(
     config = engine.config.model_copy(deep=True)
     config.device.platform = platform
     config.device.serial = None
+    if prepared is not None:
+        config.device.serial = prepared.device.serial
+        config.platforms[platform] = prepared.platform_options(platform)
     if chrome:
         from .platforms.playwright_extension import ATTACHED_TARGET_ID
 
@@ -3970,6 +3996,14 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         if companions.remote():
             raise UsageError("Companion discovery is local only.", code="companion_local_only")
         return companions.status(details=args.get("details", False))
+    if name == "ios_device_setup":
+        if os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV):
+            raise UsageError("Device setup is local only.", code="setup_local_only")
+        if args.get("activate") and args.get("action", "preview") == "preview":
+            raise UsageError("Activate only on configure, install or renew.")
+        return engine.setup_point_taps(
+            platform="ios-device", **{k: v for k, v in args.items() if k != "activate"}
+        )
     if name == "desktop_access":
         if os.environ.get(PUBLIC_URL_ENV) or os.environ.get(WORKSPACE_ENV):
             raise UsageError("Desktop access is local only.", code="desktop_local_only")
@@ -5576,6 +5610,7 @@ _LEASE_FREE_TOOLS = frozenset(
         "journey_status", "journey_record",
         "credential_request",
         "desktop_access",
+        "ios_device_setup",
         "report_guide",
         "report_player",
         "report_publish",
@@ -5745,6 +5780,7 @@ def build_server(
     # The personal Chrome shortcut is explicit and local. Keep a copy of
     # the previous web options so a later isolated session cannot inherit it.
     restore_web: dict[str, Any] | None = None
+    prepared: Config | None = None
     if profile is ToolProfile.compact:
         definitions = [tool for tool in definitions if tool.name in COMPACT_WEB_TOOLS]
         for tool in definitions:
@@ -5768,7 +5804,7 @@ def build_server(
     else:
         instructions = render_mcp_instructions(remote=remote, desktop=desktop)
     if not desktop:
-        definitions = [t for t in definitions if t.name not in {"desktop_access", "companion_status"}]
+        definitions = [t for t in definitions if t.name not in {"desktop_access", "companion_status", "ios_device_setup"}]
     if remote:
         # Served by `aua mcp --http`: the caller is on another machine, so files travel through
         # one-time links, and a dialog on this machine's desktop would reach nobody.
@@ -5786,7 +5822,7 @@ def build_server(
     async def call_tool(
         name: str, arguments: dict[str, Any]
     ) -> list[types.ContentBlock] | types.CallToolResult:
-        nonlocal engine, restore_web
+        nonlocal engine, restore_web, prepared
         if (profile is not ToolProfile.full or remote or not desktop) and name not in listed_names:
             # A stale client may still send a tool cached from the full catalogue. Refuse
             # before dispatch, since the SDK cannot schema-validate an unlisted tool.
@@ -5843,9 +5879,13 @@ def build_server(
                         raise UsageError("Chrome attachment is local only.")
                     if previous is None:
                         previous = dict(engine.config.platforms.get("web") or {})
+                use_prepared = prepared is not None and start_args.get("platform") == prepared.device.platform
                 switched = _engine_for_platform(
                     engine, chosen, url=start_args.get("url"), restore_web=restore_web,
+                    prepared=prepared if use_prepared else None,
                 )
+                if use_prepared:
+                    prepared = None
             except AuaError as err:
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
@@ -5856,16 +5896,23 @@ def build_server(
                 engine = switched
                 if on_engine_change is not None:
                     on_engine_change(engine)
-        if name in {"credential_request", "desktop_access", "companion_status"}:
+        if name in {"credential_request", "desktop_access", "companion_status", "ios_device_setup"}:
             import anyio
 
-            # GUI input never enters an Engine turn, device journal, coaching, or image path.
-            # A worker thread keeps unrelated MCP traffic responsive while the dialog waits.
+            # Local setup has its own device transaction. Keep dialogs and Xcode work
+            # outside the live session turn and off the server event loop.
             try:
                 if name == "credential_request":
                     result = await anyio.to_thread.run_sync(_request_credential, dict(arguments or {}))
                 else:
                     result = await anyio.to_thread.run_sync(_dispatch, engine, name, dict(arguments or {}))
+                    if name == "ios_device_setup" and start_args.get("activate"):
+                        # Use the verified adapter result, never reopen a caller-controlled path.
+                        prepared = Config.model_validate({
+                            "device": {"platform": "ios-device", "serial": result["device"]},
+                            "platforms": {"ios-device": result["platform_options"]},
+                        })
+                        result["mcp_next"] = 'session_start(platform="ios-device", goal="...")'
             except AuaError as err:
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],

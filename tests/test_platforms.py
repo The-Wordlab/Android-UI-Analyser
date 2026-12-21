@@ -302,7 +302,7 @@ def test_android_services_satisfy_every_common_capability_contract(
     monkeypatch.setattr(platform, "prepare_host", lambda: None)
 
     # Local desktop consent is explicitly outside the Android contract.
-    assert set(CAPABILITY_METHODS) - platform.capabilities == {"desktop_access"}
+    assert set(CAPABILITY_METHODS) - platform.capabilities == {"desktop_access", "point_tap_setup"}
     for capability in set(CAPABILITY_METHODS) & platform.capabilities:
         assert platform.capability(capability) is not None
 

@@ -245,6 +245,11 @@ Explicit point taps resolve `ui.tap_point` and call `runtime.click(x, y)` in scr
 declare `ui.tap_point` independently. With `ui.screenshot` and no `ui.tree`, the shared engine
 returns a fresh PNG after dispatch and leaves semantic readiness unchecked.
 
+The optional `point_tap_setup` service selects the target, inspects prerequisites,
+installs or renews an approved helper, configures a private profile and can remove a
+new helper left by an interrupted setup. It grants no input capability. The Android
+adapter already provides point taps through `ui.input` and needs no signing service.
+
 ## Capability scopes
 
 Complete structural specifications live in `platforms/contracts.py` and
@@ -254,7 +259,7 @@ Complete structural specifications live in `platforms/contracts.py` and
 | --- | --- |
 | Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
 | Adapter | `ui.screenshot`, `ui.peek`, `app.status`, `app.install`, `device.logs` |
-| Service | `app_database`, `developer_settings`, `device_agent`, `feature_flags`, `microphone`, `network`, `network_profiles`, `proxy`, `target_supervision`, `virtual_targets`, `webview` |
+| Service | `app_database`, `developer_settings`, `device_agent`, `feature_flags`, `microphone`, `network`, `network_profiles`, `point_tap_setup`, `proxy`, `target_supervision`, `virtual_targets`, `webview` |
 
 Declare only complete capabilities. Runtime calls are resolved with
 `adapter.runtime_capability(name, runtime)`, adapter calls with

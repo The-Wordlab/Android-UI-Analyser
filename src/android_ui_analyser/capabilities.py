@@ -503,7 +503,10 @@ def render_mcp_instructions(*, remote: bool = False, desktop: bool = True) -> st
         "prior scales at session_finish. Use capture_sheet for a bounded timestamped PNG "
         "timeline without ffmpeg. "
         "Unsafe or destructive effects require explicit authorization. "
-        + (DESKTOP_INSTRUCTION + " " if desktop and not remote else "")
+        + (DESKTOP_INSTRUCTION + " For physical iPhone or iPad taps, preview ios_device_setup "
+           "with the app bundle ID before a session. Ask before signing, installing or tapping. "
+           "Apply with activate=true, then session_start(platform='ios-device', goal=...). "
+           if desktop and not remote else "")
         + (REMOTE_FILES_INSTRUCTION + " " if remote else host_credentials)
         + "capabilities(goal) provides progressive discovery for uncommon tasks."
     )

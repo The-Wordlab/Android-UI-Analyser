@@ -11433,6 +11433,33 @@ def demo_stop_cmd(
     _run(ctx, go)
 
 
+ios_device_app = typer.Typer(help="Local setup for a physical iPhone or iPad.", no_args_is_help=True)
+app.add_typer(ios_device_app, name="ios-device")
+
+
+@ios_device_app.command("setup")
+def ios_device_setup_cmd(
+    ctx: typer.Context,
+    app_id: str | None = typer.Option(None, "--app", help="Installed target app bundle ID."),
+    device: str | None = typer.Option(None, "--device", help="Exact hardware UDID from preview."),
+    team: str | None = typer.Option(None, "--team", help="Xcode development team ID."),
+    action: str = typer.Option("preview", "--action", help=(
+        "preview (read only), configure (existing runner), install or renew. "
+        "Ask the device owner before signing and installing."
+    )),
+) -> None:
+    """Preview AuATap setup. Apply only an approved action with the exact app, device and team."""
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        opts = _opts(ctx)
+        if opts.platform not in (None, "ios-device") or (opts.serial and device and opts.serial != device):
+            raise UsageError("Conflicting platform or device. Use ios-device setup --device UDID.")
+        _emit(engine.setup_point_taps(
+            platform="ios-device", app=app_id, device=device or opts.serial, team=team, action=action,
+        ), fmt)
+
+    _run(ctx, go)
+
+
 @helper_app.command("status")
 def helper_status_cmd(ctx: typer.Context) -> None:
     """Report whether the helper is installed, enabled, and actually bound."""
