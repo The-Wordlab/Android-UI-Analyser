@@ -7,7 +7,7 @@
         "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH\"; command -v uvx >/dev/null 2>&1 || { echo \"AuA: uvx not found. Install uv (https://docs.astral.sh/uv/getting-started/installation/ or brew install uv), then start a new session.\" >&2; exit 127; }; exec uvx --quiet --from \"$AUA_SPEC\" aua mcp"
       ],
       "env": {
-        "AUA_SPEC": "android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.66.6",
+        "AUA_SPEC": "android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.67.0",
         "UV_PYTHON": ">=3.11,<3.13"
       }
     }

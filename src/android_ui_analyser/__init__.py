@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.66.6"
+__version__ = "0.67.0"
 
 # Display text only. Package, skill and plugin identifiers stay stable for existing installs.
 DISPLAY_NAME = "AuA"

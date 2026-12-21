@@ -11,11 +11,14 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-21
+
 ### Added
 
 - Physical iPhones and iPads now support opt-in screenshot-coordinate taps through
   an already installed AuATap XCUITest runner. The default stays screenshot-only.
-  CLI and MCP return a fresh PNG after each confirmed tap. See [iOS setup](docs/ios.md#enable-physical-device-taps).
+  Use `tap-and-analyze --point X,Y` or MCP `tap_and_analyze` with `point` to get a
+  fresh PNG after each confirmed tap. See [iOS setup](https://github.com/The-Wordlab/Android-UI-Analyser/blob/v0.67.0/docs/ios.md#enable-physical-device-taps).
 
 ## [0.66.6] - 2026-12-19
 
@@ -2976,5 +2979,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.66.5]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.5
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.66.6...HEAD
 [0.66.6]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.6
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.67.0
