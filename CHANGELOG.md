@@ -11,6 +11,18 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Tap a point on a physical iPhone or iPad with `tap-and-analyze --point X,Y`
+  or MCP `tap_and_analyze` with `point`. The optional AuATap XCUITest runner
+  requires a one-time Xcode setup. Screenshots still work without it.
+  See [iOS setup](https://github.com/The-Wordlab/Android-UI-Analyser/blob/v0.67.1/docs/ios.md#enable-physical-device-taps).
+
+### Fixed
+
+- The training example validator now accepts the same coordinate argument as MCP.
+  This release includes the iOS changes from the unpublished 0.67.0 tag.
+
 ## [0.67.0] - 2026-12-21
 
 ### Added

@@ -236,6 +236,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
     "tap_and_analyze": frozenset(
         {
             "id",
+            "point",
             "rid",
             "text",
             "desc",
@@ -336,7 +337,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
 
 REQUIRED_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
     "session_start": frozenset({"goal"}),
-    "tap_and_analyze": frozenset(),  # one of id/rid/text/desc; checked separately
+    "tap_and_analyze": frozenset(),  # A point or element target is checked separately.
     "input_and_analyze": frozenset({"id", "text"}),
     "key_and_analyze": frozenset({"name"}),
     "await_and_analyze": frozenset({"predicate"}),
@@ -558,10 +559,19 @@ def _validate_aua_call(name: str, arguments: Mapping[str, Any]) -> None:
     missing = REQUIRED_AUA_ARGUMENTS.get(name, frozenset()) - set(arguments)
     if missing:
         raise ValueError(f"missing {name} argument(s): {sorted(missing)}")
-    if name == "tap_and_analyze" and not (
-        {"id", "rid", "text", "desc", "stable_key"} & set(arguments)
-    ):
-        raise ValueError("tap_and_analyze requires id, rid, text, desc, or stable_key")
+    if name == "tap_and_analyze":
+        selectors = {"id", "rid", "text", "desc", "stable_key"}
+        if "point" in arguments:
+            point = arguments["point"]
+            if (
+                not isinstance(point, list)
+                or len(point) != 2
+                or any(type(value) is not int or value < 0 for value in point)
+                or (selectors | {"bounds", "index", "first"}).intersection(arguments)
+            ):
+                raise ValueError("point requires two non-negative integer pixels and no selector")
+        elif not selectors.intersection(arguments):
+            raise ValueError("tap_and_analyze requires a point or an element target")
 
 
 def _common_candidates(context: ExampleContext) -> list[dict[str, Any]]:
