@@ -22,7 +22,8 @@ MCP `session_start` cannot switch mid-session.
 - Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
   No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
-  Finish releases it, leaving the simulator booted. Screenshots: `ios-device`.
+  Finish releases it, leaving the simulator booted.
+- `ios-device` screenshots. Ask before XCUITest taps.
 - Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.

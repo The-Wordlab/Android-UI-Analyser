@@ -549,6 +549,14 @@ def _observe(
         result.observation_present = False
     elif observe:
         try:
+            if result.action == "tap-point" and not self.platform.supports("ui.tree"):
+                # There is no hierarchy to settle or analyze. Use the same fresh, visual-only
+                # evidence as session start. A failed readback must preserve the dispatch.
+                result.observation = self._session_observation(with_image=with_image)
+                result.observation_present = True
+                result.note = "Tap dispatched. Verify the effect visually before continuing."
+                result.capture_evidence = self._capture_evidence()
+                return self._finalize_observed_action(result) if finalize else result
             # Read before the settle consumes the pre-action bookkeeping.
             if adopt_action:
                 before_state = self._action_observation_baseline
@@ -1175,7 +1183,7 @@ def _note_empty_observation(self: Engine, result: ActionResult) -> ActionResult:
     obs = result.observation
     if obs is None:
         return result
-    if obs.elements:
+    if obs.elements or obs.meta.via == "screenshot-only":
         return result
     result.observation_empty = True
     hint = (

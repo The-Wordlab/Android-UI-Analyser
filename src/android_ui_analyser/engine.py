@@ -2290,7 +2290,7 @@ class Engine:
         self._action_observation_baseline = None
         # Pixel fingerprint for settle-then-observe: must be taken BEFORE the gesture.
         self._pre_action_sig = None
-        if capture_pre_action:
+        if capture_pre_action and self.platform.supports("ui.tree"):
             with contextlib.suppress(Exception):
                 from . import imaging
 
@@ -2696,6 +2696,7 @@ class Engine:
     suite_run = engine_flows.suite_run
 
     # engine_sessions: The session contract from session_start to session_finish: goal planning, phase progress and the recommended-call ranking, candidate flows, and the session review.
+    _session_observation = engine_sessions._session_observation
     _goal_session_plan = engine_sessions._goal_session_plan
     session_start = engine_sessions.session_start
     _phase_recommended_call = engine_sessions._phase_recommended_call

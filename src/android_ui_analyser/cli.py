@@ -3103,7 +3103,7 @@ def tap(
                 )
             effective_ident = str(id_opt)
         if point is not None:
-            if effective_ident or rid or text or desc:
+            if effective_ident or rid or text or desc or key or by or index is not None or first:
                 raise UsageError(
                     "--point taps a coordinate, so it cannot be combined with a selector",
                     hint="drop the selector, or drop --point and address the element",
@@ -3121,6 +3121,7 @@ def tap(
                     y=xy[1],
                     observe=observe,
                     with_image=_annotate_arg(with_image),
+                    **({"_await_arrival": True} if _UNTIL is not None else {}),
                 ),
                 fmt,
             )

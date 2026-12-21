@@ -1,4 +1,4 @@
-# iOS simulators and physical-device screenshots
+# iOS simulators and physical devices
 
 `aua` drives iOS simulators with the same agent-facing surface it offers for Android: `analyze`
 returns elements with stable ids, and every `*-and-analyze` action, `has`, `wait`, `goto`, flows
@@ -35,7 +35,7 @@ a free booted simulator; it does not provision one. Omit `--headed`, which this 
 support. Finish releases the lease without shutting down the simulator. For MCP, select iOS in
 the server's config or environment before launch; `session_start` cannot switch platforms.
 
-AXe drives simulators only. Physical iPhones and iPads use the separate screenshot-only
+AXe drives simulators only. Physical iPhones and iPads use the separate
 `ios-device` adapter below.
 
 ## Capture a physical iPhone or iPad
@@ -49,8 +49,8 @@ aua --platform ios-device --serial <UDID> session start \
   --goal 'Capture current screen' --no-start-emulator
 # View the returned observation.meta.raw_image. Capture a newer frame only if needed:
 aua --platform ios-device screenshot /tmp/current.png
-aua --platform ios-device session finish \
-  --phase-done 'phase_1=Current screen captured and visually inspected'
+aua --platform ios-device --phase-done 'phase_1=Current screen captured and visually inspected' \
+  session finish
 ```
 
 CLI and MCP use the same `ui.screenshot` implementation, including normal session leasing,
@@ -59,10 +59,9 @@ through configuration, then use `session_start`, `screenshot`, and `session_fini
 `aua --platform ios-device doctor` reports discovery status. Use an explicit UDID to
 select the intended screen when multiple phones are connected.
 
-This adapter exposes only screenshots. It cannot read the accessibility hierarchy, identify
-the foreground app, tap/type, launch apps, or perform semantic UI assertions. An empty element
-list means those capabilities are unavailable; it does not mean the screen is empty. Review
-the PNG visually before completing a phase. Unsupported commands return capability errors.
+The default is screenshot-only. Even with taps enabled there is no hierarchy, app discovery,
+typing, swiping, app launch or semantic assertion support. An empty element list is expected.
+Review the PNG visually before completing a phase. Unsupported commands return capability errors.
 
 Discovery accepts both current and older CoreDevice JSON layouts, excludes simulators and
 non-iOS devices, and probes dormant paired connections before declaring them available.
@@ -70,7 +69,64 @@ Locked, disconnected, unsupported, missing-image and invalid-image failures neve
 older screenshot or switch to another device. Temporary CoreDevice output files are removed
 on both success and failure; the requested screenshot/evidence file is retained.
 
-## How it maps
+## Enable physical-device taps
+
+Only do this with the device owner's approval. The optional [AuATap project](../ios-helper/AuATap.xcodeproj)
+is a standalone iOS UI testing target. It needs no changes to the app you want to test.
+It uses [XCUITest coordinates](https://developer.apple.com/documentation/xcuiautomation/xcuicoordinate)
+and has no network listener. Use Xcode with the screenshot support above and iOS 17 or later.
+
+1. Open `ios-helper/AuATap.xcodeproj` in Xcode. Select the **AuATap** target, choose your
+   [signing team](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+   under **Signing & Capabilities** and select the intended physical phone as the destination.
+2. With permission to sign and install, choose **Product → Test** once. Xcode installs the
+   runner. A skipped `testTap` is expected without coordinates. Copy the runner bundle ID
+   from the skip message, including `.xctrunner`. Accept any required device trust prompts
+   yourself. Repeat this step if the development signature expires or the helper changes.
+3. Keep the following in a private file such as `~/aua-phone.yaml`. Replace all three
+   example values. Use the actual hardware UDID and the bundle ID of the app to control.
+
+```yaml
+device:
+  platform: ios-device
+  serial: "00000000-0000000000000001"
+platforms:
+  ios-device:
+    tap:
+      runner: org.example.AuATapTEAM123456.xctrunner
+      app: com.example.app
+```
+
+Open the app full screen on the unlocked phone. Keep it still during the request.
+
+```bash
+aua --config ~/aua-phone.yaml doctor
+aua --config ~/aua-phone.yaml session start --goal 'Check the selected control' --no-start-emulator
+# Inspect observation.meta.raw_image. Replace X,Y with the intended pixel in the original PNG.
+aua --config ~/aua-phone.yaml tap-and-analyze --point X,Y
+# Inspect the new observation.meta.raw_image and supply what you actually saw.
+aua --config ~/aua-phone.yaml --phase-done 'phase_1=<observed result>' session finish
+```
+
+For MCP, start `aua --config ~/aua-phone.yaml mcp`, use `session_start` and call
+`tap_and_analyze` with e.g. `{"point":[412,733]}`. Finish with `session_finish`.
+Coordinates start at the top left of the original PNG. Do not use scaled preview pixels,
+selectors or `until`. A successful dispatch alone cannot establish what changed.
+
+The `tap` check in `doctor` only looks for the runner. Each tap rechecks the selected
+device, runner and screenshot bounds. AuA runs one `xcodebuild test-without-building`
+using `UseDestinationArtifacts` (see `man xcodebuild.xctestrun`). It never builds, signs
+or installs anything on demand. The runner checks the foreground app and screen geometry,
+then maps the pixel to a normalized app coordinate. Allow several seconds for Xcode.
+
+- If the runner is missing, screenshots still work. Check the runner ID and Xcode signing.
+- For `input_unconfirmed` or a failed screenshot after a tap, **do not repeat the tap**.
+  Take a new screenshot and check the phone first. Resolve interruptions manually.
+- To disable taps, omit the `tap` configuration. Finish the session and restart any MCP server
+  with the read-only configuration. The separately installed runner stays on the device until
+  its owner removes it.
+
+## How the simulator maps
 
 - **Elements.** `type` is the accessibility type (`Button`, `StaticText`, `TextField`, `Switch`,
   `Cell`, …). `text` is the accessibility label; text entries and value-bearing controls (sliders,

@@ -1357,12 +1357,15 @@ Physical iPhone/iPad screenshots use the separate `ios-device` adapter, without 
 aua --platform ios-device --serial <UDID> session start --goal 'Capture current screen' --no-start-emulator
 # View observation.meta.raw_image; save a newer frame if needed:
 aua --platform ios-device screenshot /tmp/current.png
-aua --platform ios-device session finish --phase-done 'phase_1=Current screen captured and visually inspected'
+aua --platform ios-device --phase-done 'phase_1=Current screen captured and visually inspected' session finish
 ```
 
 This requires a connected, trusted device with Developer Mode and an Xcode version supporting
-CoreDevice screenshot capture. It exposes only `ui.screenshot`: no UI hierarchy, taps, or app
-navigation. The screenshot preserves the screen currently open on the phone.
+CoreDevice screenshot capture. The default is read-only and needs no helper. For
+[opt-in coordinate taps](docs/ios.md#enable-physical-device-taps), install the separate
+AuATap XCUITest runner in Xcode and select the phone and app in a local config. Use
+`tap-and-analyze --point X,Y` (MCP `tap_and_analyze` with `point: [X, Y]`) and inspect
+the new PNG. Physical devices provide no element handles or semantic assertions.
 
 ## Mac apps
 

@@ -85,6 +85,8 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
         "press",
         "find_text",
     ),
+    # A screenshot-only target may accept a pixel tap without any other input verbs.
+    "ui.tap_point": _spec("ui.tap_point", CapabilityScope.RUNTIME, "click"),
     "ui.back_gesture": _spec(
         "ui.back_gesture", CapabilityScope.RUNTIME, "back_gesture"
     ),

@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Physical iPhones and iPads now support opt-in screenshot-coordinate taps through
+  an already installed AuATap XCUITest runner. The default stays screenshot-only.
+  CLI and MCP return a fresh PNG after each confirmed tap. See [iOS setup](docs/ios.md#enable-physical-device-taps).
+
 ## [0.66.6] - 2026-12-19
 
 ### Fixed

@@ -152,7 +152,9 @@ def _rollback_new_bootstrap(self: Engine) -> None:
     self._session_bootstrap_animation = None
 
 
-def _session_observation(self: Engine, *, no_cache: bool = False) -> AnalyzeResult:
+def _session_observation(
+    self: Engine, *, no_cache: bool = False, with_image: bool | str | None = None,
+) -> AnalyzeResult:
     """Capture honest visual evidence when an adapter has screenshots but no UI tree."""
     if self.platform.supports("ui.tree"):
         return self.analyze(source="hierarchy", with_ocr=False, no_cache=no_cache)
@@ -160,8 +162,14 @@ def _session_observation(self: Engine, *, no_cache: bool = False) -> AnalyzeResu
     adapter = self.platform.adapter_capability("ui.screenshot")
     device = self.device
     image = adapter.capture_screenshot(device)
-    path = self._default_annotate_path(device.serial, suffix="screenshot")
-    image.save(path)
+    path = None
+    if with_image is not False:
+        path = with_image if isinstance(with_image, str) else self._default_annotate_path(
+            device.serial, suffix="screenshot", timestamped=True,
+        )
+        image.save(path)
+        if not isinstance(with_image, str):
+            self._prune_run_frames(device.serial, suffix="screenshot")
     fingerprint = hashlib.sha256(image.png_bytes).hexdigest()
     observed = AnalyzeResult(
         screen=Screen(width=image.width, height=image.height, source=ScreenSource.vision),
@@ -183,14 +191,19 @@ def _session_observation(self: Engine, *, no_cache: bool = False) -> AnalyzeResu
     return observed
 
 
-def _screenshot_only_call() -> dict[str, Any]:
+def _screenshot_only_call(self: Engine) -> dict[str, Any]:
+    reason = (
+        "Review the PNG at its original size. For an authorized tap, use "
+        "`tap-and-analyze --point X,Y` or MCP `tap_and_analyze(point=[X,Y])`. "
+        "Check the new screenshot before continuing."
+        if self.platform.supports("ui.tap_point") else
+        "Review the saved screenshot visually. This adapter cannot inspect elements or navigate. "
+        "Capture again only if a newer frame is needed; otherwise finish with observed facts."
+    )
     return {
         "kind": "screenshot", "cli": "aua screenshot",
         "mcp": {"tool": "screenshot", "arguments": {}},
-        "reason": (
-            "Review the saved screenshot visually. This adapter cannot inspect elements or navigate. "
-            "Capture again only if a newer frame is needed; otherwise finish with observed facts."
-        ),
+        "reason": reason,
         "executes": False,
     }
 
@@ -205,8 +218,8 @@ def _goal_session_plan(self: Engine, goal: str, observation: AnalyzeResult) -> A
         return GoalSessionPlan(
             goal=goal, observation=observation,
             observation_note="A fresh screenshot is saved in observation.meta.raw_image; no UI elements were inspected.",
-            recommended_call=GoalCall(**_screenshot_only_call()),
-            warnings=["Screenshot-only adapter: app identity, navigation, and semantic assertions are unavailable."],
+            recommended_call=GoalCall(**_screenshot_only_call(self)),
+            warnings=["Visual evidence only. No element handles, app identity or semantic assertions."],
         )
 
     mem = self._memory
@@ -1280,7 +1293,7 @@ def _phase_recommended_call(
 ) -> dict[str, Any] | None:
     """Return one safe exact call for a phase, using only the supplied fresh frame."""
     if not self.platform.supports("ui.tree") and self.platform.supports("ui.screenshot"):
-        return _screenshot_only_call()
+        return _screenshot_only_call(self)
     avoid_deeplinks = avoid_deeplinks or any(
         re.search(r"\bdeep[ -]?links?\b", constraint, flags=re.IGNORECASE)
         for constraint in getattr(phase, "constraints", [])

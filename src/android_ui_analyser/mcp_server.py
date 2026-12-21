@@ -1408,17 +1408,20 @@ def _tool_definitions() -> list[types.Tool]:
             name="tap",
             description=(
                 "Tap by a fresh observation id or by one stable rid/text/desc selector. "
-                "Prefer a stable selector when one is available."
+                "Prefer a stable selector when available. For a visual target, use point "
+                "in original screenshot pixels."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "id": _ELEMENT_ID_PROP,
                     **_SELECTOR_PROPS,
+                    "point": {**_XY_PROP, "items": {"type": "integer", "minimum": 0}},
                     "observe": _OBSERVE_PROP,
                     "with_image": _WITH_IMAGE_PROP,
                 },
                 "oneOf": [
+                    {"required": ["point"]},
                     {"required": ["id"]},
                     {"required": ["rid"]},
                     {"required": ["text"]},
@@ -4286,6 +4289,18 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             )
         )
     if name == "tap":
+        if "point" in args:
+            point = args["point"]
+            if (
+                not isinstance(point, list) or len(point) != 2
+                or any(type(v) is not int or v < 0 for v in point)
+                or any(k in args for k in ("id", *_SELECTOR_PROPS))
+            ):
+                raise UsageError("point requires two non-negative integer pixels and no selector")
+            return _dump(engine.tap_point(
+                *point, observe=args.get("observe", True), with_image=img,
+                _await_arrival=await_arrival,
+            ))
         return _dump(
             engine.tap(
                 _ordinal(args.get("id")),

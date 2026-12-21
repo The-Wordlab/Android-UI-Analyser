@@ -150,7 +150,8 @@ class PlatformAdapter(ABC):
     name: ClassVar[str]
     platform_api_version: ClassVar[int] = PLATFORM_API_VERSION
     api_version: ClassVar[int] = PLATFORM_API_VERSION  # compatibility for early plugin drafts
-    capabilities: ClassVar[frozenset[str]] = frozenset()
+    # Configured instances may narrow or extend their adapter's defaults.
+    capabilities: frozenset[str] = frozenset()
     # Opt in only when list_targets includes every target that connect can reach.
     exhaustive_target_inventory: ClassVar[bool] = False
     # A singleton attached host can name its sole target even with leasing disabled.
@@ -348,6 +349,9 @@ class PlatformAdapter(ABC):
 
     def supports(self, capability: str) -> bool:
         key = normalize_capability(capability)
+        # Existing ui.input implementations already promise click(x, y).
+        if key == "ui.tap_point" and self.supports("ui.input"):
+            return True
         return key in {normalize_capability(item) for item in self.capabilities}
 
     def validate_declared_capabilities(self) -> None:

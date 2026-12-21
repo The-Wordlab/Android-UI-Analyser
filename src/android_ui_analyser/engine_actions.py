@@ -1014,6 +1014,7 @@ def tap_point(
     *,
     observe: bool = True,
     with_image: bool | str | None = None,
+    _await_arrival: bool = False,
 ) -> ActionResult:
     """Tap an exact screen coordinate, and record it like any other action.
 
@@ -1028,9 +1029,12 @@ def tap_point(
         where, so guessing on either axis would be wrong — including the nav-bar lift, since
         tapping the bar itself is a legitimate thing to ask for.
         """
+    if _await_arrival and not self.platform.supports("ui.tree"):
+        raise UnsupportedPlatformCapabilityError(self.platform.name, "ui.tree")
+    runtime = self.platform.runtime_capability("ui.tap_point", self.device)
     step = self._step("tap-point", arg=f"{x},{y}")
     with self._acting(f"tap-point:{x},{y}"):
-        _input_runtime(self).click(x, y)
+        runtime.click(x, y)
     self._record_action_safe(step)
     return self._observe(
         ActionResult(ok=True, action="tap-point", target=[x, y]), observe, with_image

@@ -609,7 +609,12 @@ class Projection:
         """
         if self.meta_keys is None:
             return dict(meta)
-        return {k: meta[k] for k in self.meta_keys if k in meta}
+        selected = {k: meta[k] for k in self.meta_keys if k in meta}
+        # Empty elements are expected for visual-only evidence. Keep that fact when
+        # refreshing the contract after the default CLI/MCP projection.
+        if self.meta_keys == OBSERVATION_META_PRESETS["changed"] and meta.get("via") == "screenshot-only":
+            selected["via"] = meta["via"]
+        return selected
 
     # -- rendering ---------------------------------------------------------
 

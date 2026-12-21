@@ -124,6 +124,9 @@ def build_observation_contract(
         reason = str(stale or "the returned frame does not confirm arrival")
         if not stale and "condition_already_met" in (arrival.get("evidence") or []):
             reason = "the condition already matched before the click. No new effect was verified"
+    elif empty and meta.get("via") == "screenshot-only":
+        readiness = "not_checked"
+        reason = "Visual evidence only. No element handles or semantic arrival check."
     elif empty:
         readiness = "unconfirmed"
         reason = (

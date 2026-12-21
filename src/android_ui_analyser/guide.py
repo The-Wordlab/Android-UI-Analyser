@@ -1814,7 +1814,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "verify UserDefaults (handle an initial Open-in prompt through the UI). "
         "Flow `prefs_write` accepts an explicit `<bundle-id>.plist`, with the original restored "
         "at session cleanup. Network-offline control remains unsupported. Physical iPhone "
-        "screenshots use the separate `ios-device` adapter described below. "
+        "screenshots and optional point taps use the separate `ios-device` adapter below. "
         "Logs, recording, microphone injection and `virtual-target` provisioning are not "
         "available on iOS yet; those "
         "calls return `platform_capability_unsupported`. Details: `docs/ios.md`."
@@ -1828,11 +1828,14 @@ def render_markdown(*, brief: bool = False) -> str:
         "Start `aua --platform ios-device --serial <UDID> session start --goal 'Capture current screen' "
         "--no-start-emulator`. The returned `observation.meta.raw_image` is the current PNG; "
         "inspect it visually (over `aua mcp --http`, fetch `raw_image_url`). `aua --platform ios-device screenshot /tmp/current.png` captures "
-        "another frame through the same lease. Finish with `aua --platform ios-device session finish "
-        "--phase-done 'phase_1=Current screen captured and visually inspected'`. "
-        "Only `ui.screenshot` is supported: no hierarchy, element handles, taps, app identity, "
-        "or semantic assertions. Unsupported device/Xcode combinations and locked phones return "
-        "typed errors; they never fall back to another device. Details: `docs/ios.md`."
+        "another frame through the same lease. Finish with `aua --platform ios-device "
+        "--phase-done 'phase_1=Current screen captured and visually inspected' session finish`. "
+        "For optional `ui.tap_point` follow `docs/ios.md`. Ask before signing, installing or "
+        "controlling the phone. Pin `device.serial` to its UDID and set `platforms.ios-device.tap` "
+        "with the installed AuATap runner and foreground app bundle IDs. Use the same config for "
+        "every call. Use original PNG pixels with `tap-and-analyze --point X,Y` or MCP "
+        "`tap_and_analyze(point=[X,Y])`. Inspect the new image. Never replay an unconfirmed tap. "
+        "No hierarchy, element handles or semantic assertions. Screenshots remain independent of control."
     )
     p.append("")
     p.append("## Mac apps (`--platform macos`)")
@@ -2391,7 +2394,8 @@ MCP `session_start` cannot switch mid-session.
 - Android: default. `--app` selects, `--apk` installs.
 - iOS: macOS, Xcode 26+, AXe, booted simulator. Use `--app <bundle-id> --no-provision-target`.
   No physical iPhones, automatic provisioning, recording, native logs, offline control or mic.
-  Finish releases it, leaving the simulator booted. Screenshots: `ios-device`.
+  Finish releases it, leaving the simulator booted.
+- `ios-device` screenshots. Ask before XCUITest taps.
 - Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.

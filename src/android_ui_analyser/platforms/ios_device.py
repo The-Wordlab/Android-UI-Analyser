@@ -1,8 +1,4 @@
-"""Read-only screenshots of physical iOS devices through Xcode's CoreDevice CLI.
-
-This adapter deliberately claims only ui.screenshot. AXe's simulator hierarchy and
-input operations do not work on physical phones. No app is launched or navigated.
-"""
+"""CoreDevice screenshots and optional XCUITest point taps on physical iOS devices."""
 
 from __future__ import annotations
 
@@ -10,7 +6,7 @@ import io
 import json
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +15,9 @@ from ..errors import DeviceError, UnsupportedPlatformCapabilityError
 from ..providers.base import ScreenImage
 from ..schema import TargetInfo, TargetStatus
 from .base import DiscoveredTarget, NormalizedTree, PlatformAdapter
+from .contracts import normalize_capability
 from .geometry import DisplayGeometry
+from .ios_device_tap import XCTestTap
 from .ios_tools import CommandRunner, HostCommandRunner, png_size
 from .registry import register_platform
 from .runtime import TargetRuntime
@@ -173,23 +171,49 @@ class IOSDeviceTools:
 
 
 class IOSDeviceRuntime(TargetRuntime):
-    def __init__(self, tools: IOSDeviceTools, target_id: str) -> None:
+    def __init__(
+        self, tools: IOSDeviceTools, target_id: str, tap: XCTestTap | None = None,
+    ) -> None:
         self._tools = tools
         self.target_id = target_id
+        self._tap = tap
 
     def screenshot(self) -> ScreenImage:
         return self._tools.screenshot(self.target_id)
 
+    def click(self, x: int, y: int) -> None:
+        if self._tap is None:
+            raise UnsupportedPlatformCapabilityError("ios-device", "ui.tap_point")
+        self._tap.click(self._tools, self.target_id, x, y)
+
 
 @register_platform("ios-device")
 class IOSDevicePlatform(PlatformAdapter):
-    """Physical iPhone/iPad capture, without simulator automation or installed helpers."""
+    """Physical iPhone/iPad capture. Only an explicit, pinned configuration enables taps."""
 
     capabilities = frozenset({"ui.screenshot"})
 
     def __init__(self, config: Config, runner: CommandRunner | None = None) -> None:
         super().__init__(config)
         self.tools = IOSDeviceTools(runner or HostCommandRunner())
+        self._tap: XCTestTap | None = None
+
+    def validate_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
+        self._tap = XCTestTap.from_options(options, self.config.device.serial)
+        self.capabilities = type(self).capabilities
+        if self._tap:
+            self.capabilities |= {"ui.tap_point"}
+        return options
+
+    def runtime_capability(self, capability: str, runtime: TargetRuntime) -> TargetRuntime:
+        if normalize_capability(capability) == "ui.tap_point" and self._tap is None:
+            error = UnsupportedPlatformCapabilityError(self.name, "ui.tap_point")
+            error.hint = (
+                "Screenshots only. Ask before setting up the signed AuATap runner, then "
+                "configure device.serial and platforms.ios-device.tap as shown in docs/ios.md."
+            )
+            raise error
+        return super().runtime_capability(capability, runtime)
 
     def list_targets(self) -> list[DiscoveredTarget]:
         devices = self.tools.devices()
@@ -259,7 +283,7 @@ class IOSDevicePlatform(PlatformAdapter):
                 code="ios_screenshot_unsupported",
                 hint=_SETUP_HINT,
             )
-        return IOSDeviceRuntime(self.tools, info.target_id)
+        return IOSDeviceRuntime(self.tools, info.target_id, self._tap)
 
     def capture_screenshot(self, runtime: TargetRuntime) -> ScreenImage:
         return runtime.screenshot()
@@ -287,4 +311,14 @@ class IOSDevicePlatform(PlatformAdapter):
             }
         except DeviceError as exc:
             checks["physical_devices"] = {"ok": False, "detail": exc.message, "hint": exc.hint}
+        if self._tap:
+            try:
+                self._tap.check(self.tools, self._tap.udid)
+                checks["tap"] = {
+                    "ok": True, "detail": "AuATap installed. No input or signing check performed."
+                }
+            except DeviceError as exc:
+                checks["tap"] = {"ok": False, "detail": exc.message, "hint": exc.hint}
+        else:
+            checks["tap"] = {"ok": True, "detail": "Off (screenshots only). See docs/ios.md."}
         return checks

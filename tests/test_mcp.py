@@ -693,6 +693,7 @@ def test_mcp_observed_actions_are_named_and_force_analysis() -> None:
     assert tapped["observation"]["elements"]
     assert {"rid", "text", "desc", "index", "first"} <= set(schema["properties"])
     assert {tuple(branch["required"]) for branch in schema["oneOf"]} == {
+        ("point",),
         ("id",),
         ("rid",),
         ("text",),

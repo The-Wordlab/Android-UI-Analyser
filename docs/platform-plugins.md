@@ -239,7 +239,11 @@ Adapters with native hit testing can declare `ui.target_tap`. Their
 `click_element(element, x, y)` binds the observed element, checks which control receives the
 tap, and returns the coordinates used. A control the pointer cannot reach can set
 `pointer_blocked` in its normalized element so label resolution preserves its identity.
-The existing `ui.input.click(x, y)` operation handles explicit point taps.
+
+Explicit point taps resolve `ui.tap_point` and call `runtime.click(x, y)` in screenshot pixels.
+`ui.input` already includes this operation. An adapter that only supports coordinate taps can
+declare `ui.tap_point` independently. With `ui.screenshot` and no `ui.tree`, the shared engine
+returns a fresh PNG after dispatch and leaves semantic readiness unchecked.
 
 ## Capability scopes
 
@@ -248,7 +252,7 @@ Complete structural specifications live in `platforms/contracts.py` and
 
 | Scope | Capability names |
 | --- | --- |
-| Runtime | `ui.tree`, `ui.input`, `ui.target_tap`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
+| Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
 | Adapter | `ui.screenshot`, `ui.peek`, `app.status`, `app.install`, `device.logs` |
 | Service | `app_database`, `developer_settings`, `device_agent`, `feature_flags`, `microphone`, `network`, `network_profiles`, `proxy`, `target_supervision`, `virtual_targets`, `webview` |
 
