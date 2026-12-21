@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.67.1] - 2026-12-21
+
 ### Added
 
 - Tap a point on a physical iPhone or iPad with `tap-and-analyze --point X,Y`
@@ -2993,5 +2995,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.66.6]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.66.6
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.67.0...HEAD
 [0.67.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.67.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.67.1...HEAD
+[0.67.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.67.1

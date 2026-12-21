@@ -10,7 +10,7 @@
       "source": "./",
       "displayName": "AuA",
       "description": "Use AuA to inspect, operate and test Android, iOS, Mac and web interfaces.",
-      "version": "0.67.0",
+      "version": "0.67.1",
       "author": {
         "name": "Eiliya"
       }
