@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
@@ -372,6 +374,43 @@ def _word_len(text: str) -> int:
     return sum(ch.isalnum() for ch in text)
 
 
+# Apple reads Persian with its Arabic model, which writes the letters Arabic does not have as
+# their nearest neighbours. Compare both spellings as one.
+_ARABIC_FOLDS = str.maketrans(
+    {
+        **dict.fromkeys("يىئ", "ی"),
+        **dict.fromkeys("كگ", "ک"),
+        **dict.fromkeys("ةۀۂ", "ه"),
+        **dict.fromkeys("آأإٱ", "ا"),
+        **dict.fromkeys("پثت", "ب"),
+        **dict.fromkeys("چحخ", "ج"),
+        "ژ": "ز",
+        "ؤ": "و",
+        "ـ": None,
+        "\u200c": None,  # zero-width non-joiner, invisible inside a word
+    }
+)
+_NEAR_ARABIC = 0.75
+
+
+def _is_arabic(text: str) -> bool:
+    return any("\u0600" <= ch <= "\u06ff" for ch in text)
+
+
+def _comparable(text: str) -> str:
+    """*text* casefolded, without direction marks, and with Arabic-script spellings folded."""
+    folded = text.casefold()
+    if not _is_arabic(folded):
+        return folded
+    plain = "".join(
+        str(unicodedata.digit(ch)) if ch.isdigit() and unicodedata.digit(ch, None) is not None
+        else ch
+        for ch in folded
+        if unicodedata.category(ch) not in ("Cf", "Mn") or ch == "\u200c"
+    )
+    return plain.translate(_ARABIC_FOLDS)
+
+
 def _near_contained(needle: str, haystack: str) -> bool:
     """Is *needle* a slightly-misread copy of some window of *haystack*?
 
@@ -382,16 +421,28 @@ def _near_contained(needle: str, haystack: str) -> bool:
     n = len(needle)
     if n < _NEAR_MIN_LEN or n > len(haystack):
         return False
+    near = _NEAR_ARABIC if _is_arabic(needle) else _NEAR
     matcher = difflib.SequenceMatcher(a=needle, autojunk=False)
     numbers = re.findall(r"\d+", needle)
-    for start in range(len(haystack) - n + 1):
-        window = haystack[start : start + n]
-        matcher.set_seq2(window)
-        if matcher.real_quick_ratio() < _NEAR or matcher.quick_ratio() < _NEAR:
+    # Letters the window shares with the needle bound the ratio from above. Counting them as the
+    # window slides keeps a long chat message from costing a full comparison at every letter.
+    missing = Counter(needle)
+    shared = 0
+    for end, entering in enumerate(haystack):
+        shared += missing[entering] > 0
+        missing[entering] -= 1
+        start = end - n + 1
+        if start > 0:
+            leaving = haystack[start - 1]
+            missing[leaving] += 1
+            shared -= missing[leaving] > 0
+        if start < 0 or shared < near * n:
             continue
+        window = haystack[start : end + 1]
         if numbers != re.findall(r"\d+", window):
             continue
-        if matcher.ratio() >= _NEAR:
+        matcher.set_seq2(window)
+        if matcher.ratio() >= near:
             return True
     return False
 
@@ -443,12 +494,16 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
     candidate now; the text test still does the deciding, so a neighbour that merely touches
     the box cannot cause a drop unless it already says the same thing.
     """
-    solid = [el for el in elements if el.source != "ocr"]
+    solid = [
+        (el, _comparable(f"{el.text or ''} {el.content_desc or ''}"))
+        for el in elements
+        if el.source != "ocr"
+    ]
     if not solid:
         return list(elements)
 
     def redundant(el: Element) -> bool:
-        seen = (el.text or "").strip().casefold()
+        seen = _comparable((el.text or "").strip())
         if not seen:
             return False
         box = el.bounds
@@ -456,18 +511,17 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
         # A partial string match must not turn a different quantity or item
         # number into a duplicate, even if the labels are otherwise identical.
         digits = set(re.findall(r"\d+", seen))
-        for h in solid:
+        for h, known in solid:
             b = h.bounds
             if b[2] < box[0] or b[0] > box[2] or b[3] < box[1] or b[1] > box[3]:
                 continue  # no overlap at all
-            known = f"{h.text or ''} {h.content_desc or ''}"
             if "�" in known:
                 continue  # the tree lost characters here; OCR is the repair, not a copy
             # Spaces are the one thing OCR gets wrong without misreading a character:
             # "Plan a trip" comes back as "Plana trip". Compare without them.
             if digits and not digits.issubset(re.findall(r"\d+", known)):
                 continue
-            known = known.casefold().replace(" ", "")
+            together = known.replace(" ", "")
             # At the edge of a scrollport, partial glyphs in a labelled
             # control can produce a second, highly confident but garbled
             # spelling. Only discount letter substitutions in that exact
@@ -484,7 +538,7 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
                     if len(changes) <= 2 and all(a.isalpha() and c.isalpha() for a, c in changes):
                         return True
             for flat in variants:
-                if flat and (flat in known or _near_contained(flat, known)):
+                if flat and (flat in together or _near_contained(flat, together)):
                     return True
         return False
 

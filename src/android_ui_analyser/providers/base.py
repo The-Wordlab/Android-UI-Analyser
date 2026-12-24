@@ -48,7 +48,7 @@ class ScreenImage:
     numpy are base dependencies but imported lazily to keep import time low.
     """
 
-    __slots__ = ("_png", "_pil", "_np", "_path", "_width", "_height")
+    __slots__ = ("_png", "_pil", "_np", "_path", "_width", "_height", "logical_width")
 
     def __init__(
         self,
@@ -57,7 +57,11 @@ class ScreenImage:
         width: int | None = None,
         height: int | None = None,
         path: str | None = None,
+        logical_width: float | None = None,
     ) -> None:
+        # The width in the target's layout points, when the adapter knows it. A provider that
+        # shrinks a picture can tell from it how small the text would get.
+        self.logical_width = logical_width
         self._png = png_bytes
         self._pil: PILImage.Image | None = None
         self._np: np.ndarray | None = None

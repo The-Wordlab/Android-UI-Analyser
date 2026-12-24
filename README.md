@@ -1008,7 +1008,8 @@ grounding:
   chain: [gemini, openai]
 
 models:
-  apple_vision: { recognition_level: accurate, max_width: 720 }
+  # languages: auto finds the script of each line; or name them, such as [fa, en]
+  apple_vision: { recognition_level: accurate, max_width: 720, languages: auto }
   gemini: { model: gemini-2.5-flash, api_key_env: GEMINI_API_KEY }
   openai: { model: gpt-5.6-luna, api_key_env: OPENAI_API_KEY,
             reasoning_effort: none, screen_image_detail: high,
@@ -1961,7 +1962,7 @@ Tools include (non-exhaustive): `analyze_screen`, `tap_and_analyze`,
 `double_tap_and_analyze`, `long_press_and_analyze`, `drag_and_analyze`, `input_and_analyze`,
 `mic_inject_and_analyze`, `mic_speak_and_analyze`,
 `clear_and_analyze`, `swipe_and_analyze`, `scroll_and_analyze`,
-`scroll_to_and_analyze`, `key_and_analyze`, `wait_and_analyze`,
+`scroll_to_and_analyze`, `read_list`, `key_and_analyze`, `wait_and_analyze`,
 `wait_stable_and_analyze`, `wait_changed_and_analyze`, `has`,
 `expect`, `screenshot`, `inspect`, `goto`, `flow_run`, `navigate`, `policy_status`, `list_devices`,
 `virtual_target_list` / `virtual_target_status` / `virtual_target_start` /
@@ -2320,6 +2321,7 @@ Run `aua --help`, or `aua <command> --help` for any command. Global flags (`--fo
 | `aua hide-keyboard-and-analyze` | Dismiss the IME without navigating away |
 | `aua swipe-and-analyze <up\|down\|left\|right>` | Swipe / scroll (`--from <id>` to scroll a container) |
 | `aua scroll-and-analyze` / `aua scroll-to-and-analyze "<text>"` | Directional scroll / scroll until text is found |
+| `aua read-list --from <id> --pages N` | Text of a long list in a Mac app, joined without repeats |
 | `aua key-and-analyze <back\|home\|enter\|…>` | Press a hardware/navigation key |
 | `aua open-and-analyze <uri> [--app pkg]` | Open a deeplink (pin package to skip "Open with…") |
 | `aua clipboard set\|get` / `paste` / `copy` | Clipboard helpers |

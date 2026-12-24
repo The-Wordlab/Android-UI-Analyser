@@ -681,7 +681,11 @@ def _default_models() -> dict[str, dict[str, Any]]:
         # ocr
         # Keep accurate recognition, but reduce pixel work. Boxes are mapped back to original
         # screen coordinates, and 720px retained the visible labels in the benchmark fixture.
-        "apple_vision": {"recognition_level": "accurate", "max_width": 720},
+        "apple_vision": {
+            "recognition_level": "accurate",
+            "max_width": 720,
+            "languages": "auto",
+        },
         "rapidocr": {"lang": "en"},
         "paddleocr": {"lang": "en"},
         "tesseract": {"lang": "eng"},
@@ -1276,7 +1280,7 @@ policy:
 models:
   yolo:         { weights: null, device: mps, conf: 0.25 }   # set weights to enable YOLO
   omniparser:   { device: mps, accept_agpl: false }          # MUST be true to run (AGPL-3.0!)
-  apple_vision: { recognition_level: accurate, max_width: 720 }  # downscale, keep coordinates
+  apple_vision: { recognition_level: accurate, max_width: 720, languages: auto }  # downscale, keep coordinates; languages: auto or e.g. [fa, en]
   rapidocr:     { lang: en }
   local_vllm:   { base_url: "http://localhost:8000/v1", model: "Hcompany/Holo1.5-7B" }
   # openai, hosted_vision: OpenAI itself when OPENAI_API_KEY is set, else OpenRouter (api_key_env)

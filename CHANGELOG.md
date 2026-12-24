@@ -11,6 +11,19 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Choose the languages Apple Vision reads with `models.apple_vision.languages`. The default,
+  `auto`, finds the language of each line.
+
+### Fixed
+
+- Persian and Arabic text is read as such instead of coming out as junk letters, and Mac windows are
+  no longer shrunk before OCR. Readings that are mostly guessed symbols are dropped on every
+  platform.
+- Screens with many identical rows and long texts are analyzed much faster. One recorded chat
+  window went from 4.2 s to 0.6 s of AuA's own time.
+
 ## [0.69.0] - 2026-12-24
 
 ### Added

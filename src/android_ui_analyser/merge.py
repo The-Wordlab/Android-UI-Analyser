@@ -22,12 +22,55 @@ produces, so the rest of the engine is source-agnostic:
 
 from __future__ import annotations
 
+import unicodedata
+
 from .providers.base import Bounds, DetBox, TextBox
 from .schema import Element, Source, center_of
 
 # A text box counts as "inside" a detection box when at least this fraction of the
 # text box's own area lies within the detection box.
 CONTAINMENT_MIN = 0.6
+
+
+# Marks that ordinary interface text does not carry unless a number stands beside them.
+_ODD_MARKS = frozenset("¢£¥§¶†‡¬¦¤~^`{}")
+_BRACKETS = {")": "(", "]": "[", "}": "{", "»": "«"}
+_SURE = 0.9
+
+
+def reads_as_text(text: str, confidence: float | None = None) -> bool:
+    """Whether an OCR reading can be words, rather than letters guessed for an unknown script.
+
+    A recogniser that does not know a script still answers, with a string such as ``)IgJk¢ (``.
+    Published as an element's text it looks like something the screen says. Short labels, prices,
+    counts, times and symbols in ordinary use stay.
+    """
+    marks = [ch for ch in text if not ch.isspace()]
+    if len(marks) < 4:
+        return True  # judged elsewhere: see selectors.drop_ocr_noise
+    if not any(ch.isalpha() for ch in marks):
+        return True  # numbers, times and amounts
+    words = sum(ch.isalnum() or unicodedata.category(ch).startswith("M") for ch in marks)
+    if words * 2 < len(marks):
+        return False
+    signs = 0
+    open_brackets: list[str] = []
+    backwards = False
+    for ch in marks:
+        if ch in _BRACKETS.values():
+            open_brackets.append(ch)
+        elif ch in _BRACKETS:
+            if _BRACKETS[ch] in open_brackets:
+                open_brackets.remove(_BRACKETS[ch])
+            elif not backwards:
+                # A list marker such as "a)" closes nothing, but it does not begin the line.
+                backwards = marks[0] == ch
+    signs += backwards
+    for index, ch in enumerate(text):
+        if ch in _ODD_MARKS:
+            beside = text[max(0, index - 1) : index] + text[index + 1 : index + 2]
+            signs += not any(other.isdigit() for other in beside)
+    return signs == 0 or (signs == 1 and confidence is not None and confidence >= _SURE)
 
 
 def _area(box: Bounds) -> int:
@@ -110,6 +153,7 @@ def merge_vision(
     detection dedup; ``start_id`` offsets the assigned IDs (so vision elements can be
     appended after a hierarchy pool).
     """
+    texts = [box for box in texts if reads_as_text(box.text, box.confidence)]
     kept_dets = _dedupe_detections(detections, iou_threshold)
 
     # Associate each text box with its best-containing detection (if any).

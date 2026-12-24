@@ -6,19 +6,51 @@ bounding boxes with a *bottom-left* origin; we convert to pixel coords with a
 
 Tunable via ``models.apple_vision`` config block:
   recognition_level: "accurate" (default) | "fast" (Neural Engine hot path, truncates)
-  max_width: downscale wider screenshots before OCR, then map boxes to original pixels
+  max_width: downscale wider screenshots before OCR, then map boxes to original pixels. Text
+    keeps at least two pixels per layout point where the adapter reports the layout width, so a
+    Mac window picture is read as it is.
+  languages: "auto" (default) finds the script of each line | a list such as [ar-SA, en-US],
+    most important first. Vision has no Persian model. Its Arabic one reads Persian text but
+    writes the four Persian letters as their Arabic neighbours, for example ك for گ.
 """
 
 from __future__ import annotations
 
+import logging
 import sys
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from typing import Any
 
 from ..base import Availability, OcrProvider, ScreenImage, TextBox
 from ..registry import register_ocr
 
-if TYPE_CHECKING:
-    pass
+logger = logging.getLogger(__name__)
+
+_PIXELS_PER_POINT = 2
+# Languages without a Vision model of their own, and the one that reads the same script.
+_SAME_SCRIPT = {"fa": "ar", "ur": "ar", "ps": "ar", "ckb": "ar"}
+
+
+def wanted_languages(setting: Any) -> list[str]:
+    """The configured languages; empty means find the language of each line."""
+    names = setting.split(",") if isinstance(setting, str) else list(setting or ())
+    names = [str(name).strip() for name in names if str(name).strip()]
+    return [] if [name.casefold() for name in names] == ["auto"] else names
+
+
+def match_languages(wanted: Sequence[str], supported: Sequence[str]) -> list[str]:
+    """*wanted* as Vision spells them: ``ar`` finds ``ar-SA`` and ``fa`` reads as Arabic."""
+    found: list[str] = []
+    for name in wanted:
+        tag = name.replace("_", "-").casefold()
+        language = tag.partition("-")[0]
+        base = _SAME_SCRIPT.get(language, language)
+        exact = [one for one in supported if one.casefold() == tag]
+        near = [one for one in supported if one.partition("-")[0].casefold() == base]
+        for one in (exact or near)[:1]:
+            if one not in found:
+                found.append(one)
+    return found
 
 
 @register_ocr("apple_vision")
@@ -52,6 +84,8 @@ class AppleVisionOcrProvider(OcrProvider):
         original_h = image.height
         working = image
         max_width = int(self.settings.get("max_width", 720) or 0)
+        if max_width > 0 and image.logical_width:
+            max_width = max(max_width, round(image.logical_width * _PIXELS_PER_POINT))
         if max_width > 0 and image.width > max_width:
             from PIL import Image
 
@@ -74,6 +108,7 @@ class AppleVisionOcrProvider(OcrProvider):
 
         req = Vision.VNRecognizeTextRequest.alloc().init()
         req.setRecognitionLevel_(level)
+        self._set_languages(req)
 
         ok, _err = handler.performRequests_error_([req], None)
         if not ok:
@@ -117,3 +152,19 @@ class AppleVisionOcrProvider(OcrProvider):
             )
 
         return boxes
+
+    def _set_languages(self, request: Any) -> None:
+        """Vision reads English only until it is told otherwise."""
+        wanted = wanted_languages(self.settings.get("languages", "auto"))
+        if wanted:
+            supported, _err = request.supportedRecognitionLanguagesAndReturnError_(None)
+            chosen = match_languages(wanted, [str(name) for name in supported or ()])
+            if chosen:
+                request.setRecognitionLanguages_(chosen)
+                return
+            logger.warning(
+                "apple_vision reads none of %s here; finding the language by itself",
+                ", ".join(wanted),
+            )
+        if request.respondsToSelector_("setAutomaticallyDetectsLanguage:"):
+            request.setAutomaticallyDetectsLanguage_(True)

@@ -80,15 +80,21 @@ def _context_label(element: Element) -> str:
     return value
 
 
-def selector_alternative(element: Element, elements: list[Element]) -> dict[str, str | int] | None:
-    """An explicit current-position request using the same matches as action resolution."""
+def selector_alternative(
+    element: Element, elements: list[Element], *, available: list[Element] | None = None
+) -> dict[str, str | int] | None:
+    """An explicit current-position request using the same matches as action resolution.
+
+    ``available`` is the pool a selector searches, for a caller that asks about many elements.
+    """
     from .selectors import drop_redundant_ocr, match_selector
 
     # One-shot selectors re-read the hierarchy. Do not offer an index that depends
     # on an OCR/detection candidate the action's fresh read may not contain.
     if element.source.value != "hierarchy":
         return None
-    available = drop_redundant_ocr(elements)
+    if available is None:
+        available = drop_redundant_ocr(elements)
     for field, value in (
         ("rid", element.resource_id),
         ("desc", element.content_desc),
@@ -277,6 +283,10 @@ class HandleStore:
         )
         keys = [_digest([context, key]) for key in descriptors(elements)]
         counts = Counter(keys)
+        from .selectors import drop_redundant_ocr
+
+        repeated = any(count != 1 for count in counts.values())
+        available = drop_redundant_ocr(elements) if repeated else None
         with host_transaction(self.root, self.lock_key):
             state = self._read()
             records = state["records"]
@@ -294,7 +304,9 @@ class HandleStore:
                 result.append(el.model_copy(update={
                     "handle": handle,
                     "id_reusable": False if ambiguous else None,
-                    "selector": selector_alternative(el, elements) if ambiguous else None,
+                    "selector": selector_alternative(el, elements, available=available)
+                    if ambiguous
+                    else None,
                 }))
             state["records"] = dict(list(records.items())[-MAX_RECORDS:])
             try:
