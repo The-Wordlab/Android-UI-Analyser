@@ -65,6 +65,8 @@ notes, so you can check for a newer version — and read what changed — withou
 - `--format text` keeps a grade, a size or a minus sign that was read from the picture.
 - `aua do` asks for permission for every risky word in the id of a control without a label, and for
   keys that press what has the focus.
+- Web: `aua do` sets sliders, types dates and times, and picks from lists that the page draws itself. A
+  large text field is reported as a field and no longer as a button.
 - `lease release` says when nobody holds the lease, instead of "held by another agent".
 - Scrolling a web page into an empty part no longer answers `already-at-end`. The browser reports
   where the page stands, so the distance and the end are exact.

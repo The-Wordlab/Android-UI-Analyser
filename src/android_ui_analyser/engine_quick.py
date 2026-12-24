@@ -261,8 +261,12 @@ def _right_click(self: Engine, name: str, patience: float) -> None:
 def _pick(self: Engine, step: QuickStep, guard: _Guard, patience: float) -> None:
     choice, control = step.what, step.into
     if self.platform.supports("ui.select"):
-        _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
-        return
+        try:
+            _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
+            return
+        except UsageError as exc:
+            if exc.code != "not_a_native_select":
+                raise  # Nothing was sent: this list is drawn by the page itself, so it is tapped.
     if self.platform.supports("ui.page_choice"):
         seen = _until_found(lambda: _look(self, control), patience)
         guard.element(step, seen)

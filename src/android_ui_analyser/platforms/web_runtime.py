@@ -166,6 +166,12 @@ class WebRuntime(TargetRuntime):
             raise UnsupportedPlatformCapabilityError("web", "ui.select")
         return select(element, value=value, label=label)
 
+    def adjust(self, element: Element, value: float) -> None:
+        change = getattr(self._connection, "adjust", None)
+        if not callable(change):
+            raise UnsupportedPlatformCapabilityError("web", "ui.adjust")
+        change(element, value)
+
     def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
         return self._connection.click_element(element, x, y)
 
@@ -187,6 +193,9 @@ class WebRuntime(TargetRuntime):
         self._connection.drag(x1, y1, x2, y2, duration_ms, hold_ms)
 
     def send_text(self, text: str, *, clear: bool = True) -> None:
+        whole = getattr(self._connection, "type_whole", None)
+        if text and callable(whole) and whole(text) is True:
+            return
         if clear:
             self.clear_text()
         if text:

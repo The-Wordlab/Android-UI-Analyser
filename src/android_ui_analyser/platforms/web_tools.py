@@ -625,6 +625,19 @@ async kinds => {
 
 
 _T = TypeVar("_T")
+_SLIDER_STEPS = 200
+# A browser empties or rounds a value that does not fit. So it is tried on a copy first.
+_WOULD_TAKE = r"""(element, value) => {
+  const copy = element.cloneNode();
+  copy.value = value;
+  const same = element.type === 'range' ? Number(copy.value) === Number(value)
+    : copy.value.toLowerCase() === value.toLowerCase();
+  return same && copy.checkValidity();
+}"""
+_PICKERS = {
+    "date": "2027-03-04", "time": "09:30", "datetime-local": "2027-03-04T09:30", "month": "2027-03",
+    "week": "2027-W09", "color": "#1a2b3c",
+}
 
 
 class UnconfirmedClick(InterruptedInputError):
@@ -1458,7 +1471,10 @@ class PlaywrightConnection:
                         if matches and element.type == "ComboBox":
                             targets.append((control, facts))
                 if len(targets) != 1:
-                    raise UsageError("native select target is missing, ambiguous, or not a select")
+                    raise UsageError(
+                        "native select target is missing, ambiguous, or not a select",
+                        code="usage" if targets else "not_a_native_select",
+                    )
                 control, facts = targets[0]
                 if facts["disabled"] or facts["multiple"]:
                     raise UsageError("native select must be enabled and single-choice")
@@ -1620,6 +1636,113 @@ class PlaywrightConnection:
 
     def type_text(self, text: str) -> None:
         self._send_input(lambda: self._page.keyboard.insert_text(text))
+
+    def type_whole(self, text: str) -> bool:
+        """Fill a date, time or color field. False when the focus is in another kind of field."""
+        def fill() -> bool:
+            picker = self._focused_picker()
+            if picker is None:
+                return False
+            handle, kind = picker
+            try:
+                if not handle.evaluate(_WOULD_TAKE, text.strip()):
+                    raise UsageError(
+                        f"this is a {kind} field and does not take {text.strip()!r}",
+                        hint=f"Nothing was changed. Write it as {_PICKERS[kind]}, within the limits of the page.",
+                    )
+                handle.fill(text.strip(), timeout=self._options.action_timeout_ms)
+                return True
+            finally:
+                with suppress(Exception):
+                    handle.dispose()
+
+        return self._send_input(fill)
+
+    def _focused_picker(self) -> tuple[Any, str] | None:
+        """The date, time or color field with the focus. It takes a whole value, and no letters."""
+        frame: Any = self._page.main_frame
+        for _ in range(6):
+            handle = frame.evaluate_handle("document.activeElement").as_element()
+            if handle is None:
+                return None
+            inner = handle.content_frame()
+            if inner is None:
+                kind = handle.evaluate("e => e.tagName === 'INPUT' ? e.type : ''")
+                if kind in _PICKERS:
+                    return handle, kind
+            with suppress(Exception):
+                handle.dispose()
+            if inner is None:
+                return None
+            frame = inner
+        return None
+
+    def adjust(self, element: Element, value: float) -> None:
+        """Set a slider: a native one as a whole, a drawn one with its arrow keys."""
+        wanted = f"{value:g}"
+
+        def read(handle: Any) -> float | None:
+            raw = handle.evaluate("e => e.tagName === 'INPUT' ? e.value : e.getAttribute('aria-valuenow')")
+            try:
+                return float(raw)
+            except (TypeError, ValueError):
+                return None
+
+        def change() -> None:
+            handles: list[Any] = []
+            try:
+                found = []
+                viewport = self._snapshot_viewport()
+                size = viewport["width"], viewport["height"]
+                viewports: dict[int, _FrameViewport | None] = {id(self._page.main_frame): _FrameViewport()}
+                for frame in list(self._page.frames):
+                    view = self._frame_viewport(frame, viewports)
+                    if view is None:
+                        continue
+                    for control in frame.query_selector_all("input[type=range],[role=slider]"):
+                        handles.append(control)
+                        rect = control.evaluate(
+                            "(element, visibleViewport) => {" + _DOM_GEOMETRY_SCRIPT
+                            + "const r = visibleRect(element); return r && [r.left, r.top, r.right, r.bottom]; }",
+                            view.clip,
+                        )
+                        if rect and _snapshot_bounds({"bounds": view.project(rect)}, size) == element.bounds:
+                            found.append(control)
+                if len(found) != 1:
+                    raise UsageError("this control is not a slider that can be set")
+                control = found[0]
+                if control.evaluate("e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true'"):
+                    raise UsageError("this slider is switched off")
+                if control.evaluate("e => e.tagName === 'INPUT'"):
+                    if not control.evaluate(_WOULD_TAKE, wanted):
+                        limits = control.evaluate("e => `${e.min || 0} to ${e.max || 100}, step ${e.step || 1}`")
+                        raise UsageError(
+                            f"the slider does not take {wanted}",
+                            hint=f"Nothing was changed. It goes from {limits}.",
+                        )
+                    control.fill(wanted, timeout=self._options.action_timeout_ms)
+                else:
+                    control.focus()
+                    now = read(control)
+                    for _ in range(_SLIDER_STEPS):
+                        if now is None or now == value:
+                            break
+                        self._page.keyboard.press("ArrowRight" if now < value else "ArrowLeft")
+                        after = read(control)
+                        passed = after is not None and after != value and (after > value) != (now > value)
+                        if after is None or after == now or passed:
+                            break  # at its limit, or the value lies between two of its steps
+                        now = after
+                shown = read(control)
+                if shown != value:
+                    raise UsageError(f"the slider stands at {shown:g}" if shown is not None else "no value to read",
+                                     code="no_change", hint="Look at the slider before you set it again.")
+            finally:
+                for handle in handles:
+                    with suppress(Exception):
+                        handle.dispose()
+
+        self._send_input(change)
 
     def clear_text(self) -> None:
         def clear() -> None:

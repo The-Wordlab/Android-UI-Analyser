@@ -45,7 +45,7 @@ _TYPE_BY_TAG = {
     "dialog": "Dialog",
     "input": "TextField",
     "select": "ComboBox",
-    "textarea": "TextView",
+    "textarea": "TextArea",
 }
 
 
@@ -99,6 +99,8 @@ def _type_name(node: dict[str, Any]) -> str:
             "range": "Slider",
             "search": "SearchField",
         }.get(input_type, "TextField")
+    if role == "textbox":
+        return "TextArea"  # an editable part of the page, where Return can send or break the line
     return (
         _TYPE_BY_ROLE.get(role)
         or _TYPE_BY_TAG.get(tag)

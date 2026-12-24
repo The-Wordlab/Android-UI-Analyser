@@ -110,6 +110,7 @@ class WebPlatform(PlatformAdapter):
             "device.logs",
             "session.initial_link",
             "session.state",
+            "ui.adjust",
             "ui.input",
             "ui.query_batch",
             "ui.select",
