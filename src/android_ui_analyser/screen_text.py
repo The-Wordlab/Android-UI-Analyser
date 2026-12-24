@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -122,16 +123,23 @@ def _spoken(el: dict[str, Any]) -> str:
     return text
 
 
+_TOKEN = re.compile(r"[-+−$€£]*\d[\d.,:/]*%?|\w+")
+
+
 def _retold(text: str, box: Box, spoken: Sequence[tuple[str, Box]]) -> bool:
     """Whether a line read from the picture only repeats the controls drawn along that line."""
-    # A lone letter is mostly a drawn arrow, tick or ring. A lone digit can be a number that counts.
-    words = [word for word in re.findall(r"\w+", text.casefold()) if len(word) > 1 or word.isdigit()]
-    said = {
-        word for other, place in spoken
-        if min(place[3], box[3]) - max(place[1], box[1]) > 0 and min(place[2], box[2]) - max(place[0], box[0]) > 0
-        for word in re.findall(r"\w+", other)
-    }
-    return bool(words) and all(word in said for word in words)
+    words = _TOKEN.findall(text.casefold())
+    # A drawn ring reads as a leading O and an arrow as a v. Any other letter can be a grade or a size.
+    if words[:1] == ["o"]:
+        words = words[1:]
+    said: Counter[str] = Counter()
+    for other, place in spoken:
+        wide = min(place[2], box[2]) - max(place[0], box[0])
+        tall = min(place[3], box[3]) - max(place[1], box[1])
+        if 2 * wide >= place[2] - place[0] and 2 * tall >= min(place[3] - place[1], box[3] - box[1]) > 0:
+            said.update(_TOKEN.findall(other))
+    drawn = Counter(word for word in words if word != "v" or "v" in said)
+    return bool(drawn) and drawn <= said
 
 
 def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str, str | None]]:

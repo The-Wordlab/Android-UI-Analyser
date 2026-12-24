@@ -180,3 +180,14 @@ def test_a_picture_line_across_several_controls_is_kept_only_when_it_says_more()
 
     assert not shown("~O Loud v Finish")
     assert shown("Loud 3 Finish") and shown("Loud Far Finish") and shown("Loud Green Finish")
+
+
+def test_a_grade_a_size_or_a_minus_read_from_the_picture_is_kept() -> None:
+    def shown(line: str, *beside: tuple[str, tuple[int, int, int, int]]) -> bool:
+        parts = [el(f"{i}{i}{i}{i}1111", "Button", box, name, clickable=True) for i, (name, box) in enumerate(beside)]
+        return "~" in (render_text(screen(*parts, el("dddd4444", "ocr", (5, 8, 200, 32), line, source="ocr"))) or "")
+
+    assert shown("Grade B", ("Grade", (10, 10, 60, 30))) and shown("Size M", ("Size", (10, 10, 60, 30)))
+    assert shown("Balance -5", ("Balance", (10, 10, 60, 30)), ("5", (70, 10, 90, 30)))
+    assert shown("Total 5", ("Total", (10, 10, 60, 30)), ("5", (198, 10, 240, 30)))
+    assert not shown("Total 5", ("Total", (10, 10, 60, 30)), ("5", (70, 10, 90, 30)))

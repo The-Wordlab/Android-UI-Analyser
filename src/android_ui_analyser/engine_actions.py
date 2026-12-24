@@ -2393,7 +2393,7 @@ def scroll(
     with self._acting(capture_pre_action=not defer, prefetch=not defer):
         if whole_page and self.platform.supports("ui.page_reveal"):
             pages_runtime = self.platform.runtime_capability("ui.page_reveal", self.device)
-            if pages_runtime.reveal_end(later=to_end):
+            if pages_runtime.reveal_end(box, later=d == "up"):
                 steps, evidence, skipped = 1, "into-view", True  # the loop goes on from there
                 limit += 1
         for _ in range(limit - steps):
@@ -2600,7 +2600,7 @@ def scroll_to(
         jumps = anchor is None and query_field in ("text", "desc") and self.platform.supports("ui.page_reveal")
         jumps = jumps and direction in ("up", "down")
         jumped = self.platform.runtime_capability("ui.page_reveal", self.device).reveal(
-            query, match=mode, ignore_case=ignore_case, later=direction == "up"
+            query, box, match=mode, ignore_case=ignore_case, later=direction == "up"
         ) if jumps else None
         if jumped is not None:
             found = locate()

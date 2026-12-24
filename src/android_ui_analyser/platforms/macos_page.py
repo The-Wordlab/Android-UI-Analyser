@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import time
+from collections import Counter
 from typing import Any
 
 from .macos_ax import MacAccessError
@@ -161,10 +162,26 @@ def reveal(
     the page ended without these words, None when this page cannot be searched this way.
     """
     end, moved = time.monotonic() + seconds, False
+    first: Counter[str] | None = None
     while (page := _Page.read(host, pid, window)) is not None:
         if _show_words(page, words, exact=exact, ignore_case=ignore_case):
             return True
-        if time.monotonic() > end or not _to_end(page, later=later):
+        said = Counter(str(node["label"] or node["value"] or "") for node in page.nodes)
+        first = said if first is None else first
+        kept = sum((first & said).values()) >= 0.8 * sum(first.values())
+        if not kept or time.monotonic() > end:
+            # Only the rows near the view exist, or there is always more. A jump skips what lies
+            # between, so go back to where the steps of the caller pass all of it.
+            for _ in range(_TRIES if moved else 0):
+                if not _to_end(page, later=not later):
+                    break
+                time.sleep(0.1)
+                back = _Page.read(host, pid, window)
+                if back is None:
+                    break
+                page = back
+            return None
+        if not _to_end(page, later=later):
             break
         moved = True
         time.sleep(0.25)

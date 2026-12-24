@@ -243,14 +243,22 @@ class MacHost(Accessibility):
         The user's first key or mouse move ends the spell: what they type belongs elsewhere.
         """
         previous, started, spell = self.front(), time.monotonic(), Front()
-        if previous != pid and not until(lambda: self.idle_seconds() >= _QUIET_S, 12.0):
+
+        def users_window() -> Any:
+            """The window of this same app that the user is in, when it is another one."""
+            if window is None or self.front() != pid:
+                return None
+            theirs = self.get(self.application(pid), "AXFocusedWindow")
+            return None if theirs is None or self.same(theirs, window) else theirs
+
+        if (previous != pid or users_window() is not None) and not until(lambda: self.idle_seconds() >= _QUIET_S, 12.0):
             raise DeviceError(
                 "The user is busy at the keyboard or mouse, so AuA did not take the front window.",
                 code="macos_user_busy", hint="Nothing was sent. Try again in a moment.",
             )
-        previous, started = self.front(), time.monotonic()
+        previous, started, theirs = self.front(), time.monotonic(), users_window()
         self.borrowing = True
-        if previous != pid:
+        if previous != pid or theirs is not None:
             # Only real keys and mouse moves count, not what AuA sends to one process.
             spell.touched = lambda: self.idle_seconds() < time.monotonic() - started
         try:
@@ -264,8 +272,11 @@ class MacHost(Accessibility):
             # The user may have moved on to another app meanwhile. That choice stands.
             if previous is not None and previous != pid and self.front() == pid:
                 self.activate(previous)
+            elif theirs is not None and self.front() == pid:
+                self.perform(theirs, "AXRaise")
+                self.set(theirs, "AXMain", True)
             self.borrowing = False
-            spell.seconds = 0.0 if previous == pid else time.monotonic() - started
+            spell.seconds = 0.0 if previous == pid and theirs is None else time.monotonic() - started
 
 
 def read_plist(path: str | Path) -> dict[str, Any]:

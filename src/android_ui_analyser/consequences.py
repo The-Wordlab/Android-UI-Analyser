@@ -62,4 +62,19 @@ def consequence(labels: Iterable[str | None], more: Iterable[str] = ()) -> str |
     return None
 
 
-__all__ = ["consequence"]
+_IN_IDS = re.compile(
+    r"(?<!\w)(?:delete|remove|erase|trash|discard|uninstall|send|pay|buy|purchase|checkout|"
+    r"log ?out|sign ?out)(?!\w)"
+)
+
+
+def consequence_of_id(name: str, more: Iterable[str] = ()) -> str | None:
+    """The same for a developer's id. It names a thing as often as an act, such as post_title."""
+    text = _plain(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", re.split(r"[/:]", name)[-1]))
+    if found := _IN_IDS.search(text):
+        return found[0]
+    own = [_plain(word) for word in more if word and word.strip()]
+    return next((word for word in own if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text)), None)
+
+
+__all__ = ["consequence", "consequence_of_id"]

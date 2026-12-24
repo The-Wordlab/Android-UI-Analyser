@@ -46,3 +46,14 @@ def test_a_foreign_avd_name_is_still_rejected_in_production() -> None:
         emulator_mod.avd_name_of_serial = original  # type: ignore[assignment]
 
     assert got is None, "a device belonging to another AVD must not satisfy the wait"
+
+
+def test_the_suite_sees_no_device_and_opens_no_connection() -> None:
+    import adbutils
+    import pytest
+
+    from android_ui_analyser.platforms.android_device import list_devices
+
+    assert list_devices() == []
+    with pytest.raises(adbutils.AdbError):
+        adbutils.AdbClient().device(serial="emulator-5554").shell("true")

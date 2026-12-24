@@ -283,3 +283,19 @@ def test_the_control_of_a_choice_is_judged_too(engine: Any) -> None:
     with pytest.raises(UsageError):
         engine.do_steps(["pick Yes in Delete"])
     assert engine.calls == []
+
+
+def test_an_id_is_searched_for_every_risky_word(engine: Any, monkeypatch) -> None:
+    from android_ui_analyser.engine_quick import _Guard
+
+    guard, step = _Guard(engine, False), QuickStep("tap", "it")
+    for name in ("post_delete", "btn_submit_delete", "discard_and_delete", "checkout_pay", "btn_logout", "signOut"):
+        with pytest.raises(UsageError):
+            guard.identifier(step, f"com.example.a:id/{name}")
+    nameless = _element(7, "Button", "").model_copy(
+        update={"text": None, "focused": True, "resource_id": "com.example.a:id/delete_btn"}
+    )
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[nameless]))
+    for key in ("space", "dpad_center", "KEYCODE_DPAD_CENTER", "23"):
+        assert not engine.do_steps([f"key {key}"]).ok
+    assert engine.calls == []

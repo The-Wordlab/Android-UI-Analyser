@@ -10,7 +10,8 @@ from android_ui_analyser.errors import DeviceError, InterruptedInputError, Usage
 from android_ui_analyser.platforms.macos_page import scroll_page
 from android_ui_analyser.platforms.macos_reader import WindowReader
 from android_ui_analyser.platforms.macos_typing import Typist
-from test_macos_direct import PID, FakeHost, Node, host  # noqa: F401
+from test_macos_direct import PID, FakeHost, Node, host, runtime  # noqa: F401
+from test_macos_platform import mac  # noqa: F401
 from test_macos_typing import Keyboard, board  # noqa: F401
 
 
@@ -179,3 +180,72 @@ def test_a_header_that_stays_in_place_does_not_hide_the_way_up(page: Node, host:
         turns += 1
         assert turns < 12
     assert lines[0].box[1] == 60 and turns
+
+
+def test_text_that_arrives_late_is_not_typed_a_second_time(page, board, host, monkeypatch) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_typing
+
+    monkeypatch.setattr(macos_typing, "set_value", lambda *_: None)  # not shown within its second
+    plain = host.activate
+
+    def activate(pid: int) -> None:
+        plain(pid)
+        if pid == PID:
+            host.email.values["AXValue"] = "a@b.test more"
+
+    host.activate = activate  # type: ignore[method-assign]
+    assert Typist(host).type(PID, host.window, " more", clear=False) is True
+    assert board.keys == [] and host.email.values["AXValue"] == "a@b.test more"
+
+
+def test_the_same_words_again_are_only_typed_when_the_field_shows_them(page, board, host) -> None:  # noqa: F811
+    _refuses(host)
+    host.email.values.update(AXValue="ha", AXSelectedTextRange=(2, 0))
+    board.deaf = True
+    with pytest.raises(InterruptedInputError):
+        Typist(host).type(PID, host.window, "ha", clear=False)
+
+
+def test_a_key_the_page_would_not_take_never_reports_success(page, board, host, runtime) -> None:  # noqa: F811
+    link = Node("AXLink", box=(20, 60, 90, 20), AXTitle="Home", AXParent=page, AXWindow=host.window)
+    host.focused = link
+    hands = (Typist(host), PID, host.window)
+    assert runtime._press_in_page(hands, "pagedown") is False and board.keys == [] and host.log == []
+
+
+def test_the_users_own_window_of_the_same_browser_comes_back(host: FakeHost) -> None:  # noqa: F811
+    host.front_pid, host.main[PID] = PID, host.other  # the user is in another window of this browser
+    raised: list[Any] = []
+    host.perform = lambda node, action: raised.append(node) or 0  # type: ignore[method-assign,func-returns-value]
+    with host.in_front(PID, host.window) as front:
+        assert front.ready and raised == [host.window]
+    assert raised == [host.window, host.other] and host.main[PID] is host.other
+    host.main[PID] = host.window
+    with host.in_front(PID, host.window):  # already there, so nothing is given back
+        pass
+    assert raised[2:] == [host.window]
+
+
+def test_a_list_that_keeps_only_near_rows_is_not_called_searched(page: Node, host: FakeHost) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import reveal
+
+    state = {"at": 0}
+
+    def lay_out(at: int) -> None:
+        state["at"] = at = max(0, min(at, 90))
+        page.kids[:] = [
+            Node("AXStaticText", AXValue=f"row {at + i}", box=(20, 60 + 40 * i, 90, 20) if i < 5 else (20, 299, 90, 1))
+            for i in range(10)
+        ]
+        if at:
+            page.kids.insert(0, Node("AXStaticText", AXValue=f"row {at - 1}", box=(20, 40, 90, 1)))
+
+    def perform(node: Node, action: str) -> int:
+        row = int(node.values["AXValue"].split()[1])
+        host.late.append(lambda: lay_out(row - 4 if row > state["at"] else row))
+        return 0
+
+    lay_out(0)
+    host.perform = perform  # type: ignore[method-assign]
+    assert reveal(host, PID, host.window, "row 50", exact=True, ignore_case=False) is None
+    assert state["at"] < 50  # back before the rows that the jump skipped

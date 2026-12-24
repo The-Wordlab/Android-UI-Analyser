@@ -1723,22 +1723,28 @@ class MacRuntime(TargetRuntime):
         self._press_key(key_chord(key))
         return None
 
-    def _page_window(self) -> tuple[MacHost, int, Any] | None:
-        """The window whose web page can be moved without the mouse, when there is one."""
-        read, host = self._gesture_frame().direct, self._maybe_host()
+    def _page_window(self, box: Bounds) -> tuple[MacHost, int, Any] | None:
+        """The window whose web page is the container at *box*, when it is one."""
+        observed, host = self._gesture_frame(), self._maybe_host()
+        read = observed.direct
         if read is None or host is None or read.pid not in host.pages:
+            return None
+        panel = macos_scroll.panel_at(observed.elements, _edges(observed.window), observed.geometry, box)
+        if panel is None or panel.role != "AXWebArea":
             return None
         return host, read.pid, read.window
 
-    def reveal(self, words: str, *, match: MatchMode, ignore_case: bool, later: bool) -> bool | None:
-        found = self._page_window()
+    def reveal(
+        self, words: str, box: Bounds, *, match: MatchMode, ignore_case: bool, later: bool
+    ) -> bool | None:
+        found = self._page_window(box)
         if found is None or match not in (MatchMode.contains, MatchMode.exact):
             return None
         self._acted()
         return reveal(*found, words, exact=match is MatchMode.exact, ignore_case=ignore_case, later=later)
 
-    def reveal_end(self, *, later: bool) -> bool:
-        found = self._page_window()
+    def reveal_end(self, box: Bounds, *, later: bool) -> bool:
+        found = self._page_window(box)
         if found is None:
             return False
         self._acted()
@@ -1760,6 +1766,11 @@ class MacRuntime(TargetRuntime):
 
         if chosen():
             return True
+        if host.front() == read.pid and not until(lambda: host.idle_seconds() >= 1.0, 8.0):
+            raise DeviceError(
+                "The user is typing in this browser right now. Nothing was chosen.",
+                code="macos_user_busy", hint="Try again in a moment.",
+            )
         self._acted()
         typist = Typist(host)
         # The browser keeps the choices to itself, but typing the name of one picks it.
@@ -1781,14 +1792,15 @@ class MacRuntime(TargetRuntime):
     def _press_in_page(self, hands: tuple[Typist, int, Any], chord: str) -> bool:
         """A browser page takes keys only in the front, so it gets the front for that moment."""
         host, (typist, pid, window) = self._host(), hands
-        if host.front() == pid or not in_page(host, typist.focus(pid, window)):
+        focused = typist.focus(pid, window)
+        if host.front() == pid or not in_page(host, focused) or not typist.takes(focused, chord):
             return False
         with host.in_front(pid, window) as front:
             if front.ready and until(lambda: in_page(host, typist.focus(pid, window)), 0.5):
                 front.leave_to_user()
-                typist.press(pid, window, chord)
-                time.sleep(0.05)
-                return True
+                if typist.press(pid, window, chord):
+                    time.sleep(0.05)
+                    return True
         raise DeviceError(
             "The browser did not come to the front, and a page takes no keys behind other windows.",
             code="input_not_sent", hint="No key was sent. Tap a button of the page instead.",

@@ -850,6 +850,32 @@ def _aua_never_ask_a_real_emulator_who_it_is(monkeypatch: pytest.MonkeyPatch) ->
 
 
 @pytest.fixture(autouse=True)
+def _aua_never_reach_the_real_adb_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the suite off devices that are plugged in, or that another agent started.
+
+    A CLI test that names no target gets "the first device". On a developer's machine that was a
+    real emulator of somebody else, and one that did not answer stopped the whole suite. A test
+    with its own fake server listens on another port, and that stays reachable.
+    """
+
+    import adbutils
+    from adbutils import _adb
+
+    connect, inventory = _adb.AdbConnection._safe_connect, adbutils.AdbClient.list
+
+    def refuse(self: Any) -> Any:
+        if self._AdbConnection__port == 5037:
+            raise _adb.AdbConnectionError("the real adb server is off in tests")
+        return connect(self)
+
+    def nothing_attached(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return [] if self.port == 5037 else inventory(self, *args, **kwargs)
+
+    monkeypatch.setattr(_adb.AdbConnection, "_safe_connect", refuse)
+    monkeypatch.setattr(adbutils.AdbClient, "list", nothing_attached)
+
+
+@pytest.fixture(autouse=True)
 def _aua_never_kill_a_real_emulator(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make `adb emu kill` unreachable from the suite.
 

@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .consequences import consequence
+from .consequences import consequence, consequence_of_id
 from .errors import (
     AuaError,
     ElementNotFoundError,
@@ -131,10 +131,10 @@ class _Guard:
         self.allowed = allowed
 
     def words(self, step: QuickStep, *labels: str | None) -> None:
-        if self.allowed:
-            return
-        word = consequence(labels, self._words)
-        if word is not None:
+        self._refuse(step, consequence(labels, self._words))
+
+    def _refuse(self, step: QuickStep, word: str | None) -> None:
+        if word is not None and not self.allowed:
             raise UsageError(
                 f"{step} ({word!r}) can delete, send, pay or end something, so it needs explicit permission",
                 code="destructive_step_refused",
@@ -143,10 +143,7 @@ class _Guard:
             )
 
     def identifier(self, step: QuickStep, name: str) -> None:
-        """An id names a thing as often as an act (post_title), so only the plainest words count."""
-        plain = consequence([re.split(r"[/:]", name)[-1]])
-        if plain in {"delete", "remove", "erase", "trash", "send", "pay", "buy", "purchase", "log out", "sign out"}:
-            self.words(step, plain)
+        self._refuse(step, consequence_of_id(name, self._words))
 
     def element(self, step: QuickStep, el: Element) -> None:
         # An id is a developer's word, such as post_title, so it only counts for a nameless control.
@@ -157,7 +154,14 @@ class _Guard:
 
 
 def _asks(self: Engine, el: Element) -> bool:
-    return consequence((el.text, el.content_desc), self.config.memory.destructive_labels) is not None
+    own = self.config.memory.destructive_labels
+    if el.text or el.content_desc:
+        return consequence((el.text, el.content_desc), own) is not None
+    return bool(el.resource_id) and consequence_of_id(el.resource_id or "", own) is not None
+
+
+# These press whatever has the focus.
+_PRESSING = frozenset({"space", "62", "dpad_center", "23", "center", "select", "button_select", "button_a", "96"})
 
 
 def _key_is_safe(self: Engine, key: str) -> bool:
@@ -165,11 +169,11 @@ def _key_is_safe(self: Engine, key: str) -> bool:
     name = key.strip().casefold().rsplit("+", 1)[-1].replace("-", "_").removeprefix("keycode_")
     ends = name in {"enter", "return", "send", "go", "done", "search", "next", "numpad_enter", "66", "160"}
     deletes = name in {"delete", "del", "backspace", "forward_delete", "forwarddelete", "forward_del", "67", "112"}
-    if name not in {"space", "62"} and not ends and not deletes:
+    if name not in _PRESSING and not ends and not deletes:
         return True
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
     focused = [el for el in seen.elements if el.focused and _is_field(el)]
-    if name in {"space", "62"}:
+    if name in _PRESSING:
         # In a field it is a space. Anywhere else it presses what has the focus.
         return bool(focused) or not any(el.focused and _asks(self, el) for el in seen.elements)
     if deletes:

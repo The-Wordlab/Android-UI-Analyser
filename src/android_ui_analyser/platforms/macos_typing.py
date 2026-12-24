@@ -122,7 +122,7 @@ class Typist:
             # A browser takes keys only while it is the front app. A value it takes always.
             arrived = set_value(host, pid, field, expected)
             if arrived is None:
-                return self._type_in_front(pid, window, field, text, place, breaks)
+                return self._type_in_front(pid, window, field, text, old, expected, place)
             if arrived or _letters(str(host.get(field, "AXValue") or "")) == _letters(expected):
                 return True
             raise InterruptedInputError(
@@ -158,25 +158,33 @@ class Typist:
         )
 
     def _type_in_front(
-        self, pid: int, window: Any, field: Any, text: str, place: tuple[int, int], breaks: bool
+        self, pid: int, window: Any, field: Any, text: str, old: str, expected: str, place: tuple[int, int]
     ) -> bool:
         """Real keys for a part of a page that takes no value, such as a message box."""
         host = self._host
-        if breaks:
+        if any(ord(char) < 32 for char in text):
             return False
+
+        def shown() -> str:
+            return str(host.get(field, "AXValue") or "")
+
         with host.in_front(pid, window) as front:
             if front.ready and until(lambda: host.same(self.focus(pid, window), field), 0.5):
-                old = str(host.get(field, "AXValue") or "")
+                # In front the page catches up, and the value it was given can arrive after all.
+                if until(lambda: shown() != old, 0.3):
+                    if _letters(shown()) == _letters(expected):
+                        return True
+                    raise InterruptedInputError(
+                        "The field changed while AuA was about to type. Nothing more was sent.",
+                        hint="Look at the window before continuing. Do not type it again.",
+                    )
                 if not old or self._select(field, place):
                     front.leave_to_user()
                     self.letters(pid, text)
 
-
-                    def arrived() -> bool:
-                        now = str(host.get(field, "AXValue") or "")
-                        return now != old and _letters(text) in _letters(now)
-
-                    if old == text or until(arrived, 1.0 + len(text) / 1000):
+                    if until(
+                        lambda: shown() != old and _letters(text) in _letters(shown()), 1.0 + len(text) / 1000
+                    ):
                         return True
                     raise InterruptedInputError(
                         "The text was sent, but the field shows something else.",
@@ -212,16 +220,20 @@ class Typist:
         self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
         return until(lambda: self._cursor(field) == wanted, 0.4)
 
+    def takes(self, focused: Any, key: str) -> bool:
+        """Whether a key does there what it says. Elsewhere Page Down can change a value."""
+        if key not in {"home", "end", "pageup", "pagedown"}:
+            return True
+        return self._host.get(focused, "AXRole") in FIELD_ROLES | _LISTS
+
     def press(self, pid: int, window: Any, key: str) -> bool:
         """Press one plain key. False when it was not sent."""
         code = KEY_CODES.get(key)
         focused = self.focus(pid, window) if code is not None else None
         if code is None or focused is None:
             return False
-        if key in {"home", "end", "pageup", "pagedown"}:
-            role = self._host.get(focused, "AXRole")
-            if role not in FIELD_ROLES | _LISTS:
-                return False  # Elsewhere these can change a value instead of the view.
+        if not self.takes(focused, key):
+            return False
         post = self._poster()
         for down in (True, False):
             post(pid, self._event(code, down))

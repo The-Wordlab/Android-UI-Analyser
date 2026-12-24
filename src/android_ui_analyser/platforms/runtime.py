@@ -228,16 +228,19 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("mouse clicks are unsupported", code="unsupported_capability")
 
-    def reveal(self, words: str, *, match: MatchMode, ignore_case: bool, later: bool) -> bool | None:
+    def reveal(
+        self, words: str, box: Bounds, *, match: MatchMode, ignore_case: bool, later: bool
+    ) -> bool | None:
         """Jump to the part of a long page that says *words*.
 
-        False when the page went on to its end without them, None when it cannot be searched so.
+        False when the whole page at *box* was searched without them. None when it was not, as in a
+        list that keeps only the rows near the view. Then the caller goes through it step by step.
 
         Optional ``ui.page_reveal`` contract. The caller reads the screen again to check.
         """
         raise DeviceError("jumping in a page is unsupported", code="unsupported_capability")
 
-    def reveal_end(self, *, later: bool) -> bool:
+    def reveal_end(self, box: Bounds, *, later: bool) -> bool:
         """Jump to the last or the first part of a page. False when nothing moved."""
         raise DeviceError("jumping in a page is unsupported", code="unsupported_capability")
 

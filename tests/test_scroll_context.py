@@ -333,3 +333,24 @@ def test_android_unnamed_controls_prove_motion_beside_a_clipped_article(monkeypa
     assert "dy=40" in result.detail and "evidence=axis-shift" in result.detail
     assert len([call for call in runtime.calls if call[0] == "swipe"]) == 1
     assert runtime.hierarchy_calls == 3
+
+
+@pytest.mark.parametrize("direction,later", [("up", True), ("down", False)])
+def test_a_jump_to_the_end_goes_the_way_that_was_asked(monkeypatch, direction, later):
+    eng, runtime = engine(monkeypatch, [listing(), listing(), listing()])
+    asked = []
+
+    class Pages:
+        def reveal_end(self, box, *, later):
+            asked.append((tuple(box), later))
+            return True
+
+    has, get = eng.platform.supports, eng.platform.runtime_capability
+    monkeypatch.setattr(eng.platform, "supports", lambda name: name == "ui.page_reveal" or has(name))
+    monkeypatch.setattr(
+        eng.platform, "runtime_capability",
+        lambda name, device: Pages() if name == "ui.page_reveal" else get(name, device),
+    )
+    result = eng.scroll(direction, to_end=True, observe=False)
+    assert result.ok and [way for _, way in asked] == [later]
+    assert asked[0][0] == tuple(result.target)
