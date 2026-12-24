@@ -11,6 +11,7 @@ from typing import Any
 _LOADING = threading.Lock()
 _AX_NAMES = (
     "AXIsProcessTrusted", "AXUIElementCopyActionNames", "AXUIElementCopyAttributeValue",
+    "AXUIElementCopyElementAtPosition",
     "AXUIElementCopyMultipleAttributeValues", "AXUIElementCreateApplication",
     "AXUIElementGetPid", "AXUIElementPerformAction", "AXUIElementSetAttributeValue",
     "AXUIElementSetMessagingTimeout", "AXValueCreate", "AXValueGetType", "AXValueGetTypeID", "AXValueGetValue",

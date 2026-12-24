@@ -64,13 +64,24 @@ class BrowserWindows:
     def open(self, address: str, profile: str) -> tuple[Any, str]:
         """The new window and what it was opened under."""
         host = self._host
-        if host.front() == self._pid and host.idle_seconds() < 3.0:
+        if host.front() == self._pid and not until(lambda: host.idle_seconds() >= 3.0, 8.0):
             raise DeviceError(
                 "The user is working in this browser right now. Nothing was opened.",
                 code="macos_user_busy", hint="Try again in a moment.",
             )
-        before = self._windows()
         name, item = self._profile(profile)
+        # A browser takes the front by itself for a new window. So it gets it the careful way:
+        # after a quiet moment, for a second or two, and back at the user's first key.
+        with host.in_front(self._pid) as front:
+            window = self._new_window(name, item)
+            front.leave_to_user()
+            empty = self._title(window)
+            self._visit(window, address)
+        until(lambda: self._title(window) != empty, 8.0)
+        return window, name
+
+    def _new_window(self, name: str, item: Any) -> Any:
+        host, before = self._host, self._windows()
         base = self._under(name)
         if not base and before and len(self._profile_items()) == 1:
             base = before  # With a single profile the title does not name it.
@@ -80,15 +91,27 @@ class BrowserWindows:
             if window is None:
                 # It brought up a window that was there, and whose title names no profile.
                 main = self._reader.main_window(self._pid)
-                base = [main] if main is not None else []
+                self._not_another(main, name)
+                base = [main]
         if base:
             window = self._added(before, lambda: self._menu("new-window", base[0]))
-        self._visit(window, address)
-        return window, name
+        self._not_another(window, name)
+        return window
 
     def _menu(self, command: str, window: Any) -> None:
         menu = MenuBar(self._host, self._pid)
         menu.press(menu.command(command), window)
+
+    def _not_another(self, window: Any, name: str) -> None:
+        """Stop when a window belongs to another profile: the address would open under that account."""
+        shown = "" if window is None else self._title(window).rsplit(" - ", 1)[-1]
+        others = {item.path[-1] for item in self._profile_items()} - {name}
+        if window is None or shown in others:
+            raise DeviceError(
+                f"No window of the profile {name!r} came up"
+                + (f", only one of {shown!r}" if shown in others else "") + ". The address was not opened.",
+                code="macos_profile_missing", hint="Try again in a moment, or ask the user to open that profile.",
+            )
 
     def _fresh(self, before: list[Any]) -> Any:
         return next(
@@ -139,9 +162,8 @@ class BrowserWindows:
                 "The new window did not take the address. Nothing was opened in it.",
                 code="open_link_failed", hint="It is still open and empty.",
             )
-        was = self._title(window)
         host.key(self._pid, _RETURN)
-        until(lambda: self._title(window) != was, 8.0)
+        until(lambda: host.get(field, "AXFocused") is not True, 0.5)  # the page takes over from the address bar
 
 
 __all__ = ["BrowserWindows"]

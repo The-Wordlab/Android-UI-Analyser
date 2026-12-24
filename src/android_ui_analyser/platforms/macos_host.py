@@ -98,6 +98,7 @@ class MacHost(Accessibility):
             raise DeviceError("Mac access is required.", code="macos_access_required", hint=ACCESS_HINT)
         self._quartz = Quartz
         self._window_number: Any = None
+        self.pages: dict[int, tuple[float, float]] = {}  # a point in the web page an app showed last
 
     # -- elements ------------------------------------------------------------------------
 
@@ -120,6 +121,13 @@ class MacHost(Accessibility):
     def set(self, element: Any, name: str, value: Any) -> None:
         # Some views report an error for a change they do make. Callers read the result back.
         self.ax.AXUIElementSetAttributeValue(element, name, value)
+
+    def touch(self, pid: int, point: tuple[float, float]) -> None:
+        """Ask an app what is at a point. Nothing changes, but a covered web page catches up.
+
+        A page behind other windows reports each change only when it is asked something next.
+        """
+        self.ax.AXUIElementCopyElementAtPosition(self.application(pid), *point, None)
 
     def perform(self, element: Any, action: str) -> int:
         """The Accessibility error code: 0 when the app confirmed the action."""

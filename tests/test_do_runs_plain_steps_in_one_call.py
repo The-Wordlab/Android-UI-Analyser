@@ -248,3 +248,38 @@ def test_text_without_a_field_only_adds_and_a_failed_input_is_no_success(engine:
     assert engine.do_steps(["type Thanks"]).ok and sent == [("Thanks", False)]
     monkeypatch.setattr(type(engine), "input_text", lambda self, **kw: ActionResult(ok=False, action="input"))
     assert "does not show the text" in engine.do_steps(["type Ada into Name"]).detail
+
+
+def test_an_id_is_judged_by_its_own_name_and_never_by_the_package(engine: Any) -> None:
+    from android_ui_analyser.engine_quick import _Guard
+
+    guard, step = _Guard(engine, False), QuickStep("tap", "it")
+    calm = _element(9, "Button", "").model_copy(update={"text": None})
+    for name in ("com.example.post:id/ok", "com.example.transfer:id/post_title", "com.example.a:id/report"):
+        guard.element(step, calm.model_copy(update={"resource_id": name}))
+    with pytest.raises(UsageError):
+        guard.element(step, calm.model_copy(update={"resource_id": "com.example.a:id/deleteButton"}))
+    guard.element(step, calm.model_copy(update={"resource_id": "com.example.a:id/send", "text": "Next"}))
+    assert engine.do_steps(["tap rid:post_title", "tap Find and Replace…", "tap Block quote"]).ok
+
+
+@pytest.mark.parametrize("key", ["search", "KEYCODE_ENTER", "keycode_del", "66"])
+def test_a_key_by_any_name_is_judged_the_same(engine: Any, monkeypatch, key: str) -> None:
+    focused = _element(7, "TextArea" if "del" not in key else "Table", "x").model_copy(update={"focused": True})
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[focused]))
+    assert not engine.do_steps([f"key {key}"]).ok and engine.calls == []
+
+
+def test_space_does_not_press_a_dangerous_button_that_has_the_focus(engine: Any, monkeypatch) -> None:
+    button = _element(7, "Button", "Delete all").model_copy(update={"focused": True})
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[button]))
+    assert not engine.do_steps(["key space"]).ok
+    calm = button.model_copy(update={"text": "Play"})
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[calm]))
+    assert engine.do_steps(["key space"]).ok
+
+
+def test_the_control_of_a_choice_is_judged_too(engine: Any) -> None:
+    with pytest.raises(UsageError):
+        engine.do_steps(["pick Yes in Delete"])
+    assert engine.calls == []

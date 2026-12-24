@@ -1037,6 +1037,9 @@ class Engine:
 
     # ------------------------------------------------------- device change ledger
 
+    def _recovery_options(self) -> Mapping[str, Any]:
+        return self.platform.recovery_options(self.config.platform_options(self.platform.name))
+
     def _device_change_options_fingerprint(self) -> str:
         """Opaque selected-adapter identity shared by ledger records and watchdogs."""
 
@@ -1044,7 +1047,7 @@ class Engine:
         from .platforms.options_transport import platform_options_fingerprint
 
         return platform_options_fingerprint(
-            self.config.platform_options(self.platform.name),
+            self._recovery_options(),
             key_dir=device_ledger.ledger_dir(),
         )
 
@@ -1190,7 +1193,7 @@ class Engine:
                 cache_dir=self.config.cache.dir,
                 lease_registry_dir=self._lease_registry_dir,
                 platform_name=self.platform.name,
-                platform_options=self.config.platform_options(self.platform.name),
+                platform_options=self._recovery_options(),
                 grace_s=float(self.config.teardown.grace_s),
                 poll_s=float(self.config.teardown.watchdog_poll_s),
             )

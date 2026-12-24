@@ -58,6 +58,7 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.save_file": _spec("ui.save_file", CapabilityScope.RUNTIME, "save_file"),
     "ui.item_menu": _spec("ui.item_menu", CapabilityScope.RUNTIME, "show_item_menu"),
     "ui.adjust": _spec("ui.adjust", CapabilityScope.RUNTIME, "adjust"),
+    "ui.page_choice": _spec("ui.page_choice", CapabilityScope.RUNTIME, "choose_in_page"),
     "app.link_window": _spec("app.link_window", CapabilityScope.RUNTIME, "open_link_in"),
     "ui.page_access": _spec(
         "ui.page_access", CapabilityScope.RUNTIME,

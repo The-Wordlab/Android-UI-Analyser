@@ -35,6 +35,7 @@ from .macos_ax import MacAccessError
 from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential, split_chord
+from .macos_page import in_page, scroll_page
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
@@ -125,6 +126,7 @@ _KEY_ATTEMPTS = 3
 _SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
 _NOT_OFFERED = frozenset({-25205, -25206})  # the element has no such action
 _FRONT_WATCH_S = 4.0
+_NEW_WINDOW_S = 4.0  # how long a window that an action opens may take to appear
 _PAGE_ACCESS = "AXEnhancedUserInterface"
 _PAGE_WAIT_S = 4.0  # a browser builds the first tree in about two seconds
 # Browsers on Chromium leave the page out of the tree until something asks for it.
@@ -132,7 +134,7 @@ _CHROMIUM = (
     "com.google.chrome", "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser",
     "com.vivaldi.vivaldi", "com.operasoftware.opera", "company.thebrowser.",
 )
-_DIRECT_SCROLL_WAYS = ("scroll-bar", "accessibility", "wheel", "page-key")
+_DIRECT_SCROLL_WAYS = ("scroll-bar", "accessibility", "wheel", "into-view", "page-key")
 _SCROLL_JUMP_S = 0.05
 _SCROLL_SETTLE_S = 0.25  # an animated page finishes before the window is read again
 _SCROLL_LOAD_S = 0.6  # more rows can still be loading at the end of a list
@@ -288,7 +290,10 @@ class MacRuntime(TargetRuntime):
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
         self._aimed_at: tuple[float, float] | None = None
+        self._clicked_at: tuple[float, float] | None = None  # so that clearing empties that field only
+        self._page_ended = False
         self._held = False  # That window was only pinned for the steps of one call.
+        self._before_until = 0.0
         self._before: list[Any] | None = None  # The app's windows before the last action.
 
     # -- direct access ----------------------------------------------------------------------
@@ -512,11 +517,13 @@ class MacRuntime(TargetRuntime):
         reader, pid = WindowReader(host), self._pid(app)
         if self._window is not None:
             alive = host.owner(self._window) == pid and host.get(self._window, "AXRole") == "AXWindow"
+            before = self._before if time.monotonic() < self._before_until else None
             fresh = [
-                window for window in (reader.windows(pid) if self._before is not None else ())
-                if not any(host.same(window, known) for known in self._before or ())
+                window for window in (reader.windows(pid) if before is not None else ())
+                if not any(host.same(window, known) for known in before or ())
             ]
-            self._before = None
+            if fresh or before is None:
+                self._before = None  # Until then a window can still be on its way.
             main = host.get(host.application(pid), "AXMainWindow") if fresh else None
             if any(host.same(window, main) for window in fresh):
                 # AuA's own command brought up this window. One that was there before is not
@@ -553,6 +560,7 @@ class MacRuntime(TargetRuntime):
         if self._window is not None:
             with contextlib.suppress(DeviceError):
                 self._before = WindowReader(self._host()).windows(self._pid(self._target_app()))
+                self._before_until = time.monotonic() + _NEW_WINDOW_S
 
     @staticmethod
     def _prompt_showing(host: MacHost) -> bool:
@@ -1013,8 +1021,10 @@ class MacRuntime(TargetRuntime):
         self._acted()
         app = host.application(read.pid)
 
-        def shape() -> tuple[int, int]:
-            windows = host.get(app, "AXWindows") or ()
+        def shape() -> tuple[int, int] | None:
+            windows = host.get(app, "AXWindows")
+            if windows is None:
+                return None  # The app does not answer, which says nothing about the press.
             return len(windows), len(host.children(ref)) + sum(
                 len(host.children(window)) for window in windows
             )
@@ -1026,7 +1036,7 @@ class MacRuntime(TargetRuntime):
             return True
         if error in _NOT_OFFERED:
             return False  # Nothing was pressed, so a click may stand in.
-        if until(lambda: shape() != before, 1.0):
+        if before is not None and until(lambda: shape() not in (before, None), 1.0):
             return True  # A menu or dialog that keeps the app busy is the answer.
         # Some views report an error for a press they do perform. A second one could undo it.
         raise InterruptedInputError(
@@ -1126,6 +1136,7 @@ class MacRuntime(TargetRuntime):
         self._send(observed, "click", *target, *extra)
 
     def click(self, x: int, y: int) -> None:
+        self._clicked_at = self._current().geometry.to_native((x, y))
         self._click(x, y)
 
     def click_once(self, x: int, y: int) -> None:
@@ -1141,6 +1152,7 @@ class MacRuntime(TargetRuntime):
             return False
         self._check_point(observed, x, y)
         point = observed.geometry.to_native((x, y))
+        self._expect_windows()
         self._acted()
         refusal = self._tools.mouse_click(
             pid=observed.pid, window_id=observed.window_id, screen=point,
@@ -1300,6 +1312,7 @@ class MacRuntime(TargetRuntime):
             if bar is not None and (bar[1] >= 1 if direction in ("up", "left") else bar[1] <= 0):
                 return ScrollStep(False, evidence="scroll-edge", box=box)
         accepted = False
+        self._page_ended = False
         edge: bool | None = None
         for way in ways:
             for attempt in range(_KEY_ATTEMPTS):
@@ -1331,9 +1344,7 @@ class MacRuntime(TargetRuntime):
                 if step.moved:
                     self._scroll_routes[site] = way
                     return replace(step, via=way)
-                accepted = accepted or way == known or way in ("accessibility", "scroll-bar") or (
-                    way == "wheel" and panel.role == "AXWebArea"  # browsers do take the wheel
-                )
+                accepted = accepted or way == known or way in ("accessibility", "scroll-bar")
                 grown = abs(_area(now.frame) - _area(panel.frame)) > 1.0
                 panel = now
                 if grown:
@@ -1341,6 +1352,8 @@ class MacRuntime(TargetRuntime):
                 if edge or (way == known and edge is None):
                     return step
                 break
+        if self._page_ended:
+            return ScrollStep(False, evidence="scroll-edge", box=box)
         # The app took the request and nothing changed: a plain "no change". When no way was
         # taken, or the list clearly goes on, that must not read as its end.
         ended = accepted and edge is not False
@@ -1390,6 +1403,14 @@ class MacRuntime(TargetRuntime):
                 self._fresh = True
                 return False
             return True
+        if way == "into-view":
+            if panel.role != "AXWebArea" or horizontal or observed.direct is None:
+                return False
+            read = observed.direct
+            self._acted()
+            went = scroll_page(self._host(), read.pid, read.window, later=direction == "up")
+            self._page_ended = went is False
+            return bool(went)
         if way == "wheel":
             point = macos_scroll.wheel_point(panel, observed.elements)
             if point is None or observed.pid is None or observed.window_id is None:
@@ -1639,13 +1660,28 @@ class MacRuntime(TargetRuntime):
 
     def clear_text(self) -> None:
         hands = self._hands()
+        self._aimed_at, self._clicked_at = self._clicked_at, None
+        try:
+            self._check_cursor(hands)
+        finally:
+            self._aimed_at = None
         if hands is not None:
             if hands[0].field(hands[1], hands[2]) is None:
                 raise UsageError(
                     "The cursor is not in a text field. Nothing was deleted.",
                     code="unsafe_action_target", hint="Name the field, by its id or its label.",
                 )
-            if hands[0].clear(hands[1], hands[2]):
+            typist, pid, window = hands
+            host = self._host()
+            if in_page(host, typist.field(pid, window)) and host.front() != pid:
+                with host.in_front(pid, window) as front:
+                    if front.ready:
+                        front.leave_to_user()
+                        if typist.clear(pid, window):
+                            return
+                raise DeviceError("The field was not emptied.", code="input_not_sent",
+                                  hint="Type the new text instead; it replaces the old one.")
+            if typist.clear(pid, window):
                 return
         self._send(self._input_frame(), "press", "cmd+a", "delete")
 
@@ -1666,6 +1702,56 @@ class MacRuntime(TargetRuntime):
         self._press_key(key_chord(key))
         return None
 
+    def choose_in_page(self, element: Element, choice: str) -> bool:
+        observed = self._gesture_frame()
+        node = self._resolved(observed, element)
+        if observed.direct is None or node.get("ax_role") != "AXPopUpButton":
+            return False
+        host, read = self._host(), observed.direct
+        control = read.refs[str(node["id"])]
+        if not in_page(host, control):
+            return False
+        wanted = choice.strip().casefold()
+
+        def chosen() -> bool:
+            return str(host.get(control, "AXValue") or "").strip().casefold() == wanted
+
+        if chosen():
+            return True
+        self._acted()
+        typist = Typist(host)
+        # The browser keeps the choices to itself, but typing the name of one picks it.
+        with host.in_front(read.pid, read.window) as front:
+            host.set(control, "AXFocused", True)
+            app = host.application(read.pid)
+            if front.ready and until(lambda: host.same(host.get(app, "AXFocusedUIElement"), control), 0.6):
+                front.leave_to_user()
+                for letter in choice.strip():  # a list listens to one letter at a time
+                    typist.letters(read.pid, letter)
+                    time.sleep(0.02)
+                if until(chosen, 1.0):
+                    return True
+        raise UsageError(
+            f"it stands at {host.get(control, 'AXValue')!r} and did not take {choice!r}", code="no_change",
+            hint="Use the exact words of the choice, or `--platform chrome` for this form.",
+        )
+
+    def _press_in_page(self, hands: tuple[Typist, int, Any], chord: str) -> bool:
+        """A browser page takes keys only in the front, so it gets the front for that moment."""
+        host, (typist, pid, window) = self._host(), hands
+        if host.front() == pid or not in_page(host, typist.focus(pid, window)):
+            return False
+        with host.in_front(pid, window) as front:
+            if front.ready and until(lambda: in_page(host, typist.focus(pid, window)), 0.5):
+                front.leave_to_user()
+                typist.press(pid, window, chord)
+                time.sleep(0.05)
+                return True
+        raise DeviceError(
+            "The browser did not come to the front, and a page takes no keys behind other windows.",
+            code="input_not_sent", hint="No key was sent. Tap a button of the page instead.",
+        )
+
     def _press_key(self, chord: str) -> None:
         if "+" in chord:
             held, key = split_chord(chord)
@@ -1675,7 +1761,10 @@ class MacRuntime(TargetRuntime):
                     code="destructive_step_refused",
                     hint="Run the menu command by name, or tap the button.",
                 )
+        self._expect_windows()
         hands = self._hands() if chord in KEY_CODES else None
+        if hands is not None and self._press_in_page(hands, chord):
+            return
         if hands is not None and hands[0].press(hands[1], hands[2], chord):
             return
         attempts = _KEY_ATTEMPTS if chord in NAVIGATION_KEYS else 1

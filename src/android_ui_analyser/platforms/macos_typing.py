@@ -13,6 +13,7 @@ from typing import Any
 
 from ..errors import DeviceError, InterruptedInputError
 from .macos_host import MacHost, until
+from .macos_page import in_page, set_value
 
 FIELD_ROLES = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"})
 _SKYLIGHT = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
@@ -110,25 +111,41 @@ class Typist:
             return False
         old = old or ""
         place = (0, _units(old)) if clear else self._cursor(field) or (_units(old), 0)
-        if (clear or self._cursor(field) is None) and old and not self._select(field, place):
+        web = in_page(host, field)
+        if not web and (clear or self._cursor(field) is None) and old and not self._select(field, place):
             return False
         raw = old.encode("utf-16-le")
         expected = (
             raw[: 2 * place[0]] + text.encode("utf-16-le") + raw[2 * (place[0] + place[1]) :]
         ).decode("utf-16-le", "replace")
+        if web:
+            # A browser takes keys only while it is the front app. A value it takes always.
+            arrived = set_value(host, pid, field, expected)
+            if arrived is None:
+                return self._type_in_front(pid, window, field, text, place, breaks)
+            if arrived or _letters(str(host.get(field, "AXValue") or "")) == _letters(expected):
+                return True
+            raise InterruptedInputError(
+                "The text was put in, but the field shows something else.",
+                hint="Look at the window before continuing. Do not type it again.",
+            )
         if breaks:
             # As a key a line break can send a message. Put in as text it is only a line break.
             host.set(field, "AXSelectedText", text)
-            return until(lambda: host.get(field, "AXValue") == expected, 1.0)
+            if until(lambda: host.get(field, "AXValue") == expected, 1.0):
+                return True
+            now = str(host.get(field, "AXValue") or "")
+            if now == old:
+                return False  # The field takes no text this way, and it shows that nothing arrived.
+            if _letters(now) == _letters(expected):
+                return True  # It writes its line breaks its own way.
+            raise InterruptedInputError(
+                "The text was put in, but the field shows something else.",
+                hint="Look at the window before continuing. Do not type it again.",
+            )
         if not host.same(self.focus(pid, window), field):
             return False
-        post = self._poster()
-        for start in range(0, len(text), _CHUNK):
-            part = text[start : start + _CHUNK]
-            for down in (True, False):
-                event = self._event(0, down)
-                host._quartz.CGEventKeyboardSetUnicodeString(event, len(part.encode("utf-16-le")) // 2, part)
-                post(pid, event)
+        self.letters(pid, text)
         wait = 1.0 + len(text) / 1000
         if until(lambda: host.get(field, "AXValue") == expected, wait):
             return True
@@ -139,6 +156,45 @@ class Typist:
             "The text was sent, but the field shows something else.",
             hint="Look at the window before continuing. Do not type it again.",
         )
+
+    def _type_in_front(
+        self, pid: int, window: Any, field: Any, text: str, place: tuple[int, int], breaks: bool
+    ) -> bool:
+        """Real keys for a part of a page that takes no value, such as a message box."""
+        host = self._host
+        if breaks:
+            return False
+        with host.in_front(pid, window) as front:
+            if front.ready and until(lambda: host.same(self.focus(pid, window), field), 0.5):
+                old = str(host.get(field, "AXValue") or "")
+                if not old or self._select(field, place):
+                    front.leave_to_user()
+                    self.letters(pid, text)
+
+
+                    def arrived() -> bool:
+                        now = str(host.get(field, "AXValue") or "")
+                        return now != old and _letters(text) in _letters(now)
+
+                    if old == text or until(arrived, 1.0 + len(text) / 1000):
+                        return True
+                    raise InterruptedInputError(
+                        "The text was sent, but the field shows something else.",
+                        hint="Look at the window before continuing. Do not type it again.",
+                    )
+        raise DeviceError(
+            "This part of the page did not take the text. Nothing was typed.", code="input_not_sent",
+            hint="Tap into the field and try again, or use `--platform chrome` for this page.",
+        )
+
+    def letters(self, pid: int, text: str) -> None:
+        post = self._poster()
+        for start in range(0, len(text), _CHUNK):
+            part = text[start : start + _CHUNK]
+            for down in (True, False):
+                event = self._event(0, down)
+                self._host._quartz.CGEventKeyboardSetUnicodeString(event, _units(part), part)
+                post(pid, event)
 
     def _cursor(self, field: Any) -> tuple[int, int] | None:
         """Where the cursor stands and how much is selected, in UTF-16 units."""

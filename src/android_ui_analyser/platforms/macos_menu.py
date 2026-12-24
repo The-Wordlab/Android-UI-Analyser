@@ -322,15 +322,18 @@ class MenuBar:
         host = self._host
         app = host.application(self._pid)
 
-        def open_windows() -> int:
-            return sum(1 + len(host.children(w)) for w in host.get(app, "AXWindows") or ())
+        def open_windows() -> int | None:
+            windows = host.get(app, "AXWindows")
+            return None if windows is None else sum(1 + len(host.children(w)) for w in windows)
 
         before = open_windows()
         error = host.perform(item.element, "AXPress")
         if error == 0:
             return
         # A command that opens a dialog can keep the app too busy to answer. The dialog is proof.
-        if error == _CANNOT_COMPLETE and until(lambda: open_windows() != before, 1.0):
+        if error == _CANNOT_COMPLETE and before is not None and until(
+            lambda: open_windows() not in (before, None), 1.0
+        ):
             return
         if error == _CANNOT_COMPLETE:
             raise InterruptedInputError(

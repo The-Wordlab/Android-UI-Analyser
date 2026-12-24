@@ -91,6 +91,8 @@ class FakeHost(MacHost):
         self.bundles = {PID: APP_ID, FINDER_PID: "com.apple.finder", TERMINAL_PID: "com.apple.Terminal"}
         self.names: dict[int, str] = {}
         self.front_pid, self.idle, self.log = USER_APP, 60.0, []
+        self.pages: dict[int, tuple[float, float]] = {}
+        self.late: list[Any] = []  # changes a covered page has made and not reported yet
         self.pool = contextlib.nullcontext
         self.prompts: list[ScreenWindow] = []
 
@@ -136,6 +138,11 @@ class FakeHost(MacHost):
         node.values[name] = value
         if name == "AXMain":
             self.main[self.owner(node)] = node
+
+    def touch(self, pid: int, point: tuple[float, float]) -> None:
+        for report in self.late:
+            report()
+        self.late.clear()
 
     def perform(self, node: Node, action: str) -> int:
         if action == "AXPress":
@@ -1233,3 +1240,46 @@ def test_a_profile_that_only_comes_forward_still_gets_its_own_window(browsing, h
     items[0].then = lambda: host.main.update({PID: host.other})
     browsing.device.open_link_in("https://example.com", "Work")
     assert items[0].presses == 1 and state["fresh"] in host.windows[PID]
+
+
+def test_an_address_never_opens_under_another_profile(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    items = host.bar.kids[-1].kids[0].kids
+    items[2].then = None  # the profile takes its time, and the Work window stays in front
+    with pytest.raises(DeviceError) as caught:
+        browsing.device.open_link_in("https://example.com", "Rowing Club")
+    assert caught.value.code == "macos_profile_missing" and "'Work'" in caught.value.message
+    assert state["fresh"] not in host.windows[PID] and state["keys"] == []
+
+
+def test_do_follows_a_window_that_opens_a_little_late(engine, host, monkeypatch) -> None:
+    late = Node("AXWindow", Node("AXButton", box=(5, 40, 60, 20), AXTitle="Finish", AXEnabled=True, actions=("AXPress",)),
+                box=(0, 0, 200, 90), AXTitle="Late", AXSubrole="AXStandardWindow")
+    reads = {"left": 0}
+    plain = host.application
+
+    def application(pid: int) -> Node:
+        if reads["left"]:
+            reads["left"] -= 1
+            if not reads["left"]:
+                host.windows[PID].append(late)
+                host.main[PID] = late
+        return plain(pid)
+
+    monkeypatch.setattr(host, "application", application)
+    monkeypatch.setattr(engine.device, "_picture", lambda observed: b"")
+    host.go.then = lambda: reads.update(left=25)
+    done = engine.do_steps(["tap Continue", "tap Finish"])
+    assert done.ok and late.kids[0].presses == 1, done.detail
+
+
+def test_an_app_that_stops_answering_has_not_confirmed_a_press(runtime, host, tmp_path, mac, monkeypatch) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    app = host.application(PID)
+    monkeypatch.setattr(host, "application", lambda pid: app)
+    host.go.error, host.go.then = -25200, lambda: app.values.update(AXWindows=None)
+    with pytest.raises(InterruptedInputError):
+        runtime.click_element(button, *button.center)

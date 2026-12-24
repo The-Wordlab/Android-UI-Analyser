@@ -63,6 +63,7 @@ class MacPlatform(PlatformAdapter):
             "ui.list_rows",
             "ui.mouse_click",
             "ui.page_access",
+            "ui.page_choice",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.scroll_container",
@@ -106,6 +107,10 @@ class MacPlatform(PlatformAdapter):
                 raise ConfigError("platform 'macos' option allow_os_prompts must be true or false")
             normalized["allow_os_prompts"] = allow
         return normalized
+
+    def recovery_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
+        # There is one Mac, and every undo names its own app. The app being driven changes all day.
+        return {key: value for key, value in options.items() if key == "peekaboo_path"}
 
     @property
     def tools(self) -> MacTools:

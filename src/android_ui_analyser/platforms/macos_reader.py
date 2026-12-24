@@ -91,8 +91,30 @@ class WindowReader:
             pid, window, root, host.window_id(root), rect,
             str(host.get(window, "AXTitle") or ""), sheet,
         )
+        spot = host.pages.get(pid)
+        if spot is not None:
+            host.touch(pid, spot)
         self._collect(result, every_row)
+        page = next((node for node in result.nodes if node["ax_role"] == "AXWebArea"), None)
+        if page is None:
+            host.pages.pop(pid, None)
+            return result
+        host.pages[pid] = self._middle(page["bounds"], rect)
+        if spot is None:
+            # Seen for the first time, so what was just read can be one change old.
+            host.touch(pid, host.pages[pid])
+            result.nodes.clear()
+            result.refs.clear()
+            self._collect(result, every_row)
         return result
+
+    @staticmethod
+    def _middle(page: dict[str, float], window: Rect) -> tuple[float, float]:
+        """The middle of the part of a page that is inside the window."""
+        left, top = max(page["x"], window[0]), max(page["y"], window[1])
+        right = min(page["x"] + page["width"], window[0] + window[2])
+        bottom = min(page["y"] + page["height"], window[1] + window[3])
+        return (left + right) / 2, (top + bottom) / 2
 
     def _collect(self, result: WindowRead, every_row: bool) -> None:
         host = self._host

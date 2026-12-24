@@ -158,3 +158,29 @@ def test_line_breaks_go_in_as_text_or_not_at_all(board: Keyboard, runtime, host:
     host.set = put  # type: ignore[method-assign]
     runtime.send_text("two\nlines")
     assert host.email.values["AXValue"] == "two\nlines" and board.keys == []
+
+
+def test_clearing_empties_only_the_field_that_was_clicked(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
+    runtime.click(60, 35)  # a button; the cursor stays in the field
+    with pytest.raises(UsageError):
+        runtime.clear_text()
+    assert host.email.values["AXValue"] == "a@b.test" and board.keys == []
+    runtime.click(120, 112)
+    runtime.clear_text()
+    assert host.email.values["AXValue"] == ""
+
+
+@pytest.mark.parametrize("shown,outcome", [("two\nlines\n", "typed"), ("something else", "doubt"), (None, "nothing")])
+def test_line_breaks_put_in_as_text_are_judged_by_what_the_field_shows(board, host, shown, outcome) -> None:  # noqa: F811
+    host.email.values["AXRole"] = "AXTextArea"
+    plain = host.set
+    host.set = lambda node, name, value: (  # type: ignore[method-assign]
+        node.values.update(AXValue=shown) if name == "AXSelectedText" and shown else plain(node, name, value)
+        if name != "AXSelectedText" else None
+    )
+    hands = Typist(host)
+    if outcome == "doubt":
+        with pytest.raises(InterruptedInputError):
+            hands.type(PID, host.window, "two\nlines", clear=True)
+    else:
+        assert hands.type(PID, host.window, "two\nlines", clear=True) is (outcome == "typed")

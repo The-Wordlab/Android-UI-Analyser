@@ -209,6 +209,14 @@ class PlatformAdapter(ABC):
             )
         return {}
 
+    def recovery_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The options that decide which target an undo reaches, and with what access.
+
+        A pending undo is replayed only under the same ones. An option that merely picks what to
+        work on next must be left out, or changing it would lock the target until the undo ran.
+        """
+        return options
+
     def forget_app_process(self, app_id: str | None = None) -> None:
         """Forget anything cached about an app's *process*, after a lifecycle event.
 

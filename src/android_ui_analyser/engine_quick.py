@@ -142,19 +142,36 @@ class _Guard:
                 "(MCP allow_destructive=true).",
             )
 
+    def identifier(self, step: QuickStep, name: str) -> None:
+        """An id names a thing as often as an act (post_title), so only the plainest words count."""
+        plain = consequence([re.split(r"[/:]", name)[-1]])
+        if plain in {"delete", "remove", "erase", "trash", "send", "pay", "buy", "purchase", "log out", "sign out"}:
+            self.words(step, plain)
+
     def element(self, step: QuickStep, el: Element) -> None:
-        self.words(step, el.text, el.content_desc, el.resource_id)
+        # An id is a developer's word, such as post_title, so it only counts for a nameless control.
+        if el.text or el.content_desc:
+            self.words(step, el.text, el.content_desc)
+        elif el.resource_id:
+            self.identifier(step, el.resource_id)
+
+
+def _asks(self: Engine, el: Element) -> bool:
+    return consequence((el.text, el.content_desc), self.config.memory.destructive_labels) is not None
 
 
 def _key_is_safe(self: Engine, key: str) -> bool:
     """Return can send what was written, and Delete can delete what is selected."""
-    name = key.strip().casefold().rsplit("+", 1)[-1].replace("-", "_")
-    ends = name in {"enter", "return", "send", "go", "done"}
-    deletes = name in {"delete", "del", "backspace", "forward_delete", "forwarddelete"}
-    if not ends and not deletes:
+    name = key.strip().casefold().rsplit("+", 1)[-1].replace("-", "_").removeprefix("keycode_")
+    ends = name in {"enter", "return", "send", "go", "done", "search", "next", "numpad_enter", "66", "160"}
+    deletes = name in {"delete", "del", "backspace", "forward_delete", "forwarddelete", "forward_del", "67", "112"}
+    if name not in {"space", "62"} and not ends and not deletes:
         return True
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
     focused = [el for el in seen.elements if el.focused and _is_field(el)]
+    if name in {"space", "62"}:
+        # In a field it is a space. Anywhere else it presses what has the focus.
+        return bool(focused) or not any(el.focused and _asks(self, el) for el in seen.elements)
     if deletes:
         return bool(focused) and "+" not in key
     # In a field of one line Return confirms or searches. In a larger one it can send a message.
@@ -242,7 +259,16 @@ def _pick(self: Engine, step: QuickStep, guard: _Guard, patience: float) -> None
     if self.platform.supports("ui.select"):
         _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
         return
-    _until_found(lambda: self.tap(**_named(control), observe=False), patience)
+    if self.platform.supports("ui.page_choice"):
+        seen = _until_found(lambda: _look(self, control), patience)
+        guard.element(step, seen)
+        pages = self.platform.runtime_capability("ui.page_choice", self.device)
+        with self._acting("pick"):
+            if pages.choose_in_page(seen, choice):
+                return
+    _until_found(lambda: self.tap(
+        **_named(control), observe=False, _before_input=lambda el: guard.element(step, el)
+    ), patience)
     _until_found(lambda: self.tap(
         **_named(choice), observe=False, _before_input=lambda el: guard.element(step, el)
     ), _APPEAR_S)
@@ -374,7 +400,12 @@ def do_steps(
     guard = _Guard(self, allow_destructive)
     for step in plan:
         if step.verb in {"tap", "double-click", "hold", "pick"}:
-            guard.words(step, step.what)  # before the first step, as far as the words tell
+            named = (step.what, step.into if step.verb == "pick" else None)
+            for name in named:
+                if name and name.startswith("rid:"):
+                    guard.identifier(step, name[4:])
+                elif name and not name.startswith("el:"):
+                    guard.words(step, name)
     try:
         return _run_plan(self, plan, guard, observe, with_image)
     finally:

@@ -227,6 +227,10 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("mouse clicks are unsupported", code="unsupported_capability")
 
+    def choose_in_page(self, element: Element, choice: str) -> bool:
+        """Pick *choice* in a list of choices of a web page. False when this is not such a list."""
+        raise DeviceError("choices in a page are unsupported", code="unsupported_capability")
+
     def open_link_in(self, uri: str, profile: str) -> Opened:
         """Open a web address in a new window of the browser profile called *profile*."""
         raise DeviceError("browser profiles are unsupported", code="unsupported_capability")

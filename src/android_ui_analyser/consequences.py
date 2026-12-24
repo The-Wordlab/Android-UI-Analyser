@@ -14,15 +14,15 @@ from collections.abc import Iterable
 
 _WORDS = (
     # English
-    "delete", "remove", "erase", "trash", "bin", "discard", "revert", "reset", "clear all",
-    "clear history", "clear data", "wipe", "format", "uninstall", "deactivate", "quit", "force quit",
+    "delete", "remove", "erase", "trash", "bin", "discard", "revert", "reset all", "factory reset", "clear all",
+    "clear history", "clear data", "wipe", "uninstall", "deactivate", "quit", "force quit",
     "log out", "logout", "sign out", "shut down", "restart", "eject", "send", "resend", "reply all", "post",
     "publish", "submit", "tweet", "pay", "buy", "purchase", "check out", "checkout", "place order",
-    "order now", "book now", "subscribe", "unsubscribe", "donate", "transfer", "withdraw", "block",
-    "report", "leave group", "leave channel", "end call", "replace", "replace all", "overwrite", "close all",
+    "order now", "book now", "subscribe", "unsubscribe", "donate", "transfer", "withdraw",
+    "leave group", "leave channel", "end call", "replace all", "overwrite", "close all",
     "don't save", "dont save",
     # Persian
-    "حذف", "پاک کردن", "ارسال", "فرستادن", "پرداخت", "خرید", "خروج", "انتشار", "لغو اشتراک", "مسدود",
+    "حذف", "پاک کردن", "ارسال", "فرستادن", "پرداخت", "خرید", "خروج", "انتشار", "لغو اشتراک",
     # Spanish, Portuguese, Italian, French
     "eliminar", "borrar", "suprimir", "papelera", "enviar", "pagar", "comprar", "publicar", "cerrar sesión",
     "salir", "descartar", "excluir", "apagar", "lixo", "lixeira", "sair", "elimina", "cancella", "cestino",

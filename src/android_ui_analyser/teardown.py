@@ -88,6 +88,7 @@ def _active_options_fingerprint(platform: Any, platform_name: str) -> str | None
     options = getter(platform_name)
     if not isinstance(options, Mapping):
         return None
+    options = platform.recovery_options(options)
     return platform_options_fingerprint(options, key_dir=device_ledger.ledger_dir())
 
 
