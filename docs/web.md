@@ -404,6 +404,11 @@ Check the current state in the original tab. Never repeat the click to
 reconstruct the dialog. With the user's permission, a separate browser profile
 can help isolate a conflict without changing their everyday settings.
 
+Password managers add such frames to many sign-in pages. The Playwright Extension does not
+offer that tab again, even after it moves on, so AuA cannot re-attach. To continue, let the
+user finish the page in the tab. Then finish the session, which closes the tab when a token
+is set, and start a new one at the page that follows. Chrome keeps the sign-in.
+
 For an action with `--until`, `ok: true` alone confirms dispatch. A timeout
 with `observation_present: false` leaves arrival unverified. Look for
 `await_outcome: satisfied` and a fresh observation containing a control unique

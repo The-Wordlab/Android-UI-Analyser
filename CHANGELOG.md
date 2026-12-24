@@ -27,6 +27,8 @@ notes, so you can check for a newer version — and read what changed — withou
 - Two running copies of a Mac app now give `macos_app_ambiguous`, which lists each process
   and marks copies that an automation tool started.
 - Taps on sidebar and file rows in a Mac Open window now select the row.
+- When signed-in Chrome loses its tab, such as on a sign-in page with a password
+  manager's frame, the error now says why and how to continue.
 
 ## [0.68.0] - 2026-12-21
 

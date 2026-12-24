@@ -22,6 +22,7 @@ from .macos_tools import ACCESS_HINT
 OPEN_PANEL = "open-panel"
 _PANELS = frozenset({OPEN_PANEL, "save-panel"})
 _VIEWS = frozenset({"ListView", "ColumnView", "IconView"})
+_LONG = frozenset({"AXOutline", "AXBrowser", "AXList", "AXTable"})
 _G, _RETURN, _ESCAPE = 5, 36, 53
 _MAX_NODES = 20_000
 _T = TypeVar("_T")
@@ -167,13 +168,15 @@ class FilePanel:
         )
 
     def _walk(self, root: Any) -> Iterator[Any]:
+        """Everything but the contents of lists, which can hold thousands of files."""
         pending = [root]
         for _ in range(_MAX_NODES):
             if not pending:
                 return
             element = pending.pop()
             yield element
-            pending.extend(reversed(self._ax.children(element)))
+            if self._ax.get(element, "AXRole") not in _LONG:
+                pending.extend(reversed(self._ax.children(element)))
         raise _too_large()
 
     def _items(self) -> list[_Item]:
@@ -186,13 +189,13 @@ class FilePanel:
                 return items
             element, unit, holder, view = pending.pop()
             try:
-                role, identifier, description, url, children = ax.attrs(
-                    element, ("AXRole", "AXIdentifier", "AXDescription", "AXURL", "AXChildren")
+                role, identifier, url, children = ax.attrs(
+                    element, ("AXRole", "AXIdentifier", "AXURL", "AXChildren")
                 )
             except MacAccessError:
                 continue  # Gone since its parent was read, as when a folder opens.
-            if role == "AXScrollBar" or description == "sidebar":
-                continue
+            if role == "AXScrollBar" or (role == "AXOutline" and identifier not in _VIEWS):
+                continue  # The other outline is the sidebar.
             if unit is not None and url is not None and (path := ax.path(url)):
                 items.append(_Item(path, unit, holder, view))
                 continue
@@ -244,7 +247,8 @@ class FilePanel:
     def _sidebar(self) -> list[tuple[str, Any]]:
         ax = self._ax
         outline = next(
-            (e for e in self._walk(self._panel) if ax.get(e, "AXDescription") == "sidebar"), None
+            (e for e in self._walk(self._panel) if ax.get(e, "AXRole") == "AXOutline"
+             and ax.get(e, "AXIdentifier") not in _VIEWS), None,
         )
         rows = [] if outline is None else list(ax.get(outline, "AXRows") or ())
         return [
@@ -309,13 +313,15 @@ class FilePanel:
             field = None if box is None else self._named(box, "PathTextField")
             if field is not None:
                 ax.set(field, "AXValue", file)
+                time.sleep(0.15)  # The box looks the path up before Return may use it.
                 if ax.get(field, "AXValue") == file and ax.front() == self._pid:
                     ax.key(panel_process, _RETURN)
                     _until(lambda: self._go_to_box() is None, 2.5)
                 if self._go_to_box() is not None:
                     ax.key(panel_process, _ESCAPE)
         finally:
-            if previous is not None and previous != self._pid:
+            # The user may have moved on to another app meanwhile. That choice stands.
+            if previous is not None and previous != self._pid and ax.front() == self._pid:
                 ax.activate(previous)
         return time.monotonic() - started
 
@@ -330,8 +336,14 @@ class FilePanel:
             return sorted(self._selected()) == wanted
 
         def pick() -> bool:
-            self._pick([item for item in self._items() if item.path in wanted])
-            return _until(right, 1.0)
+            for _ in range(3):
+                # An opened folder can list a file that a group such as Recents shows as well.
+                found = {item.path: item for item in reversed(self._items()) if item.path in wanted}
+                self._pick(list(found.values()))
+                if _until(right, 1.0):
+                    return True
+                # Rows move while a large folder is still loading. Look the files up again.
+            return False
 
         icons = any(item.view == "IconView" for item in self._items())
         if icons and len(wanted) > 1:
@@ -347,10 +359,15 @@ class FilePanel:
                 # The files are right there. The app only takes other types, or a single file.
                 raise self._refused()
             front = self._go_to(wanted[0])
-            if not (_until(right, 2.0) or pick()):
+            if self._go_to_box() is not None:
+                # Another app came to the front first, so the path was never confirmed.
+                front += self._go_to(wanted[0])
+            if self._go_to_box() is not None or not (_until(right, 2.0) or pick()):
                 raise DeviceError(
                     "The file window did not select exactly the requested files. Open was not pressed.",
-                    code="macos_file_not_selected", hint="Check the file window, or ask the user.",
+                    code="macos_file_not_selected",
+                    hint="Its Go to Folder box may still be open. Leave the Mac alone for a moment "
+                    "and try again, or ask the user.",
                 )
         button = self._named(self._panel, "OKButton")
         if button is None or not _until(lambda: bool(ax.get(button, "AXEnabled")), 1.0):

@@ -576,6 +576,7 @@ def test_late_announcement_requires_a_passive_read_and_original_document(extensi
         connection.viewport_size()
     assert lost.value.retry_safe is False
     assert "before session finish" in lost.value.hint
+    assert "start a new session at the page that follows" in lost.value.hint
     replacement.url = URL + "section"
     context.pages = [replacement]
     sent = []

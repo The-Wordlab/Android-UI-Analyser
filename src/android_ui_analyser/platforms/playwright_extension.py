@@ -754,7 +754,10 @@ class PlaywrightExtensionConnection(CdpConnection):
             hint=(
                 "The Chrome tab may still be open and the last action may have succeeded. "
                 "Do not repeat it. Try one fresh read before session finish, which can close "
-                "the tab. If still unavailable, ask the user to verify the result."
+                "the tab. A frame from another extension, such as a password manager on a "
+                "sign-in page, can cause this, and the Playwright Extension does not offer that "
+                "tab again. To continue, let the user finish the page in the tab, then start a "
+                "new session at the page that follows. Chrome keeps the sign-in."
                 if connected else
                 "The last action may have succeeded. Do not repeat it. Verify the result "
                 "before ending the session or opening another tab."

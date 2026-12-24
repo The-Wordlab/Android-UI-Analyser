@@ -43,7 +43,7 @@ class Panel:
         self.rows = [
             Node("AXRow", Node("AXCell", Node("AXStaticText", AXValue=name))) for name in self.shortcuts
         ]
-        self.outline = Node("AXOutline", *self.rows, AXDescription="sidebar", AXRows=self.rows)
+        self.outline = Node("AXOutline", *self.rows, AXRows=self.rows)
         self.holder = Node("AXList" if view != "ListView" else "AXOutline", AXIdentifier=view)
         self.ok = Node("AXButton", AXIdentifier="OKButton")
         self.panel = Node(
@@ -207,6 +207,61 @@ def test_front_window_is_taken_briefly_announced_and_given_back(tree: Path, view
     fronts = [entry for entry in panel.log if entry.startswith("front")]
     assert fronts == [f"front {APP}", f"front {USER_APP}"]
     assert panel.log.index(fronts[-1]) < panel.log.index("Open")
+
+
+def test_an_app_the_user_opens_meanwhile_stays_in_front(tree: Path) -> None:
+    panel = Panel(tree / "Desk")
+    press = panel.key
+
+    def key(pid: int, code: int, *, command_shift: bool = False) -> None:
+        press(pid, code, command_shift=command_shift)
+        if code == macos_panel._RETURN:
+            panel.front_pid = 1234
+
+    panel.key = key  # type: ignore[method-assign]
+    FilePanel(panel, APP).choose([str(tree / "Photos/a.png")])  # type: ignore[arg-type]
+    assert panel.front_pid == 1234
+
+
+@pytest.mark.parametrize("times,picked", [(1, True), (2, False)])
+def test_nothing_is_typed_after_another_app_takes_the_front(tree: Path, times: int, picked: bool) -> None:
+    panel = Panel(tree / "Desk")
+    change, left = panel.set, [times]
+
+    def interrupted(node: Node, name: str, value: Any) -> None:
+        change(node, name, value)
+        if name == "AXValue" and left[0]:
+            left[0] -= 1
+            panel.front_pid = 1234
+
+    panel.set = interrupted  # type: ignore[method-assign]
+    panel.key = _front_only(panel)  # type: ignore[method-assign]
+    chooser, file = FilePanel(panel, APP), str(tree / "Photos/a.png")  # type: ignore[arg-type]
+    if picked:
+        chooser.choose([file])
+        assert _names(panel) == [file]
+    else:
+        with pytest.raises(DeviceError) as caught:
+            chooser.choose([file])
+        assert caught.value.code == "macos_file_not_selected" and "Open" not in panel.log
+
+
+def _front_only(panel: Panel) -> Any:
+    press = panel.key
+
+    def key(pid: int, code: int, *, command_shift: bool = False) -> None:
+        # Escape may be sent to a window that no longer listens. Return must not be.
+        if panel.front_pid == APP or code != macos_panel._ESCAPE:
+            press(pid, code, command_shift=command_shift)
+
+    return key
+
+
+def test_a_file_listed_twice_is_selected_once(tree: Path) -> None:
+    panel = Panel(tree / "Photos/trip/day one")
+    panel.holder.kids.append(panel.entry(tree / "Photos/trip/day one/a.png"))
+    FilePanel(panel, APP).choose([str(tree / "Photos/trip/day one/a.png")])  # type: ignore[arg-type]
+    assert len(panel.chosen) == 1 and not panel.open
 
 
 def test_a_busy_user_keeps_the_front_window(tree: Path) -> None:
