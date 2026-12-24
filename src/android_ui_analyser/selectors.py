@@ -296,6 +296,57 @@ def acting_node(elements: Sequence[Element], named: Element) -> ActingNode:
     return ActingNode(named, "none", named)
 
 
+def one_control(elements: Sequence[Element], matches: Sequence[Element]) -> Element | None:
+    """The control every match belongs to, or None when they are separate controls.
+
+    A web button often repeats its label on a box inside it, so one label matches a control and
+    its own parts. Naming the control is then not a guess. Only the tree can show this: boxes
+    that merely lie over each other prove nothing.
+    """
+    controls: dict[ElementId, Element] = {}
+    for match in matches:
+        found = acting_node(elements, match)
+        if found.relation not in ("self", "ancestor"):
+            return None
+        controls[found.element.id] = found.element
+    by_id = {el.id: el for el in elements}
+
+    def holders(el: Element) -> set[ElementId]:
+        above: set[ElementId] = set()
+        cursor = el.parent
+        while cursor is not None and cursor not in above:
+            above.add(cursor)
+            parent = by_id.get(cursor)
+            cursor = parent.parent if parent is not None else None
+        return above
+
+    # Outermost first. Each further control must be a part of the one before it.
+    nested = sorted(controls.values(), key=lambda el: len(holders(el)))
+    for outer, inner in zip(nested, nested[1:], strict=False):
+        if outer.id not in holders(inner) or not _same_press(outer, inner):
+            return None
+    return nested[0] if nested else None
+
+
+def _same_press(outer: Element, inner: Element) -> bool:
+    """Would pressing either one do the same: one label, one kind, one place to press?
+
+    A switch inside a row that opens its settings page can carry the row's label too.
+    """
+
+    def label(el: Element) -> str:
+        return " ".join((el.text or el.content_desc or "").split()).casefold()
+
+    x, y = outer.center
+    left, top, right, bottom = inner.bounds
+    return (
+        label(outer) == label(inner)
+        and bool(outer.checkable) == bool(inner.checkable)
+        and left <= x <= right
+        and top <= y <= bottom
+    )
+
+
 def acting_report(found: ActingNode) -> dict[str, Any]:
     """The acting resolution as output — always says which node was used, and why.
 

@@ -69,6 +69,7 @@ from .selectors import (
     match_selector,
     nearest_elements,
     normalize_selector_prefix,
+    one_control,
     selector_label,
 )
 
@@ -350,6 +351,14 @@ def resolve_selector(
                     tappable[0].id,
                 )
                 return tappable[0]
+            # A web button repeats its label on the boxes inside it, and those can count as
+            # clickable too. That is one control, not a choice.
+            if (control := one_control(elements, matches)) is not None:
+                logger.info(
+                    "%s matched %d elements of one control (id=%s)",
+                    label, len(matches), control.id,
+                )
+                return control
         if not first:
             raise SelectorAmbiguousError(
                 f"{label} matches {len(matches)} elements — "
@@ -447,7 +456,9 @@ def _target(
         # only an action asks "was my screen already gone".
         shown = self._read_cache()
         # A verb that needs something tappable may break a tie on clickability.
-        found = self.resolve_selector(**named, prefer_clickable=verb in ("tap", "long-press"))
+        found = self.resolve_selector(
+            **named, prefer_clickable=verb in ("tap", "long-press", "upload")
+        )
         self._note_screen_moved(shown, self._last_analyze_result)
         return found
     if element_id is None:

@@ -120,3 +120,82 @@ def test_explicit_first_still_wins():
 def test_a_single_match_is_unaffected():
     engine = _bind(_result(TILE))
     assert engine.resolve_selector(text="Attach Photos", prefer_clickable=True).id == 25
+
+
+# ----------------------------------------------------- one control that repeats its own label
+
+
+def _node(id: int, parent: int | None, bounds: list[int], **fields) -> Element:
+    x1, y1, x2, y2 = bounds
+    fields.setdefault("text", "Add photo")
+    return Element(
+        id=id, type=fields.pop("type", "View"), parent=parent, bounds=bounds,
+        center=[(x1 + x2) // 2, (y1 + y2) // 2], **fields,
+    )
+
+
+BUTTON = _node(1, 0, [100, 100, 300, 140], type="Button", clickable=True)
+
+
+@pytest.mark.parametrize("verb", ["tap", "long-press", "upload"])
+@pytest.mark.parametrize("inner_clickable", [False, True])
+def test_a_button_and_the_boxes_inside_it_are_one_control(verb, inner_clickable):
+    """Seen on a real site: a button and a box inside it both carry the button's label."""
+    box = _node(2, 1, [120, 105, 280, 135], clickable=inner_clickable)
+    label = _node(3, 2, [130, 110, 270, 130])
+    engine = _bind(_result(label, box, BUTTON))
+    assert engine._target(None, {"text": "Add photo"}, verb=verb).id == 1
+
+
+def test_two_captions_of_one_unnamed_button_name_that_button():
+    button = _node(1, None, [100, 100, 300, 180], text=None, clickable=True)
+    engine = _bind(_result(
+        button, _node(2, 1, [110, 105, 290, 135]), _node(3, 1, [110, 140, 290, 170]),
+    ))
+    assert engine._target(None, {"text": "Add photo"}, verb="upload").id == 1
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        pytest.param([_node(2, 0, [100, 200, 300, 240], clickable=True)], id="beside it"),
+        pytest.param([_node(2, None, [100, 100, 300, 140], clickable=True)], id="drawn over it"),
+        pytest.param(
+            [_node(2, 1, [250, 105, 295, 135], clickable=True)], id="a button at its side"
+        ),
+        pytest.param(
+            [_node(2, 1, [120, 105, 280, 135], clickable=True, checkable=True)], id="a switch"
+        ),
+        pytest.param(
+            [_node(2, 1, [120, 105, 280, 135], clickable=True, text="Add photo album")],
+            id="another label",
+        ),
+        pytest.param(
+            [
+                _node(2, 1, [110, 105, 290, 135], clickable=True),
+                _node(3, 1, [110, 105, 290, 135], clickable=True),
+            ],
+            id="two buttons inside",
+        ),
+        pytest.param(
+            [
+                _node(2, 1, [120, 105, 280, 135], clickable=True),
+                _node(3, 9, [100, 300, 300, 340]),
+                _node(9, None, [90, 290, 310, 350], text="Card", clickable=True),
+            ],
+            id="a caption of another control",
+        ),
+    ],
+)
+@pytest.mark.parametrize("verb", ["tap", "upload"])
+def test_separate_controls_with_one_label_still_ask(verb, others):
+    # The outer control's label is found with the inner one's, as `--text photo` would.
+    engine = _bind(_result(BUTTON, *others))
+    with pytest.raises(SelectorAmbiguousError):
+        engine._target(None, {"text": "photo"}, verb=verb)
+
+
+def test_a_look_still_reports_every_match_of_one_control():
+    engine = _bind(_result(BUTTON, _node(2, 1, [120, 105, 280, 135])))
+    with pytest.raises(SelectorAmbiguousError):
+        engine._target(None, {"text": "Add photo"}, verb="wait")

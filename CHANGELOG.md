@@ -50,6 +50,8 @@ notes, so you can check for a newer version — and read what changed — withou
   platform.
 - Screens with many identical rows and long texts are analyzed much faster. One recorded chat
   window went from 4.2 s to 0.6 s of AuA's own time.
+- `--text` no longer answers `selector_ambiguous` when all matches are one button and the boxes
+  inside it. Taps and uploads use that button. Separate controls with the same label still ask.
 
 ## [0.69.0] - 2026-12-24
 
