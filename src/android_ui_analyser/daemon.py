@@ -1052,6 +1052,21 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             result = engine.app(**args)
             return _result_ok(result.model_dump(mode="json"))
 
+        elif cmd == "save_as":
+            return _result_ok(engine.save_as(**args).model_dump(mode="json"))
+
+        elif cmd == "app_list":
+            return _result_ok(engine.app_list(**args))
+
+        elif cmd == "app_window":
+            return _result_ok(engine.app_window(**args).model_dump(mode="json"))
+
+        elif cmd == "menu":
+            return _result_ok(engine.menu(**args).model_dump(mode="json"))
+
+        elif cmd == "menu_find":
+            return _result_ok(engine.menu_find(**args))
+
         elif cmd == "app_status":
             result = engine.app_status(**args)
             return _result_ok(result.model_dump(mode="json"))

@@ -239,10 +239,8 @@ def is_open_panel(nodes: Sequence[dict[str, Any]]) -> bool:
     return any(node.get("identifier") == "open-panel" for node in nodes)
 
 
-def name_panel_rows(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """In a file window only the whole row can be selected, so publish it under its own name."""
-    if not is_open_panel(nodes):
-        return nodes
+def name_rows(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Lists select whole rows, so publish each row under the first name inside it."""
     texts = [
         (rect, index) for index, node in enumerate(nodes)
         if node.get("ax_role") in {"AXStaticText", "AXTextField"} and (rect := native_rect(node))

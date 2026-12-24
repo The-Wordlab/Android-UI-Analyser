@@ -253,6 +253,27 @@ def test_fast_verified_actions_send_one_guarded_request(aua_fast, command):
         assert seen["args"]["text"] == args[1]
 
 
+@pytest.mark.parametrize("command,cmd,key", [
+    ("open", "open_link", "uri"), ("menu", "menu", "path"),
+    ("menu-and-analyze", "menu", "path"), ("window", "app_window", "title"),
+])
+def test_fast_desktop_commands_send_one_name(aua_fast, command, cmd, key):
+    sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-desktop.sock")
+    seen = {}
+
+    def handler(req):
+        seen.update(req)
+        return {"ok": True, "result": {"ok": True}}
+
+    _serve_once(sock, handler)
+    proc = subprocess.run(
+        [aua_fast, command, 'File > "Export"…'],
+        env={**os.environ, "AUA_DAEMON_SOCKET": str(sock)}, capture_output=True, text=True, timeout=5,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert seen["cmd"] == cmd and seen["args"] == {key: 'File > "Export"…', "observe": True}
+
+
 def test_legacy_daemon_cannot_cause_a_second_unverified_action(aua_fast, tmp_path):
     sock = Path(f"/tmp/aua-fast-test-{os.getpid()}-old.sock")
     cli = tmp_path / "aua"

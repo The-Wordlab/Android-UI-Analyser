@@ -28,6 +28,7 @@ OUTPUT_PATHS: dict[str, tuple[str, ...]] = {
     "capture_export": ("path",),
     "capture_sheet": ("path",),
     "browser_trace": ("path",),
+    "save_as_and_analyze": ("path",),
     "browser_har": ("path",),
     "browser_storage": ("path",),
     "session_start": ("artifacts_dir",),

@@ -1134,6 +1134,11 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "Explicit app form interaction may upload immediately. Automatic clearing could retrigger "
         "application actions and cannot undo a server upload; no device setting is retained.",
     ),
+    "file_save": Mutation(
+        "file_save", "engine_actions.py:save_as", None,
+        "The user asked the app to write this one file. Deleting it afterwards, or guessing at "
+        "contents that an approved overwrite replaced, would lose their work.",
+    ),
     "native_choice": Mutation(
         "native_choice", "engine_actions.py:select_option", None,
         "Native selection is an explicit application interaction, like a tap. Reversing it "

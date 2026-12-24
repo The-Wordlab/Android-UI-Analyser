@@ -160,11 +160,27 @@ class PlatformAdapter(ABC):
     # A live tree can be queried immediately after dispatch. The caller's
     # explicit arrival condition can take the place of speculative settling.
     direct_arrival_wait: ClassVar[bool] = False
+    # Pin links to the app on screen, so a second build cannot raise an app chooser.
+    pins_links: ClassVar[bool] = True
 
     def __init__(self, config: Config) -> None:
         self.config = config
         self.options: Mapping[str, Any] = {}
         self._capability_cache: dict[str, Any] = {}
+
+    def settles_by_tree(self) -> bool:
+        """Whether a tree costs far less than a picture, so actions settle on trees alone.
+
+        Pictures are then taken only on request.
+        """
+        return False
+
+    def stable_delays(self) -> Mapping[str, int] | None:
+        """This platform's own pauses after an action, by kind, when shorter ones are safe.
+
+        A user's changed ``perf.stable_delay_ms`` still wins.
+        """
+        return None
 
     def prepare_host(self) -> None:
         """Make host-side tooling discoverable before connecting, if necessary."""

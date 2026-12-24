@@ -974,6 +974,39 @@ def set_files(
     )
 
 
+def save_as(
+    self: Engine,
+    path: str,
+    *,
+    allow_destructive: bool = False,
+    observe: bool = True,
+    with_image: bool | str | None = None,
+    _await_arrival: bool = False,
+) -> ActionResult:
+    """Save under one exact path through the app's open Save window, checked on disk."""
+    if not self.platform.supports("ui.save_file"):
+        raise UnsupportedPlatformCapabilityError(self.platform.name, "ui.save_file")
+    target = os.path.normpath(os.path.expanduser(path)) if isinstance(path, str) and path else ""
+    if not os.path.isabs(target) or path.endswith(os.sep) or os.path.isdir(target):
+        raise UsageError("save-as needs the full path of a file, with its name")
+    if not os.path.isdir(os.path.dirname(target)):
+        raise UsageError("that folder does not exist; nothing was saved")
+    runtime = self.platform.runtime_capability("ui.save_file", self.device)
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    try:
+        with self._acting("save-as", capture_pre_action=not defer, prefetch=not defer):
+            outcome = runtime.save_file(target, overwrite=allow_destructive)
+    except InterruptedInputError as exc:
+        if observe:
+            _attach_interrupted_observation(self, exc)
+        raise
+    # Not recorded into flows: a replay could overwrite the user's file.
+    return self._observe(
+        ActionResult(ok=bool(outcome.get("saved")), action="save-as", detail=outcome.get("evidence")),
+        observe, with_image, defer_until=defer,
+    )
+
+
 def select_option(
     self: Engine,
     element_id: ElementId | None = None,
@@ -2401,6 +2434,7 @@ def read_list(
         )
     collected = RowCollector()
     collected.add(runtime.list_rows(box), earlier=d == "down")
+    cut = runtime.read_was_cut is True
     steps = 0
     stopped: ScrollStep | None = None
     if pages:
@@ -2413,6 +2447,7 @@ def read_list(
                 steps += 1
                 box = done.box or box
                 collected.add(runtime.list_rows(box), earlier=d == "down")
+                cut = cut or runtime.read_was_cut is True
     lost = stopped is not None and stopped.evidence == "container-unverified"
     result: dict[str, Any] = {
         "ok": bool(collected.rows) and not lost,
@@ -2425,6 +2460,9 @@ def read_list(
     if collected.breaks:
         result["breaks"] = collected.breaks
         result["hint"] = "Some pages shared no row, so rows between them may be missing."
+    if cut:
+        result["partial"] = True
+        result["hint"] = "The list is longer than one read can hold, so some rows are missing."
     if lost and stopped is not None:
         result["hint"] = stopped.hint or _UNVERIFIED_SCROLL_HINT
     return result
@@ -2592,11 +2630,44 @@ def key(
     with self._acting(
         f"key:{name}", capture_pre_action=not (_hierarchy_settle or defer), prefetch=not defer,
     ):
-        _input_runtime(self).press(candidate)
+        ran = _input_runtime(self).press(candidate)
     self._record_action_safe(step)
     return self._observe(
-        ActionResult(ok=True, action="key", detail=candidate), observe, with_image,
+        ActionResult(ok=True, action="key", detail=ran or candidate), observe, with_image,
         defer_until=defer,
+    )
+
+
+def menu_find(self: Engine, words: str) -> dict[str, Any]:
+    """Menu commands of the current app that match ``words``. Nothing runs."""
+    menus = self.platform.runtime_capability("app.menu", self.device).find_menu(words)
+    return {"ok": True, "action": "menu-find", "count": len(menus), "items": menus[:40]}
+
+
+def menu(
+    self: Engine,
+    path: str,
+    *,
+    allow_destructive: bool = False,
+    observe: bool = True,
+    with_image: bool | str | None = None,
+    _await_arrival: bool = False,
+) -> ActionResult:
+    """Run one command of the current app's menu bar and return the settled screen."""
+    if not isinstance(path, str) or not path.strip():
+        raise UsageError("name a menu command, for example 'File > Export…'")
+    runtime = self.platform.runtime_capability("app.menu", self.device)
+    self._step("menu", arg=path)
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    try:
+        with self._acting(f"menu:{path}", capture_pre_action=not defer, prefetch=not defer):
+            ran = runtime.run_menu(path, allow_destructive=allow_destructive)
+    except InterruptedInputError as exc:
+        if observe:
+            _attach_interrupted_observation(self, exc)
+        raise
+    return self._observe(
+        ActionResult(ok=True, action="menu", detail=ran), observe, with_image, defer_until=defer,
     )
 
 

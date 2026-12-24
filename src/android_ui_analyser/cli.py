@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from copy import copy as shallow_copy
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -3211,6 +3212,29 @@ def upload_cmd(
     _run(ctx, go)
 
 
+@app.command(name="save-as", cls=AnalyzeCommand)
+def save_as_cmd(
+    ctx: typer.Context,
+    path: str = typer.Argument(..., metavar="PATH", help="Full path of the file to write."),
+    allow_destructive: bool = typer.Option(
+        False, "--allow-destructive", help="Permit replacing a file that is there already."
+    ),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Save under an exact path in a Mac app's open Save window, and check the file on disk.
+
+    Run the app's own command first, for example `menu-and-analyze "File > Save As"`.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        _emit(_route(
+            engine, "save_as", path=os.path.expanduser(path), allow_destructive=allow_destructive,
+            observe=observe, with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
+        ), fmt)
+    _run(ctx, go)
+
+
 @app.command(name="select-option")
 def select_option_cmd(
     ctx: typer.Context,
@@ -4042,7 +4066,10 @@ def expect(
 @app.command(name="key-and-analyze", cls=AnalyzeCommand)
 def key(
     ctx: typer.Context,
-    name: str = typer.Argument(..., help="back|home|enter|recents|KEYCODE_*."),
+    name: str = typer.Argument(
+        ..., help="back|home|enter|recents|KEYCODE_*. On a Mac also copy|paste|select-all|find|"
+        "new-tab|close-tab|new-window|save|undo|reload|settings or a chord like cmd+o.",
+    ),
     observe: bool = typer.Option(
         True,
         "--observe/--no-observe",
@@ -4071,6 +4098,34 @@ def key(
             fmt,
         )
 
+    _run(ctx, go)
+
+
+@app.command(name="menu-and-analyze", cls=AnalyzeCommand)
+def menu_cmd(
+    ctx: typer.Context,
+    path: str = typer.Argument(..., metavar="ITEM", help="'File > Export…', or one loose name."),
+    find: bool = typer.Option(False, "--find", help="Only list matching commands and their keys."),
+    allow_destructive: bool = typer.Option(
+        False, "--allow-destructive", help="Permit quitting, deleting, sending or paying."
+    ),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Run a command from the Mac app's menu bar, in the background when the app allows it.
+
+    `aua --platform macos menu-and-analyze "File > Export…"` ignores case and dots, and a
+    unique beginning is enough. `--find export` searches without running anything.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        if find:
+            _emit(_route(engine, "menu_find", words=path), fmt)
+            return
+        _emit(_route(
+            engine, "menu", path=path, allow_destructive=allow_destructive, observe=observe,
+            with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
+        ), fmt)
     _run(ctx, go)
 
 
@@ -4242,7 +4297,10 @@ def hide_keyboard(
 @app.command(name="open-and-analyze", cls=AnalyzeCommand)
 def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     ctx: typer.Context,
-    uri: str = typer.Argument(..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome."),
+    uri: str = typer.Argument(
+        ..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome. On a Mac also a file or "
+        "folder path, an app name or settings:NAME.",
+    ),
     desktop_fallback: bool | None = typer.Option(
         None, "--desktop-fallback/--no-desktop-fallback", " /--background",
         help="Use existing Mac permission by default. --background requests an inactive Chrome "
@@ -6156,7 +6214,7 @@ def app_cmd(
         ...,
         metavar="ACTION",
         help="exists|status|foreground|launch-and-analyze|launch|restart-and-analyze|restart|"
-        "stop|kill|clear|grant|uninstall|current.",
+        "stop|kill|clear|grant|uninstall|current. On a Mac also list|window.",
     ),
     package: str | None = typer.Argument(
         None, metavar="[PKG]", help="Package for exists/status/launch/stop/kill/clear/grant/uninstall."
@@ -6207,6 +6265,12 @@ def app_cmd(
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         a = action.lower().replace("_", "-")
+        if a == "list":
+            _emit(_route(engine, "app_list", query=package), fmt)
+            return
+        if a == "window":
+            _emit(_route(engine, "app_window", title=package or "", observe=observe), fmt)
+            return
         if a in ("exists", "status"):
             if not package:
                 raise UsageError(
@@ -12583,9 +12647,36 @@ _register_development_commands(app, _run, _route, _emit)
 _install_command_accounting(app)
 
 
+def _invoked_app(argv: list[str]) -> typer.Typer:
+    """The app with only the command that ``argv`` names, or all of it when help or doubt needs it.
+
+    Building every command takes longer than most warm requests, and one call runs one command.
+    """
+    index = 0
+    while index < len(argv) and argv[index].startswith("-"):
+        name, joined, _ = argv[index].partition("=")
+        takes_value = _STATIC_GLOBAL_OPTS.get(name)
+        if takes_value is None:
+            return app  # --help, --version, a short option or one that only the parser knows.
+        index += 2 if takes_value and not joined else 1
+    if index >= len(argv):
+        return app
+    wanted = argv[index]
+    commands = [
+        item for item in app.registered_commands
+        if (item.name or typer.main.get_command_name(getattr(item.callback, "__name__", ""))) == wanted
+    ]
+    groups = [item for item in app.registered_groups if item.name == wanted]
+    if not commands and not groups:
+        return app  # A misspelled command is answered with suggestions from the whole list.
+    one = shallow_copy(app)
+    one.registered_commands, one.registered_groups = commands, groups
+    return one
+
+
 def run() -> None:
     """Console-script entry point: tolerate misplaced global options, then dispatch."""
-    app()
+    _invoked_app(sys.argv[1:])()
 
 
 if __name__ == "__main__":  # pragma: no cover

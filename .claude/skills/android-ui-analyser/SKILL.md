@@ -25,14 +25,14 @@ MCP `session_start` cannot switch mid-session.
 - `ios-device` screenshots. For taps preview `aua ios-device setup --app BUNDLE_ID` or
   `ios_device_setup(app=ID)`. Ask before signing, installing, renewing or tapping.
   Apply with MCP `activate=true` or CLI `--config`. Tap original PNG pixels.
-- Mac picker: `pick-file PATH`. Check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
+- Mac: `open-and-analyze APP|PATH|URL`, `menu-and-analyze 'File > New'`, `key-and-analyze copy`,
+  `pick-file PATH`. Check `desktop_access()`. Ask before setup or control.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved: `aua --platform chrome open-and-analyze URL` (MCP `platform="chrome"`). Playwright
   Extension (`existing-chrome`) or `existing-cdp`, exclusive, no browser download.
   Upload: `upload-and-analyze --text BUTTON PATH`, never a tap.
-  Mac fallback: automatic if permitted. `--background` (MCP `desktop_fallback=false`)
-  skips it. MCP `--tool-profile web-compact`.
+  `--background` (MCP `desktop_fallback=false`) skips the Mac fallback. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
   (MCP `id`). Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 
@@ -65,7 +65,6 @@ No session: `devtools status|setup`; update: `devtools run update --yes`.
 `devtools catalogue <operation>` → `devtools run <operation> [args] --options '<JSON>' --project PATH`.
 MCP: `development_tools_status|setup|catalogue`, `development_tool`.
 Compose: `preview list` → `preview render --fqn NAME` → `preview inspect TREE.json`.
-`preview check` verifies previews only.
 `profile start [--enable compose.recomposition]` → actions → `profile stop`;
 `profile heap <process> [--type perfetto]`.
 `journey validate FILE` → `journey start FILE` → instructions → `journey check`

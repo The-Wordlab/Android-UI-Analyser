@@ -88,3 +88,13 @@ def test_rows_scrolled_out_of_their_list_do_not_cover_a_button() -> None:
     assert macos_scroll.covered((80, 215), shown, [*nodes, shown])
     over = node("over", "AXButton", (60, 390, 60, 40), "Over", is_actionable=True)
     assert macos_scroll.covered((80, 415), button, [*nodes, over])
+
+
+def test_a_field_named_after_its_kind_still_gives_its_value() -> None:
+    nodes = table(rows=3)
+    for index, item in enumerate(n for n in nodes if n["ax_role"] == "AXTextField"):
+        item.update(label="text field", role_description="text field", value=f"Item {index}")
+    nodes.append(node("head", "AXButton", (12, 78, 290, 12), "Name", is_actionable=True))
+    nodes.append(node("col", "AXColumn", (12, 60, 290, 72), "column", role_description="column"))
+    rows = macos_scroll.list_rows(area(nodes, "AXTable"), nodes)
+    assert [row.text for row in rows] == ["Item 0", "Item 1", "Item 2"]

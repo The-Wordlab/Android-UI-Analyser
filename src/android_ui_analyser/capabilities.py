@@ -200,6 +200,16 @@ CAPABILITIES: tuple[Capability, ...] = (
         cleanup="aua network restore",
     ),
     Capability(
+        "mac_control",
+        "Go to a Mac app by loose name, a folder, a web address or a settings pane, run menu "
+        "commands and shortcuts by meaning, choose windows and save under an exact path. Works in "
+        "the background and says when an app needed the front.",
+        ("mac app", "menu", "shortcut", "window", "finder", "save as", "desktop"),
+        3, "aua --platform macos menu-and-analyze 'File > Export…'", "menu_and_analyze",
+        risk="commands act on the user's real apps and files",
+        cleanup="quitting, deleting, sending and replacing need --allow-destructive",
+    ),
+    Capability(
         "file_selection",
         "Give a page local files with no native dialog: through a file input (also hidden), its "
         "label or the button that asks for one. Works in isolated, CDP and signed-in Chrome. On a Mac "

@@ -73,6 +73,8 @@ _KINDS = {
     "launch_app": "launch-app",
     "stop_app": "stop-app",
     "open_link": "open-link",
+    "menu": "menu",
+    "window": "app-window",
     "goto": "goto",
     "run_flow": "flow",  # alias; canonical render key is `flow` (listed last → wins _KEYS)
     "flow": "flow",
@@ -107,6 +109,8 @@ _ARG_ALIAS = {
     "launch-app": "package",
     "stop-app": "package",
     "open-link": "uri",
+    "menu": "path",
+    "app-window": "title",
     "goto": "screen",
     "flow": "name",
     "dev-profile": "name",
@@ -153,6 +157,16 @@ _PORTABLE_FLOW_KEY_NAMES = frozenset(
         "power",
     }
 )
+# Commands that desktop adapters find in the app's own menus, and chords such as cmd+shift+n.
+_DESKTOP_FLOW_KEY_NAMES = frozenset(
+    {
+        "copy", "cut", "paste", "select-all", "undo", "redo", "find", "find-next", "new-tab",
+        "close-tab", "next-tab", "previous-tab", "reopen-tab", "new-window", "close-window",
+        "minimize", "full-screen", "open", "save", "print", "settings", "go-back", "go-forward",
+        "reload", "zoom-in", "zoom-out",
+    }
+)
+_CHORD_RE = re.compile(r"^(?:(?:cmd|command|ctrl|control|opt|option|alt|shift|fn)\+)+\S+$", re.IGNORECASE)
 _LEGACY_KEYCODE_RE = re.compile(r"^KEYCODE_[A-Z0-9_]+$", re.IGNORECASE)
 _BARE_KINDS = frozenset(
     {
@@ -419,7 +433,8 @@ def _key_string(value: Any, *, field: str, index: int) -> str:
     if candidate.startswith("-") and candidate[1:].isdigit():
         raise _step_error(index, f"{field} numeric value must not be negative")
     if not (
-        candidate.casefold() in _PORTABLE_FLOW_KEY_NAMES
+        candidate.casefold() in _PORTABLE_FLOW_KEY_NAMES | _DESKTOP_FLOW_KEY_NAMES
+        or _CHORD_RE.fullmatch(candidate)
         or _LEGACY_KEYCODE_RE.fullmatch(candidate)
         or candidate.isdigit()
     ):
@@ -1387,6 +1402,8 @@ _HANDOFF_KINDS = frozenset({"open-link"})
 # refusing a flow whose observation lives one level down.
 _OBSERVING_KINDS = frozenset(
     {
+        "menu",
+        "app-window",
         "tap",
         "long-press",
         "clear",

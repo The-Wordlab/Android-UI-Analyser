@@ -46,8 +46,10 @@ class Accessibility:
         return bool(a is not None and b is not None and self.ax.CFEqual(a, b))
 
     def box(self, element: Any) -> tuple[float, float, float, float] | None:
+        return self.rect(*self.attrs(element, ("AXPosition", "AXSize")))
+
+    def rect(self, position: Any, size: Any) -> tuple[float, float, float, float] | None:
         ax = self.ax
-        position, size = self.attrs(element, ("AXPosition", "AXSize"))
         if position is None or size is None:
             return None
         point_ok, point = ax.AXValueGetValue(position, ax.kAXValueCGPointType, None)

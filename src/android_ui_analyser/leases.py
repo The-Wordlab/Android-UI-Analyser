@@ -38,6 +38,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -300,12 +301,64 @@ def _linux_process(pid: int) -> tuple[str, int, int] | None:
         return None
 
 
+@lru_cache(maxsize=1)
+def _mac_calls() -> tuple[Any, Any, type[Any]]:
+    """libproc, libc and ``struct proc_bsdinfo``, loaded once."""
+    import ctypes
+
+    class BsdInfo(ctypes.Structure):
+        _fields_ = [
+            *((name, ctypes.c_uint32) for name in (
+                "flags", "status", "xstatus", "pid", "ppid", "uid", "gid", "ruid", "rgid",
+                "svuid", "svgid", "reserved",
+            )),
+            ("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32),
+            *((name, ctypes.c_uint32) for name in ("nfiles", "pgid", "pjobc", "tdev", "tpgid")),
+            ("nice", ctypes.c_int32),
+            ("start_seconds", ctypes.c_uint64), ("start_micros", ctypes.c_uint64),
+        ]
+
+    return ctypes.CDLL("/usr/lib/libproc.dylib"), ctypes.CDLL(None), BsdInfo
+
+
+def _mac_process(pid: int) -> tuple[str, int, str] | None:
+    """Name, parent and start exactly as ``ps`` prints them, without starting ``ps``.
+
+    One command asks about its ancestors some twenty times, and each ``ps`` costs 3 ms. A new
+    client and an older daemon must agree on the owner, so any doubt falls back to ``ps``.
+    """
+    if sys.platform != "darwin" or pid <= 0:
+        return None
+    import ctypes
+
+    try:
+        library, libc, layout = _mac_calls()
+        info = layout()
+        size = ctypes.sizeof(info)
+        if library.proc_pidinfo(pid, 3, ctypes.c_uint64(0), ctypes.byref(info), size) != size:
+            return None
+        # KERN_PROCARGS2 holds argc, the executable, padding and argv. ps names argv[0].
+        room = ctypes.c_size_t(1 << 20)
+        buffer = ctypes.create_string_buffer(room.value)
+        query = (ctypes.c_int * 3)(1, 49, pid)
+        if libc.sysctl(query, 3, buffer, ctypes.byref(room), None, ctypes.c_size_t(0)) or room.value <= 4:
+            return None  # Another user's process.
+        _, _, rest = buffer.raw[4:room.value].partition(b"\0")
+        name = rest.lstrip(b"\0").split(b"\0", 1)[0].decode(errors="replace").strip()
+        started = "".join(time.ctime(info.start_seconds).split())[-8:]
+    except (OSError, AttributeError, ValueError, OverflowError):
+        return None
+    return (name.rsplit("/", 1)[-1], int(info.ppid), started) if name else None
+
+
 def _proc_name(pid: int) -> str:
     if _is_windows_host():
         return _windows_process_snapshot(pid)[0]
     process = _linux_process(pid)
     if process is not None:
         return process[0].strip().rsplit("/", 1)[-1]
+    if (native := _mac_process(pid)) is not None:
+        return native[0]
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "comm=", "-p", str(pid)],
@@ -324,6 +377,8 @@ def _proc_ppid(pid: int) -> int | None:
     process = _linux_process(pid)
     if process is not None:
         return process[1]
+    if (native := _mac_process(pid)) is not None:
+        return native[1]
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "ppid=", "-p", str(pid)],
@@ -350,6 +405,8 @@ def _proc_started(pid: int) -> str:
             return "".join(time.ctime(started).split())[-8:]
         except (OSError, ValueError, IndexError, StopIteration, OverflowError, ZeroDivisionError):
             pass
+    if (native := _mac_process(pid)) is not None:
+        return native[2]
     try:
         out = subprocess.run(  # noqa: S603
             ["ps", "-o", "lstart=", "-p", str(pid)],

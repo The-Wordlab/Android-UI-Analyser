@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
-from android_ui_analyser.platforms import macos_panel, macos_tree
+from android_ui_analyser.platforms import macos_host, macos_panel, macos_tree
+from android_ui_analyser.platforms.macos_host import MacHost
 from android_ui_analyser.platforms.macos_panel import FilePanel
 from android_ui_analyser.platforms.macos_runtime import MacRuntime
 from test_macos_platform import _adapter, mac  # noqa: F401
@@ -69,7 +69,9 @@ class Panel:
         usable = [u for u in units if str(u.values["path"]).endswith(self.accepts)]
         self.chosen = usable if self.multiple else usable[:1]
 
-    # PanelAccess.
+    # MacHost, with its real way of borrowing the front window.
+    in_front = MacHost.in_front
+
     def application(self, pid: int) -> Node:
         assert pid == APP
         return Node("AXApplication", AXWindows=[self.window] if self.open else [Node("AXWindow")])
@@ -171,7 +173,8 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "Photos" / "a.png").write_text("another file with the same name")
     (root / "Desk" / "note.txt").write_text("x")
     # Real waits give a slow app time. The fake answers at once.
-    monkeypatch.setattr(macos_panel, "_until", lambda check, seconds: check())
+    monkeypatch.setattr(macos_panel, "until", lambda check, seconds: check())
+    monkeypatch.setattr(macos_host, "until", lambda check, seconds: check())
     return root
 
 
@@ -299,6 +302,16 @@ def test_a_same_named_file_elsewhere_is_not_accepted(tree: Path) -> None:
     assert panel.front_pid == USER_APP
 
 
+def test_going_to_a_folder_or_file_never_presses_open(tree: Path) -> None:
+    panel = Panel(tree / "Desk", sidebar={"Photos": tree / "Photos"})
+    chooser = FilePanel(panel, APP)  # type: ignore[arg-type]
+    assert "Open was not pressed" in chooser.go(str(tree / "Photos/trip"))
+    assert any(unit.values["path"].name == "day one" for unit in panel.holder.kids)
+    chooser.go(str(tree / "Photos/trip/day one/b.png"))
+    assert _names(panel) == [str(tree / "Photos/trip/day one/b.png")]
+    assert panel.open and "Open" not in panel.log
+
+
 def test_files_from_two_folders_and_missing_or_save_windows_are_refused(tree: Path) -> None:
     panel = Panel(tree / "Photos")
     with pytest.raises(UsageError, match="one folder"):
@@ -320,55 +333,24 @@ def test_a_window_that_stays_open_is_reported_as_uncertain(tree: Path) -> None:
     assert caught.value.retry_safe is False and panel.log.count("Open") == 1
 
 
-def test_a_tapped_row_is_selected_instead_of_clicked(
-    tree: Path, tmp_path: Path, mac: Any, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
-) -> None:
-    panel = Panel(tree / "Desk", sidebar={"Photos": tree / "Photos"})
-    everywhere = (100.0, 50.0, 400.0, 300.0)
-    for node in panel.every(panel.window):
-        node.values["box"] = everywhere
-    panel.rows[0].values["box"] = (100.0, 60.0, 80.0, 20.0)
-    monkeypatch.setattr(MacRuntime, "_panel_access", lambda self: panel)
-    mac.frame_overrides = {"ui_elements": [
-        {"id": "s", "ax_role": "AXSheet", "identifier": "open-panel", "label": "open",
-         "bounds": {"x": 100, "y": 50, "width": 400, "height": 300}},
-        {"id": "r", "ax_role": "AXRow", "label": "outline row", "role_description": "outline row",
-         "bounds": {"x": 100, "y": 60, "width": 80, "height": 20}},
-        {"id": "t", "ax_role": "AXStaticText", "label": "Photos", "value": "Photos",
-         "bounds": {"x": 110, "y": 62, "width": 40, "height": 16}},
-    ]}
-    monkeypatch.setattr(MacRuntime, "_sheet_window", lambda *a: None)
-    adapter = _adapter(tmp_path, mac)
-    runtime = adapter.connect("mac")
-    elements = adapter.normalize_tree(
-        runtime.dump_hierarchy(), runtime.window_size(), geometry=runtime.display_geometry(),
-    ).elements
-    row = next(el for el in elements if el.type == "Row")
-    assert row.text == "Photos" and row.clickable
-    assert not next(el for el in elements if el.type == "StaticText").clickable
-    runtime.click_element(row, *row.center)
-    assert panel.rows[0].values["AXSelected"] is True
-    runtime.click(*row.center)
-    assert mac.argv_of("peekaboo", "click") == []
-
-
-def test_only_file_windows_publish_rows_by_name() -> None:
+def test_lists_publish_rows_by_their_first_name() -> None:
     row = {"ax_role": "AXRow", "label": "outline row", "bounds": {"x": 0, "y": 0, "width": 50, "height": 20}}
     text = {"ax_role": "AXStaticText", "value": "Inbox", "bounds": {"x": 5, "y": 2, "width": 20, "height": 16}}
-    assert macos_tree.name_panel_rows([row, text]) == [row, text]
-    panel = {"ax_role": "AXSheet", "identifier": "open-panel"}
-    assert macos_tree.name_panel_rows([panel, row, text])[1]["label"] == "Inbox"
+    late = dict(text, value="3 KB", bounds={"x": 30, "y": 2, "width": 10, "height": 16})
+    named = macos_tree.name_rows([row, late, text])
+    assert named[0]["label"] == "Inbox" and named[0]["is_actionable"] is True
+    assert named[2]["is_actionable"] is False
     header = dict(text, identifier="xSidebarHeader")
-    assert macos_tree.name_panel_rows([panel, row, header])[1] == row
+    assert macos_tree.name_rows([row, header])[0] == row
 
 
 def test_the_runtime_takes_files_only_for_the_named_app(tmp_path: Path, mac: Any, tree: Path,  # noqa: F811
                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     panel = Panel(tree / "Photos")
-    monkeypatch.setattr(MacRuntime, "_panel_access", lambda self: panel)
+    monkeypatch.setattr(MacRuntime, "_host", lambda self: panel)
     monkeypatch.setattr(MacRuntime, "_app_id", lambda self, app: app)
     runtime = _adapter(tmp_path, mac).connect("mac")
-    monkeypatch.setattr(runtime, "_tools", SimpleNamespace(process=lambda app: {"pid": APP}))
+    monkeypatch.setattr(runtime, "_pid", lambda app: APP)
     file = str(tree / "Photos/a.png")
     for wrong in ({"point": (1, 2)}, {"name": "field"}):
         with pytest.raises(UsageError, match="file window takes the files"):

@@ -342,6 +342,7 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "tap": "tap_and_analyze",
     "input": "input_and_analyze",
     "set_files": "upload_and_analyze",
+    "save_as": "save_as_and_analyze",
     "swipe": "swipe_and_analyze",
     "key": "key_and_analyze",
     "back_gesture": "back_gesture_and_analyze",
@@ -359,6 +360,8 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "expect": "expect_and_analyze",
     "hide_keyboard": "hide_keyboard_and_analyze",
     "open_link": "open_link_and_analyze",
+    "menu": "menu_and_analyze",
+    "app_window": "app_window_and_analyze",
     "paste": "paste_and_analyze",
     "erase": "erase_and_analyze",
     "a11y_scroll": "a11y_scroll_and_analyze",
@@ -1481,6 +1484,25 @@ def _tool_definitions() -> list[types.Tool]:
             },
         ),
         types.Tool(
+            name="save_as",
+            description="Save under an exact path in a Mac app's open Save window and check the "
+            "file on disk. Run the app's Save As or Export command first.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "allow_destructive": {
+                        "type": "boolean", "default": False,
+                        "description": "Permit replacing a file that is there already.",
+                    },
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
             name="select_option",
             description="Select one native single-choice option by exact value or label; returns its screen.",
             inputSchema={
@@ -1580,7 +1602,9 @@ def _tool_definitions() -> list[types.Tool]:
         ),
         types.Tool(
             name="key",
-            description="Press a hardware/navigation key (back|home|enter|recents|KEYCODE_*).",
+            description="Press a hardware/navigation key (back|home|enter|recents|KEYCODE_*). On a "
+            "Mac also a command by meaning (copy, paste, select-all, find, new-tab, close-tab, "
+            "new-window, save, undo, reload, settings) or a chord such as cmd+o.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2298,7 +2322,8 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="open_link",
             description="Open a deeplink URI. Pass package/prefer to skip the system "
-            "'Open with…' chooser.",
+            "'Open with…' chooser. On a Mac, go to an app by loose name, a file or folder path, "
+            "a web address or settings:NAME, without taking the front.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -3207,6 +3232,61 @@ def _tool_definitions() -> list[types.Tool]:
             },
         ),
         types.Tool(
+            name="menu",
+            description="Run one Mac menu-bar command such as 'File > Export…'. Case and dots do "
+            "not matter, and one unique name is enough. Needs no focus when the app allows it.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "allow_destructive": {
+                        "type": "boolean", "default": False,
+                        "description": "Permit quitting, deleting, sending or paying.",
+                    },
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="menu_find",
+            description="Search the current Mac app's menu commands by loose name. Returns paths "
+            "and keys, and runs nothing.",
+            inputSchema={
+                "type": "object",
+                "properties": {"words": {"type": "string"}},
+                "required": ["words"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="app_list",
+            description="List running Mac apps with window titles. With query, find running and "
+            "installed apps by loose name.",
+            inputSchema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="app_window",
+            description="Work in the Mac window whose title matches, whichever app owns it, "
+            "without taking the front.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "minLength": 1},
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["title"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
             name="app_status",
             description="Read package presence and version from AuA's leased target. This is "
             "read-only; the result includes the exact selected serial.",
@@ -4069,7 +4149,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
-    await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files"} and bool(args.get("until"))
+    await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files", "save_as", "menu"} and bool(args.get("until"))
     if (internal_name in {"scroll", "scroll_to"} or name == "read_list") and "id" in args:
         anchor = args["id"]
         if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
@@ -4396,6 +4476,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(engine.set_files(
             _ordinal(args.get("id")), files=args["files"], point=args.get("point"),
             selector=_selector_from_args(args),
+            observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
+        ))
+    if name == "save_as":
+        return _dump(engine.save_as(
+            args["path"], allow_destructive=args.get("allow_destructive", False),
             observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
         ))
     if name == "select_option":
@@ -5200,6 +5285,19 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 arguments=tuple(args.get("arguments") or ()),
             )
         )
+    if name == "menu":
+        return _dump(engine.menu(
+            args["path"], allow_destructive=args.get("allow_destructive", False),
+            observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
+        ))
+    if name == "menu_find":
+        return _dump(engine.menu_find(args["words"]))
+    if name == "app_list":
+        return _dump(engine.app_list(args.get("query")))
+    if name == "app_window":
+        return _dump(engine.app_window(
+            args["title"], observe=args.get("observe", True), with_image=img,
+        ))
     if name == "app_status":
         return _dump(engine.app_status(args["package"]))
     if name == "shell_read_only":
@@ -5458,6 +5556,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             setattr(engine, "_mcp_agent_response", args["agent_response"])  # noqa: B010
         if "with_image" in args:
             engine._default_with_image = args["with_image"]
+            engine._with_image_unset = False
         if "app_logs" in args:
             engine.config.logs.enabled = bool(args["app_logs"])
         # Every log field set here is recorded as a SESSION field, which is what makes it beat a

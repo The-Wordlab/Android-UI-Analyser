@@ -712,6 +712,18 @@ def make_config(**overrides: Any) -> Config:
 
 
 @pytest.fixture(autouse=True)
+def _no_direct_mac_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test never reads or presses anything on the developer's own Mac."""
+    from android_ui_analyser.errors import DeviceError
+    from android_ui_analyser.platforms.macos_host import MacHost
+
+    def refuse(self: MacHost) -> None:
+        raise DeviceError("direct Mac access is off in tests", code="macos_accessibility_missing")
+
+    monkeypatch.setattr(MacHost, "__init__", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _aua_isolate_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Redirect ALL persistent state (memory + cache) to a per-test tmp dir.
 

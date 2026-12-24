@@ -53,6 +53,19 @@ class ListRow:
         return (self.text, self.fields)
 
 
+@dataclass(frozen=True)
+class Opened:
+    """Where ``open_link`` arrived.
+
+    ``observe`` is false when the place is not for agents to read. ``settled`` is true when the
+    target was there already, so nothing on screen is still loading.
+    """
+
+    detail: str
+    observe: bool = True
+    settled: bool = False
+
+
 class TargetRuntime(ABC):
     """Semantic operations on one connected target.
 
@@ -167,6 +180,14 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("file selection is unsupported by this target", code="unsupported_capability")
 
+    def save_file(self, path: str, *, overwrite: bool = False) -> dict[str, Any]:
+        """Save under ``path`` through the app's open Save window.
+
+        Return ``saved`` and the real ``path``, both checked on disk. A file that exists already
+        is replaced only with ``overwrite``.
+        """
+        raise DeviceError("saving is unsupported by this target", code="unsupported_capability")
+
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
     ) -> str:
@@ -176,6 +197,9 @@ class TargetRuntime(ABC):
     def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
         """Tap the named control only when it can receive the input, returning the tap point."""
         raise DeviceError("targeted taps are unsupported by this runtime", code="unsupported_capability")
+
+    #: Whether the last read left something out because the window holds too much.
+    read_was_cut: bool = False
 
     def scroll_container(self, box: Bounds, direction: str, *, percent: int = 70) -> ScrollStep:
         """Scroll the container published at *box* once and report what is proven to have moved.
@@ -265,8 +289,11 @@ class TargetRuntime(ABC):
     ) -> None:
         raise DeviceError("swipe input is unsupported by this target runtime")
 
-    def press(self, key: str) -> None:
-        """Send a platform-neutral key name such as ``back``, ``home``, or ``enter``."""
+    def press(self, key: str) -> str | None:
+        """Send a platform-neutral key name such as ``back``, ``home``, or ``enter``.
+
+        A target that runs a named command for the key returns what it ran.
+        """
 
         raise DeviceError("key input is unsupported by this target runtime")
 
@@ -558,8 +585,31 @@ class TargetRuntime(ABC):
 
         raise DeviceError("permission restoration is unsupported by this target runtime")
 
-    def open_link(self, uri: str, *, package: str | None = None) -> None:
+    def open_link(self, uri: str, *, package: str | None = None) -> Opened | None:
+        """Open *uri*. A target that takes more than links returns where it went."""
         raise DeviceError("opening links is unsupported by this target runtime")
+
+    # -- desktop apps, windows and menus ------------------------------------
+
+    def find_app(self, name: str) -> str:
+        """The id of the one app that ``name`` loosely names."""
+        raise DeviceError("app search is unsupported by this target", code="unsupported_capability")
+
+    def list_apps(self, query: str | None = None) -> dict[str, Any]:
+        """Running apps with window titles, or every app that ``query`` names."""
+        raise DeviceError("app lists are unsupported by this target", code="unsupported_capability")
+
+    def select_window(self, title: str) -> str:
+        """Work in the one window whose title matches ``title``, without taking the front."""
+        raise DeviceError("window choice is unsupported by this target", code="unsupported_capability")
+
+    def find_menu(self, words: str) -> list[dict[str, Any]]:
+        """Menu commands that match ``words``, closest first. Empty words list them all."""
+        raise DeviceError("menus are unsupported by this target", code="unsupported_capability")
+
+    def run_menu(self, path: str, *, allow_destructive: bool = False) -> str:
+        """Run one command such as ``File > Export…`` and return its full path."""
+        raise DeviceError("menus are unsupported by this target", code="unsupported_capability")
 
     def query_uri_handlers(self, uri: str) -> list[str]:
         return []

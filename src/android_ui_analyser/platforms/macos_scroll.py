@@ -128,13 +128,8 @@ def _rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> dict[tuple[Any, ...]
     places: dict[tuple[Any, ...], Rect] = {}
     for node in nodes:
         rect = native_rect(node)
-        text = str(node.get("label") or node.get("value") or node.get("description") or "")
-        if (
-            rect is None
-            or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES
-            or not text
-            or text.casefold() == str(node.get("role_description") or "").casefold()
-        ):
+        text = _spoken(node) or str(node.get("description") or "")
+        if rect is None or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES or not text:
             continue
         # Rows clipped out of a scroll area keep their place above and below it.
         if not panel.frame[0] <= (rect[0] + rect[2]) / 2 <= panel.frame[2]:
@@ -189,11 +184,16 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
     left, top, right, bottom = panel.frame
     width = right - left
     items: list[tuple[Rect, dict[str, Any]]] = []
-    # Tables often show the text of a row in a field. A field outside every row is a composer.
+    # Tables often show the text of a row in a field. A field outside every row is a composer,
+    # and where the app names its rows, anything else in the list is a header.
     lines = [
         rect
         for node in nodes
-        if node.get("ax_role") == "AXRow" and (rect := native_rect(node)) is not None
+        if node.get("ax_role") == "AXRow"
+        and (rect := native_rect(node)) is not None
+        and left - _BAR_REACH <= rect[0]
+        and rect[2] <= right + _BAR_REACH
+        and top - _JITTER <= (rect[1] + rect[3]) / 2 <= bottom + _JITTER
     ]
 
     def in_row(rect: Rect) -> bool:
@@ -210,8 +210,8 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
         if (
             rect is None
             or node is panel.node
-            or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES
-            or (node.get("ax_role") in _FIELD_ROLES and not in_row(rect))
+            or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES | {"AXColumn"}
+            or ((lines or node.get("ax_role") in _FIELD_ROLES) and not in_row(rect))
             or rect[0] < left - _BAR_REACH
             or rect[2] > right + _BAR_REACH
             or not top - _JITTER <= (rect[1] + rect[3]) / 2 <= bottom + _JITTER
@@ -260,8 +260,12 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
 
 
 def _spoken(node: dict[str, Any]) -> str:
-    text = str(node.get("label") or node.get("value") or "").strip()
-    return "" if text.casefold() == str(node.get("role_description") or "").casefold() else text
+    kind = str(node.get("role_description") or "").casefold()
+    for name in ("label", "value"):
+        text = str(node.get(name) or "").strip()
+        if text and text.casefold() != kind:
+            return text
+    return ""
 
 
 def _shown(panel: Panel, rect: Rect) -> bool:

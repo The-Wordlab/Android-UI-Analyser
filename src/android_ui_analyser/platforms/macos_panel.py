@@ -9,15 +9,13 @@ from __future__ import annotations
 
 import os
 import time
-import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from ..errors import DeviceError, InterruptedInputError, UsageError
-from .macos_access import require_local
-from .macos_ax import Accessibility, MacAccessError
-from .macos_tools import ACCESS_HINT
+from .macos_ax import MacAccessError
+from .macos_host import MacHost, until
 
 OPEN_PANEL = "open-panel"
 _PANELS = frozenset({OPEN_PANEL, "save-panel"})
@@ -26,89 +24,6 @@ _LONG = frozenset({"AXOutline", "AXBrowser", "AXList", "AXTable"})
 _G, _RETURN, _ESCAPE = 5, 36, 53
 _MAX_NODES = 20_000
 _T = TypeVar("_T")
-
-
-class PanelAccess(Accessibility):
-    """The host calls a file panel needs: Accessibility, two keystrokes and the front app."""
-
-    def __init__(self) -> None:
-        require_local()
-        try:
-            super().__init__()
-            import Quartz
-        except ImportError:
-            raise DeviceError(
-                "Missing Mac Accessibility support.", code="macos_accessibility_missing",
-                hint="Install android-ui-analyser[apple] on this Mac.",
-            ) from None
-        if not self.trusted():
-            raise DeviceError("Mac access is required.", code="macos_access_required", hint=ACCESS_HINT)
-        self._quartz = Quartz
-
-    def application(self, pid: int) -> Any:
-        app = self.ax.AXUIElementCreateApplication(pid)
-        self.ax.AXUIElementSetMessagingTimeout(app, 2.0)
-        return app
-
-    def children(self, element: Any) -> list[Any]:
-        return list(self.get(element, "AXChildren") or ())
-
-    def owner(self, element: Any) -> int | None:
-        error, pid = self.ax.AXUIElementGetPid(element, None)
-        return None if error else int(pid)
-
-    def set(self, element: Any, name: str, value: Any) -> None:
-        # Some views report an error for a change they do make. Callers read the result back.
-        self.ax.AXUIElementSetAttributeValue(element, name, value)
-
-    def perform(self, element: Any, action: str) -> None:
-        self.ax.AXUIElementPerformAction(element, action)
-
-    def path(self, url: Any) -> str | None:
-        """The real path behind a file URL, or behind the file id that a panel hands out."""
-        try:
-            found = url.filePathURL() if url.isFileURL() else None
-        except AttributeError:
-            return None
-        return None if found is None else unicodedata.normalize("NFC", str(found.path()))
-
-    def canonical(self, file: str) -> str:
-        # Spelled the way the panel spells it: links resolved, letter case as on disk.
-        real = os.path.realpath(file)
-        url = self.appkit.NSURL.fileURLWithPath_(real).fileReferenceURL()
-        return self.path(url) or unicodedata.normalize("NFC", real)
-
-    def display_name(self, path: str) -> str:
-        return str(self.appkit.NSFileManager.defaultManager().displayNameAtPath_(path))
-
-    def key(self, pid: int, code: int, *, command_shift: bool = False) -> None:
-        q = self._quartz
-        flags = q.kCGEventFlagMaskCommand | q.kCGEventFlagMaskShift if command_shift else 0
-        for down in (True, False):
-            event = q.CGEventCreateKeyboardEvent(None, code, down)
-            q.CGEventSetFlags(event, flags)
-            q.CGEventPostToPid(pid, event)
-
-    def idle_seconds(self) -> float:
-        q = self._quartz
-        return float(q.CGEventSourceSecondsSinceLastEventType(
-            q.kCGEventSourceStateHIDSystemState, q.kCGAnyInputEventType
-        ))
-
-    def front(self) -> int | None:
-        # NSWorkspace answers from a cache that only a running event loop refreshes.
-        q = self._quartz
-        options = q.kCGWindowListOptionOnScreenOnly | q.kCGWindowListExcludeDesktopElements
-        return next(
-            (int(window["kCGWindowOwnerPID"])
-             for window in q.CGWindowListCopyWindowInfo(options, q.kCGNullWindowID) or ()
-             if window.get("kCGWindowLayer") == 0), None,
-        )
-
-    def activate(self, pid: int) -> None:
-        app = self.appkit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-        if app is not None:
-            app.activateWithOptions_(self.appkit.NSApplicationActivateIgnoringOtherApps)
 
 
 @dataclass(frozen=True)
@@ -121,13 +36,6 @@ class _Item:
     view: str
 
 
-def _until(check: Callable[[], _T], seconds: float) -> _T:
-    end = time.monotonic() + seconds
-    while not (found := check()) and time.monotonic() < end:
-        time.sleep(0.03)
-    return found
-
-
 def _too_large() -> DeviceError:
     return DeviceError("The folder on show is too large to check.", code="macos_file_not_selected")
 
@@ -135,18 +43,20 @@ def _too_large() -> DeviceError:
 class FilePanel:
     """The single Open window of one process."""
 
-    def __init__(self, access: PanelAccess, pid: int) -> None:
+    kind = OPEN_PANEL
+    missing = "The app has no file window open."
+    advice = "Press the app's own Open or Upload button first, then name the file."
+
+    def __init__(self, access: MacHost, pid: int) -> None:
         self._ax = access
         self._pid = pid
         found = self._open_panels()
         if not found:
+            raise DeviceError(self.missing, code="macos_no_file_panel", hint=self.advice)
+        if len(found) != 1 or access.get(found[0][1], "AXIdentifier") != self.kind:
             raise DeviceError(
-                "The app has no file window open.", code="macos_no_file_panel",
-                hint="Press the app's own Open or Upload button first, then name the file.",
-            )
-        if len(found) != 1 or access.get(found[0][1], "AXIdentifier") != OPEN_PANEL:
-            raise DeviceError(
-                "AuA picks files only in a single Open window, not in a Save window or among several.",
+                "AuA needs a single file window of the right kind: `pick-file` works in an Open "
+                "window, `save-as` in a Save window.",
                 code="macos_no_file_panel", hint="Close the other file windows, or ask the user.",
             )
         self._window, self._panel = found[0]
@@ -288,42 +198,51 @@ class FilePanel:
                     return False
                 self._ax.set(shortcuts.pop(0), "AXSelected", True)
             shown = [item.path for item in items]
-            _until(lambda known=shown: [i.path for i in self._items()] != known, 1.5)  # type: ignore[misc]
+            until(lambda known=shown: [i.path for i in self._items()] != known, 1.5)  # type: ignore[misc]
 
     def _go_to(self, file: str) -> float:
         """Type the path into the panel's own box. The app is in front for about a second."""
         ax = self._ax
-        if not _until(lambda: ax.idle_seconds() >= 1.0, 8.0):
-            raise DeviceError(
-                "The user is busy at the keyboard or mouse, so AuA did not take the front window.",
-                code="macos_user_busy", hint="Nothing was picked. Try again in a moment.",
-            )
         panel_process = next(
             (pid for e in self._walk(self._panel) if (pid := ax.owner(e)) not in (None, self._pid)),
             self._pid,
         )
-        previous, started = ax.front(), time.monotonic()
-        try:
-            ax.activate(self._pid)
-            ax.perform(self._window, "AXRaise")
-            in_front = _until(lambda: ax.front() == self._pid, 1.5)
-            if in_front and self._go_to_box() is None:
+        with ax.in_front(self._pid, self._window) as front:
+            if front.ready and self._go_to_box() is None:
                 ax.key(panel_process, _G, command_shift=True)
-            box = _until(self._go_to_box, 1.5) if in_front else None
+            box = until(self._go_to_box, 1.5) if front.ready else None
             field = None if box is None else self._named(box, "PathTextField")
             if field is not None:
                 ax.set(field, "AXValue", file)
                 time.sleep(0.15)  # The box looks the path up before Return may use it.
                 if ax.get(field, "AXValue") == file and ax.front() == self._pid:
                     ax.key(panel_process, _RETURN)
-                    _until(lambda: self._go_to_box() is None, 2.5)
+                    until(lambda: self._go_to_box() is None, 2.5)
                 if self._go_to_box() is not None:
                     ax.key(panel_process, _ESCAPE)
-        finally:
-            # The user may have moved on to another app meanwhile. That choice stands.
-            if previous is not None and previous != self._pid and ax.front() == self._pid:
-                ax.activate(previous)
-        return time.monotonic() - started
+        return front.seconds
+
+    def go(self, path: str) -> str:
+        """Show a folder, or select a file, without pressing Open."""
+        wanted = self._ax.canonical(path)
+        inside = None
+        if os.path.isdir(wanted):
+            names = sorted(name for name in os.listdir(wanted) if not name.startswith("."))
+            inside = os.path.join(wanted, names[0]) if names else None
+        target, front = inside or wanted, 0.0
+        shown = self._go_to_box() is None and self._show(target)
+        if not shown:
+            front = self._go_to(wanted)
+            shown = until(lambda: any(item.path == target for item in self._items()), 2.0)
+        if not shown and inside is not None:
+            raise DeviceError(
+                "The file window did not open that folder.", code="macos_file_not_selected",
+                hint="Check the file window, or ask the user.",
+            )
+        if inside is None and os.path.isfile(wanted):
+            self._pick([item for item in self._items() if item.path == wanted][:1])
+        note = f"{os.path.basename(wanted) or wanted} in the file window. Open was not pressed"
+        return note + (f". The app was in front for {front:.1f} s" if front else "")
 
     def choose(self, files: Sequence[str]) -> dict[str, Any]:
         """Select exactly ``files``, prove it, and only then press Open."""
@@ -340,7 +259,7 @@ class FilePanel:
                 # An opened folder can list a file that a group such as Recents shows as well.
                 found = {item.path: item for item in reversed(self._items()) if item.path in wanted}
                 self._pick(list(found.values()))
-                if _until(right, 1.0):
+                if until(right, 1.0):
                     return True
                 # Rows move while a large folder is still loading. Look the files up again.
             return False
@@ -362,7 +281,7 @@ class FilePanel:
             if self._go_to_box() is not None:
                 # Another app came to the front first, so the path was never confirmed.
                 front += self._go_to(wanted[0])
-            if self._go_to_box() is not None or not (_until(right, 2.0) or pick()):
+            if self._go_to_box() is not None or not (until(right, 2.0) or pick()):
                 raise DeviceError(
                     "The file window did not select exactly the requested files. Open was not pressed.",
                     code="macos_file_not_selected",
@@ -370,12 +289,12 @@ class FilePanel:
                     "and try again, or ask the user.",
                 )
         button = self._named(self._panel, "OKButton")
-        if button is None or not _until(lambda: bool(ax.get(button, "AXEnabled")), 1.0):
+        if button is None or not until(lambda: bool(ax.get(button, "AXEnabled")), 1.0):
             raise self._refused()
         if not right():
             raise DeviceError("The selection changed. Open was not pressed.", code="macos_file_not_selected")
         ax.perform(button, "AXPress")
-        if not _until(lambda: not self._open_panels(), 5.0):
+        if not until(lambda: not self._open_panels(), 5.0):
             raise InterruptedInputError(
                 "Open was pressed, but the file window is still there.",
                 hint="Check the window before continuing. Do not repeat the action.",
@@ -410,11 +329,11 @@ class FilePanel:
     def _select_row(self, unit: Any, item: _Item | None) -> bool:
         if item is None:
             self._ax.set(unit, "AXSelected", True)
-            return bool(_until(lambda: self._ax.get(unit, "AXSelected"), 0.5))
+            return bool(until(lambda: self._ax.get(unit, "AXSelected"), 0.5))
         if item.view == "IconView":
             return False
         self._pick([item])
-        return _until(lambda: self._selected() == [item.path], 0.5)
+        return until(lambda: self._selected() == [item.path], 0.5)
 
     def _covers(self, element: Any, x: float, y: float) -> bool:
         try:
@@ -424,4 +343,4 @@ class FilePanel:
         return bool(box and box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3])
 
 
-__all__ = ["FilePanel", "PanelAccess"]
+__all__ = ["FilePanel"]

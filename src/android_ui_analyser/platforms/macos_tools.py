@@ -232,19 +232,32 @@ class MacTools:
             )
         return found[0]
 
-    def ambiguous(self, app: str, found: list[dict[str, Any]] | None = None) -> DeviceError:
-        """Name the candidates, and tell a person's app from a copy that a test tool started."""
-        found = self.processes(app) if found is None else found
-        pids = [int(item["pid"]) for item in found]
+    def own_process(self, app: str) -> int:
+        """The one copy that a person started, when automation tools run others."""
+        found = self.processes(app)
+        own = [int(item["pid"]) for item in found if int(item["pid"]) not in self._automated(found)]
+        if len(own) != 1:
+            raise self.ambiguous(app, found)
+        return own[0]
+
+    def _automated(self, found: list[dict[str, Any]]) -> set[int]:
         automated: set[int] = set()
-        if pids:
+        if found:
             listed = self.run(
-                "ps", "-ww", "-o", "pid=,command=", "-p", ",".join(map(str, pids)), timeout_s=5.0
+                "ps", "-ww", "-o", "pid=,command=", "-p",
+                ",".join(str(item["pid"]) for item in found), timeout_s=5.0,
             )
             for line in listed.text.splitlines():
                 number, _, command = line.strip().partition(" ")
                 if number.isdigit() and any(mark in command for mark in _AUTOMATION):
                     automated.add(int(number))
+        return automated
+
+    def ambiguous(self, app: str, found: list[dict[str, Any]] | None = None) -> DeviceError:
+        """Name the candidates, and tell a person's app from a copy that a test tool started."""
+        found = self.processes(app) if found is None else found
+        pids = [int(item["pid"]) for item in found]
+        automated = self._automated(found)
         names = ", ".join(
             f"PID:{item['pid']} ({item.get('name') or app}"
             f"{', started by an automation tool' if int(item['pid']) in automated else ''})"

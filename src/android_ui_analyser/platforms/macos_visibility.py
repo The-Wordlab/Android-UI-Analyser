@@ -173,6 +173,22 @@ def _panel(node: dict[str, Any]) -> str | None:
     return path if path.count(".") >= 2 else None
 
 
+def overlapping(nodes: Sequence[dict[str, Any]]) -> set[int]:
+    """Controls that lie across another one. Only these need a picture."""
+    controls = [
+        (index, rect)
+        for index, node in enumerate(nodes)
+        if (rect := native_rect(node)) is not None
+        and node.get("is_actionable")
+        and node.get("ax_role") not in SCROLL_ROLES | _INPUT_ROLES
+    ]
+    return {
+        index
+        for index, rect in controls
+        if any(other != index and _cross(rect, box) for other, box in controls)
+    }
+
+
 def drawn_nodes(
     nodes: Sequence[dict[str, Any]],
     png: bytes,
@@ -181,18 +197,7 @@ def drawn_nodes(
 ) -> list[dict[str, Any]]:
     """*nodes* without the controls, and their panel, that the picture shows are not drawn."""
     rects = [native_rect(node) for node in nodes]
-    controls = [
-        (index, rect)
-        for index, (node, rect) in enumerate(zip(nodes, rects, strict=True))
-        if rect is not None
-        and node.get("is_actionable")
-        and node.get("ax_role") not in SCROLL_ROLES | _INPUT_ROLES
-    ]
-    crossing = {
-        index
-        for index, rect in controls
-        if any(other != index and _cross(rect, box) for other, box in controls)
-    }
+    crossing = overlapping(nodes)
     if not crossing or not png:
         return list(nodes)
 
@@ -243,4 +248,4 @@ def drawn_nodes(
     return [node for index, node in enumerate(nodes) if index not in hidden]
 
 
-__all__ = ["BoundedReader", "CaptionReader", "drawn_nodes"]
+__all__ = ["BoundedReader", "CaptionReader", "drawn_nodes", "overlapping"]

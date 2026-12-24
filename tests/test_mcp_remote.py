@@ -26,6 +26,7 @@ from android_ui_analyser.platforms.web import WebPlatform
 from conftest import FakeDevice, make_config
 
 COVERED_OUTPUTS = {
+    ("save_as_and_analyze", "path"),
     ("screenshot", "path"),
     ("screen_record_start", "path"),
     ("screen_record_stop", "path"),

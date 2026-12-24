@@ -16,6 +16,7 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from . import read_budget
+from .config import PerfCfg
 from .engine_support import _hierarchy_fingerprint, _label, logger
 from .errors import AuaError, JobCancelledError, TargetClosedError
 from .memory import _id_tail
@@ -602,7 +603,10 @@ def _observe(
             # gesture settled. A second text/pixel wait can see identical rows
             # and incorrectly tell the agent it is looking at the old screen.
             measured = result.ok and scroll_evidence in ("scroll-offset", "scroll-edge")
-            spent_delay = self._spend_stable_delay() if budget is None and not measured else 0
+            pause = budget is None and not measured
+            if not settle and self.platform.settles_by_tree():
+                pause = False  # The caller proved the destination, and a read here is live.
+            spent_delay = self._spend_stable_delay() if pause else 0
             if spent_delay:
                 result.stable_delay_ms = spent_delay
             if measured:
@@ -692,8 +696,10 @@ def _observe(
                 # Only a complete, double-sampled change can supply the frame.
                 # Predicate waits still re-read and verify the returned result independently.
                 confirmed = (
-                    ready and ready.get("via") == "hierarchy" and ready.get("tree_added")
-                    and not ready.get("timeout") and self.platform.direct_arrival_wait
+                    ready and (
+                        (ready.get("via") == "hierarchy" and ready.get("tree_added"))
+                        or (ready.get("via") == "tree" and ready.get("changed"))
+                    ) and not ready.get("timeout") and self.platform.direct_arrival_wait
                 ) or (
                     # The frame that proved the scroll is the result, and nothing was sent since.
                     measured
@@ -835,7 +841,9 @@ def _observe(
                 if not change.get("changed"):
                     change.update(changed=True, detail="Scroll offset changed in the same panel.")
             result.change = change
-            if unchanged_hint and _tap_changed_nothing(before_state, obs, ready, change):
+            if unchanged_hint and not getattr(
+                self.device, "read_was_cut", False
+            ) and _tap_changed_nothing(before_state, obs, ready, change):
                 result.detail = "no-change"
                 result.hint = unchanged_hint
             if caveat:
@@ -1198,7 +1206,11 @@ def _spend_stable_delay(self: Engine) -> int:
     """
     from .perf import stable_delay_for
 
-    delay_ms = stable_delay_for(self._last_action_kind, self.config)
+    own = self.platform.stable_delays()
+    if own is not None and self.config.perf.stable_delay_ms == PerfCfg().stable_delay_ms:
+        delay_ms = own.get(self._last_action_kind or "", own.get("default", 0))
+    else:
+        delay_ms = stable_delay_for(self._last_action_kind, self.config)
     if delay_ms <= 0:
         return 0
     self._job_sleep(delay_ms / 1000.0)
@@ -1298,6 +1310,47 @@ def _confirmed_tree_change(
     return added if first == second and time.monotonic() < deadline else 0
 
 
+def _await_tree_settled(
+    self: Engine, before: tuple[str, ...] | None, quiet_s: float, total_s: float,
+) -> dict[str, Any]:
+    """Settle on the hierarchy alone, where one read costs milliseconds and a picture does not."""
+    runtime = self.platform.runtime_capability("ui.tree", self.device)
+    compact = bool(self.config.device.compressed_hierarchy)
+    started = same_since = time.monotonic()
+    first: str | None = None
+    previous: str | None = None
+
+    def ready(changed: bool, via: str, *, added: int = 0, timeout: bool = False) -> dict[str, Any]:
+        return {
+            "changed": changed, "masked": 0, "ms": int((time.monotonic() - started) * 1000),
+            "timeout": timeout, "via": via, "tree_added": added,
+        }
+
+    while True:
+        width, height = self.platform.begin_observation(runtime)
+        raw = self.platform.dump_tree(runtime, compact=compact)
+        nodes = self.platform.normalize_tree(
+            raw, (width, height), geometry=runtime.display_geometry(),
+        ).elements
+        now = time.monotonic()
+        labels = _hierarchy_fingerprint(nodes)
+        first = raw if first is None else first
+        changed = raw != first or (before is not None and labels != before)
+        if raw != previous:
+            previous, same_since = raw, now
+        added = len(set(labels) - set(before or ()))
+        # A tree that only lost parts is often an old window on its way out. Watch it longer.
+        quiet = max(quiet_s, 0.06) if added or before is None else max(quiet_s, 0.25)
+        if now - same_since >= quiet and not _has_loading_indicator(nodes):
+            if changed or before is None:
+                return ready(changed, "tree", added=added)
+            if now - started >= 0.25:
+                return ready(False, "hierarchy-same")
+        if now - started >= total_s:
+            return ready(changed, "tree", added=added, timeout=True)
+        self._job_sleep(0.03)
+
+
 def _await_post_action_ready(
     self: Engine,
     *,
@@ -1321,6 +1374,8 @@ def _await_post_action_ready(
     tree_device = (
         self.platform.runtime_capability("ui.tree", device) if pre_tree is not None else device
     )
+    if self.platform.settles_by_tree():
+        return _await_tree_settled(self, pre_tree, settle_ms / 1000, total_timeout_ms / 1000)
     try:
         screenshots = self.platform.adapter_capability("ui.screenshot")
     except AuaError:

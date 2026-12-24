@@ -11,6 +11,37 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Added
+
+- Go anywhere on a Mac with one command: `aua --platform macos open-and-analyze` takes an
+  app by loose name, a file or folder, a web address or `settings:displays`, and stays in the
+  background.
+- Run Mac menu commands with `menu-and-analyze "File > Export…"`, search them with `--find`,
+  and use shortcuts by meaning with `key-and-analyze new-tab`. AuA reads the real command from
+  the app's own menus, in any language. Quitting, deleting, sending and paying need
+  `--allow-destructive`.
+- List Mac apps and windows with `app list` and work in one window with `app window TITLE`.
+- Flows accept `menu` and `window` steps, and can start by opening their app.
+- Save under an exact path with `aua --platform macos save-as /abs/plan.txt` in an app's Save
+  window. AuA checks the file on disk and replaces an existing one only with
+  `--allow-destructive`.
+
+### Changed
+
+- Commands start faster on every platform. AuA builds only the command you run and no longer
+  starts `ps` some twenty times on a Mac to find its caller. A warm read of a web page fell
+  from 0.36 s to 0.19 s.
+- Mac reads and presses now run inside AuA instead of starting a helper each time. On one Mac a
+  read fell from 0.8 s to 0.45 s and a tap from 2.9 s to 0.75 s, including the CLI's own
+  start. Reads no longer save a picture unless you pass `--with-image`.
+- Scrolling a Mac list or page sets its scroll bar directly. A page moves 70% of the visible part,
+  skips no row and takes about 0.7 s instead of 5 s.
+
+### Fixed
+
+- `read-list` returns every row of a long Mac table, and says `partial: true` when it cannot.
+- A Mac app without a bundle id can be pinned with `PID:1234`.
+
 ## [0.70.0] - 2026-12-24
 
 ### Added

@@ -22,6 +22,7 @@ from .base import DiscoveredTarget, NormalizedTree, PlatformAdapter
 from .geometry import DisplayGeometry
 from .ios_tools import CommandRunner, HostCommandRunner
 from .macos_access import MacAccess, require_local
+from .macos_host import MacHost
 from .macos_runtime import MacRuntime
 from .macos_tools import MacTools, process_id
 from .macos_visibility import BoundedReader, CaptionReader
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from PIL import Image
 
 TARGET_ID = "mac"
+# A direct read takes milliseconds, so the settle loop itself can do most of the waiting.
+_DELAYS = {"default": 100, "swipe": 200, "launch": 200, "open-link": 150}
 
 
 @register_platform("macos")
@@ -40,15 +43,19 @@ class MacPlatform(PlatformAdapter):
     """This Mac's apps through Peekaboo's Accessibility and screen-capture CLI."""
 
     direct_arrival_wait = True
+    pins_links = False
     single_target_id = TARGET_ID
     capabilities = frozenset(
         {
             DESKTOP_ACCESS,
             "app.attach",
+            "app.directory",
             "app.lifecycle",
             "app.links",
+            "app.menu",
             "device.clipboard",
             "ui.files",
+            "ui.save_file",
             "ui.input",
             "ui.list_rows",
             "ui.mouse_click",
@@ -64,6 +71,7 @@ class MacPlatform(PlatformAdapter):
         super().__init__(config)
         self._runner: CommandRunner = runner or HostCommandRunner()
         self._tools: MacTools | None = None
+        self._reads_directly: bool | None = None
 
     def validate_options(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
         known = {"app", "peekaboo_path", "allow_os_prompts"}
@@ -106,6 +114,18 @@ class MacPlatform(PlatformAdapter):
             return self.access
         return super().load_capability(capability)
 
+    def settles_by_tree(self) -> bool:
+        if self._reads_directly is None:
+            try:
+                MacHost()
+                self._reads_directly = True
+            except DeviceError:
+                self._reads_directly = False
+        return self._reads_directly
+
+    def stable_delays(self) -> Mapping[str, int] | None:
+        return _DELAYS if self.settles_by_tree() else None
+
     @property
     def access(self) -> MacAccess:
         return MacAccess(self.tools)
@@ -141,6 +161,7 @@ class MacPlatform(PlatformAdapter):
             app=self.options.get("app"),
             allow_os_prompts=bool(self.options.get("allow_os_prompts")),
             read_caption=self._caption_reader(),
+            destructive_labels=self.config.memory.destructive_labels,
         )
 
     def _caption_reader(self) -> CaptionReader:

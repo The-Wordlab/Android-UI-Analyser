@@ -28,7 +28,9 @@ def test_console_builds_the_command_tree_once_for_global_and_local_flags(monkeyp
         cli.run()
     assert finished.value.code == 0
     assert "tap-and-analyze" in capsys.readouterr().out
-    assert builds == [cli.app]
+    # Once, and only the command that was named.
+    assert len(builds) == 1 and not builds[0].registered_groups
+    assert [item.name for item in builds[0].registered_commands] == ["tap-and-analyze"]
 
 
 @pytest.mark.parametrize(
