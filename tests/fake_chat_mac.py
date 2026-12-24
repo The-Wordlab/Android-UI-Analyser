@@ -281,6 +281,9 @@ class ChatMac:
             if self.press_works and self.presses[-1] == "elem_30":
                 self.jump_to_end()
             return self._data(argv, {})
+        if args[:2] == ("app", "list"):
+            running = {"pid": PID, "bundle_id": APP_ID, "name": "Parrot"}
+            return self._data(argv, {"apps": [running]})
         assert command == "see", f"unexpected Peekaboo command {args!r}"
         self.sees += 1
         Path(args[args.index("--path") + 1]).write_bytes(self.picture())
@@ -321,7 +324,7 @@ def config(tmp_path: Path, **sections: Any) -> Config:
 
 def adapter(tmp_path: Path, mac: ChatMac, **sections: Any) -> MacPlatform:
     platform = MacPlatform(config(tmp_path, **sections), runner=mac)
-    platform.options = platform.validate_options({"app": APP_ID})
+    platform.options = platform.validate_options(platform.config.platform_options("macos"))
     return platform
 
 

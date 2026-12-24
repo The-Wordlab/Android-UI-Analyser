@@ -60,6 +60,19 @@ Element ids (`el:…`) work in later commands until the Mac restarts. A list kee
 scrolls and new rows arrive, as long as the app gives it a name no other list in the window has.
 With `id_reusable: false` the app does not tell two elements apart: use the returned `selector`.
 
+### Two copies of one app
+
+When two running apps share a bundle ID, AuA stops with `macos_app_ambiguous`. The error
+lists each process and marks the ones an automation tool started. Pin one process instead:
+
+```bash
+AUA_PLATFORMS__MACOS__APP=PID:2965 aua --platform macos analyze
+```
+
+`platforms.macos.app: "PID:2965"` and `session_start(platform="macos", package="PID:2965", launch_app=false, goal=...)`
+work the same way. The number changes each time the app starts. Terminals and agent apps stay
+off limits by process too.
+
 ## Scroll and read lists
 
 `scroll-and-analyze` works in the background: the pointer, the front app and the keyboard focus
@@ -142,19 +155,7 @@ All agents on this Mac share the one `mac` target, and one holds it at a time. A
 has it and when it was last used. Wait with `session start --goal … --wait-for-lease 60`, or ask
 for it: the holder runs `aua --platform macos lease transfer mac` and passes on the one-time token
 for `aua --platform macos lease accept <token>`. AuA never takes a lease from a running holder.
-
-### Two copies of one app
-
-When two running apps share a bundle ID, AuA stops with `macos_app_ambiguous`. The error
-lists each process and marks the ones an automation tool started. Pin one process instead:
-
-```bash
-AUA_PLATFORMS__MACOS__APP=PID:2965 aua --platform macos analyze
-```
-
-`platforms.macos.app: "PID:2965"` and `session_start(platform="macos", package="PID:2965", launch_app=false, goal=...)`
-work the same way. The number changes each time the app starts. Terminals and agent apps stay
-off limits by process too.
+The lease covers the whole Mac, so naming another app or pinning one process does not get around it.
 
 ## Pick files in an Open window
 

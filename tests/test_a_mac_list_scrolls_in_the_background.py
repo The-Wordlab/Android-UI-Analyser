@@ -178,6 +178,18 @@ def test_page_keys_never_go_to_a_control_they_could_change(tmp_path, focus) -> N
     assert mac.keys == []
 
 
+def test_a_pinned_process_is_scrolled_and_read_the_same_way(tmp_path) -> None:
+    mac = ChatMac(top=2000)
+    mac.wheel_works = False
+    pinned = {"macos": {"app": f"PID:{PID}"}}
+    eng = engine(tmp_path, mac, platforms=pinned)
+    messages = next(el for el in eng.analyze().elements if el.text == "Messages")
+    again = engine(tmp_path, mac, platforms=pinned)
+    result = again.scroll("page-up", from_id=messages.handle, observe=False)
+    assert result.ok and words(result)["via"] == "page-key" and mac.wheels[0]["pid"] == PID
+    assert again.read_list()["count"] == mac.rows
+
+
 def test_only_scroll_commands_and_page_keys_are_ever_sent(tmp_path) -> None:
     mac = ChatMac()
     mac.wheel_works = False

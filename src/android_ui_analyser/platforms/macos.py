@@ -172,7 +172,7 @@ class MacPlatform(PlatformAdapter):
 
     def lease_conflict_hint(self) -> str:
         return (
-            "There is only one Mac screen, so no second one can be started. Wait with "
+            "One agent at a time uses this Mac, whichever app or process it names. Wait with "
             "`aua --platform macos session start --goal <goal> --wait-for-lease 60`, or ask the "
             "user or that agent to hand it over: the holder runs "
             f"`aua --platform macos lease transfer {TARGET_ID}` and gives you the one-time token "

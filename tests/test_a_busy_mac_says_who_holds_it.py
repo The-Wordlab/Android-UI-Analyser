@@ -38,6 +38,8 @@ def test_the_hint_fits_a_single_shared_mac(tmp_path, monkeypatch, explicit: bool
     assert "emulator" not in hint and "lease release" not in hint
     assert "lease transfer mac" in hint and "lease accept" in hint and "--wait-for-lease" in hint
     assert "Never take it with --force" in hint
+    # Pinning a process is the answer to `macos_app_ambiguous`, not to a busy Mac.
+    assert "whichever app or process it names" in hint and "PID:" not in hint
     # Nothing was read from the Mac, and the lease is untouched.
     assert not mac.sent("see")
     assert leases.holder(registry, "mac", platform="macos") == "agent-one"
