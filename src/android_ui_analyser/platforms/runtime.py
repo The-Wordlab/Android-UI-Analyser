@@ -32,7 +32,8 @@ class ScrollStep:
     distance: int = 0
     """Canonical pixels the content travelled; 0 when it moved by an unknown amount."""
     evidence: str | None = None
-    """``scroll-offset`` | ``content-turnover`` | ``scroll-edge`` | ``container-unverified``."""
+    """``scroll-offset`` | ``content-turnover`` | ``scroll-edge`` | ``into-view`` |
+    ``container-unverified``."""
     box: Bounds | None = None
     """Where the same container is now. Its visible part can grow or shrink at either end."""
     hint: str | None = None

@@ -141,7 +141,7 @@ def test_a_far_part_is_reached_in_one_jump_and_a_heading_wins(page: Node, host: 
     def lay_out(offset: float) -> None:
         for node, top in zip(nodes, tops.values(), strict=True):
             y = top - offset
-            node.box = (20, 40, 90, 1) if y < 40 else (20, 299, 90, 1) if y > 280 else (20, y, 90, 20)
+            node.box = (20, 40, 90, 1) if y < 40 else None if y > 280 else (20, y, 90, 20)  # far below: no place
         nodes[0].box = (20, nodes[0].box[1], 1, 1)  # a link nobody sees, as on many real pages
 
     def perform(node: Node, action: str) -> int:

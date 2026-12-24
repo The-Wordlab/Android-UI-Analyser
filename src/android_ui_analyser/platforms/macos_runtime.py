@@ -1353,6 +1353,11 @@ class MacRuntime(TargetRuntime):
                         continue
                     break
                 step, observed, now, edge = self._scrolled(observed, panel, direction, way)
+                if way == "into-view" and not step.moved:
+                    # The page measured its own move. After a long one no line is left to compare.
+                    step = ScrollStep(True, distance=step.distance, evidence=way, box=step.box or box)
+                    self._scroll_routes[site] = way
+                    return replace(step, via=way)
                 if now is None or step.evidence == "container-unverified":
                     return step
                 if step.moved:

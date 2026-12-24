@@ -79,8 +79,11 @@ class _Page:
             box = self._host.box(element)
         except MacAccessError:
             return None
-        if box is None:
-            return None
+        return self._stands(box)
+
+    def _stands(self, box: tuple[float, ...] | None) -> tuple[int, float] | None:
+        if box is None or not any(box):
+            return None  # Chromium gives no place to parts it has not shown yet, or no longer shows.
         if box[1] + box[3] <= self._top + 2:
             return -1, box[1]
         if box[1] >= self._top + self.height - 2:
@@ -95,6 +98,22 @@ class _Page:
         self._host.touch(self._pid, self._host.pages[self._pid])  # a covered page has not reported it yet
         return True
 
+    def places(self) -> list[tuple[int, float] | None]:
+        """Where every part stood when the page was read."""
+        boxes = (node["bounds"] for node in self.nodes)
+        return [self._stands((box["x"], box["y"], box["width"], box["height"])) for box in boxes]
+
+    @staticmethod
+    def ahead(places: list[tuple[int, float] | None], *, later: bool) -> list[int]:
+        """The parts still to come, nearest first. Those further down can have no place yet."""
+        if not later:
+            return [i for i, found in enumerate(places) if found is not None and found[0] == -1][::-1]
+        last = max((i for i, found in enumerate(places) if found is not None and found[0] != 1), default=-1)
+        return [
+            i for i, found in enumerate(places)
+            if (found is None and i > last) or (found is not None and found[0] == 1)
+        ]
+
     def mark(self, places: list[tuple[int, float] | None]) -> None:
         """Remember where some of the parts in view stand, to measure the next move."""
         seen = [i for i, found in enumerate(places) if found is not None and found[0] == 0]
@@ -103,6 +122,9 @@ class _Page:
     def travelled(self) -> float:
         """How far the page moved. Headers and side bars that stay in place do not count."""
         now = {i: self.place(self.elements[i]) for i in self.marks}
+        lost = sum(found is None for found in now.values())
+        if lost > len(now) / 3:
+            return self.height  # Out of view far enough to have lost their place.
         return max((abs(found[1] - self.marks[i]) for i, found in now.items() if found is not None), default=0.0)
 
     def in_view(self, element: Any) -> bool:
@@ -150,10 +172,9 @@ def reveal(
 
 
 def _to_end(page: _Page, *, later: bool) -> bool:
-    places = [page.place(element) for element in page.elements]
+    places = page.places()
     page.mark(places)
-    ahead = [i for i, found in enumerate(places) if found is not None and found[0] == (1 if later else -1)]
-    for index in (ahead[::-1] if later else ahead)[:_TRIES]:
+    for index in page.ahead(places, later=later)[::-1][:_TRIES]:
         element = page.elements[index]
         # Pages begin and end with parts nobody sees, so the move counts, not what came into view.
         if page.show(element) and (page.travelled() > 2 or (not page.marks and page.in_view(element))):
@@ -172,16 +193,9 @@ def scroll_page(host: MacHost, pid: int, window: Any, *, later: bool) -> bool | 
     page = _Page.read(host, pid, window)
     if page is None:
         return None
-    side, places = 1 if later else -1, [page.place(element) for element in page.elements]
+    side, places = 1 if later else -1, page.places()
     seen = [i for i, found in enumerate(places) if found is not None and found[0] == 0]
-    last = max((i for i, found in enumerate(places) if found is not None and found[0] != 1), default=-1)
-    # A far part can have no place yet. It lies ahead when it follows everything passed so far.
-    rest = [
-        i for i, found in enumerate(places)
-        if (found is not None and found[0] == side) or (found is None and later and i > last)
-    ]
-    if not later:
-        rest.reverse()
+    rest = page.ahead(places, later=later)
     if not rest:
         return False
     page.mark(places)
