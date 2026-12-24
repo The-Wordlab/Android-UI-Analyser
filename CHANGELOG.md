@@ -73,6 +73,7 @@ notes, so you can check for a newer version — and read what changed — withou
   browser that has a single profile. A page that a covered window keeps back is reported as missing.
 - macOS: driving another app is no longer refused while an undo for the first one waits.
 - macOS: `clear` empties only the field that was named.
+- `--format text` leaves out a line read from the picture when it only repeats the controls beside it.
 - `scroll-to` no longer gives up when a list's visible part changes size at its end.
 - A window that holds more than one read can take says so with `meta.read_was_cut`.
 - Ids of Mac controls no longer change when a text elsewhere in the window does, and a field shows

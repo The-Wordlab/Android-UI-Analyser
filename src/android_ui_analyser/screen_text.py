@@ -9,6 +9,7 @@ they are left out.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -121,6 +122,18 @@ def _spoken(el: dict[str, Any]) -> str:
     return text
 
 
+def _retold(text: str, box: Box, spoken: Sequence[tuple[str, Box]]) -> bool:
+    """Whether a line read from the picture only repeats the controls drawn along that line."""
+    # A lone letter is mostly a drawn arrow, tick or ring. A lone digit can be a number that counts.
+    words = [word for word in re.findall(r"\w+", text.casefold()) if len(word) > 1 or word.isdigit()]
+    said = {
+        word for other, place in spoken
+        if min(place[3], box[3]) - max(place[1], box[1]) > 0 and min(place[2], box[2]) - max(place[0], box[0]) > 0
+        for word in re.findall(r"\w+", other)
+    }
+    return bool(words) and all(word in said for word in words)
+
+
 def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str, str | None]]:
     """What is worth a word: no empty containers, and no text that its own control says already."""
     rows = [(index, el, _spoken(el), _kind(el)) for index, el in enumerate(elements)]
@@ -133,6 +146,7 @@ def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any]
         _box(el) for _, el, text, _ in rows if text and el.get("source") != "ocr" and "\ufffd" not in text
         and not el.get("scrollable")
     ]
+    spoken = [(text.casefold(), _box(el)) for _, el, text, _ in rows if text and el.get("source") != "ocr"]
     kept = []
     seen: list[tuple[str, Box]] = []
     for index, el, text, kind in rows:
@@ -163,6 +177,7 @@ def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any]
                 continue  # the caption of a field that says its own name
             if el.get("source") == "ocr" and (
                 any(_covers(outer, box) for outer in published)
+                or _retold(text, box, spoken)
                 or not any(ch.isalnum() and ch not in "0O" for ch in text)  # drawn dots and lines
             ):
                 continue  # a second reading of what the app says itself

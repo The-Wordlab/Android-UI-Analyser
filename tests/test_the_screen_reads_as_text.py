@@ -166,3 +166,17 @@ def test_a_short_id_finds_one_element_and_a_wrong_long_one_is_never_corrected(tm
     assert store.expand("el:abcdef1") == full
     assert store.expand("el:abcde") == "el:abcde"  # too short to mean anything
     assert store.expand(full[:-1] + "0") == full[:-1] + "0"
+
+
+def test_a_picture_line_across_several_controls_is_kept_only_when_it_says_more() -> None:
+    def shown(line: str) -> bool:
+        text = render_text(screen(
+            el("aaaa1111", "CheckBox", (10, 10, 60, 30), "Loud", checkable=True, checked=True),
+            el("bbbb2222", "Button", (200, 10, 260, 30), "Finish", clickable=True),
+            el("cccc3333", "Button", (10, 200, 60, 220), "Far", clickable=True),
+            el("dddd4444", "ocr", (5, 8, 265, 32), line, source="ocr"),
+        )) or ""
+        return "~" in text
+
+    assert not shown("~O Loud v Finish")
+    assert shown("Loud 3 Finish") and shown("Loud Far Finish") and shown("Loud Green Finish")
