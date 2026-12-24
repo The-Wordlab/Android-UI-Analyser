@@ -2546,7 +2546,7 @@ def open_link(
         naming the competing app rows — never leaves the caller stranded on the dialog.
         """
     target_pkg = package or prefer
-    if pin_package and not target_pkg:
+    if pin_package and not target_pkg and self.platform.pins_links:
         target_pkg = self.current_package() or self._cached_package()
     if os.environ.get("AUA_REMOTE_WORKSPACE"):
         from .mcp_remote import check_link
@@ -2555,7 +2555,14 @@ def open_link(
     step = self._step("open-link", arg=uri)
     links = self.platform.runtime_capability("app.links", self.device)
     with self._acting():
-        links.open_link(uri, package=target_pkg if pin_package else None)
+        opened = links.open_link(uri, package=target_pkg if pin_package else None)
+    if opened is not None:
+        # The runtime waited for the destination itself, and no app chooser is involved.
+        self._record_action_safe(step)
+        return self._observe(
+            ActionResult(ok=True, action="open-link", detail=opened.detail),
+            observe and opened.observe, with_image,
+        )
     time.sleep(0.35)  # chooser / activity settle
     detail = uri if not target_pkg else f"{uri} → {target_pkg}"
     if self._is_chooser():

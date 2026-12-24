@@ -2491,11 +2491,44 @@ def key(
     with self._acting(
         f"key:{name}", capture_pre_action=not (_hierarchy_settle or defer), prefetch=not defer,
     ):
-        _input_runtime(self).press(candidate)
+        ran = _input_runtime(self).press(candidate)
     self._record_action_safe(step)
     return self._observe(
-        ActionResult(ok=True, action="key", detail=candidate), observe, with_image,
+        ActionResult(ok=True, action="key", detail=ran or candidate), observe, with_image,
         defer_until=defer,
+    )
+
+
+def menu_find(self: Engine, words: str) -> dict[str, Any]:
+    """Menu commands of the current app that match ``words``. Nothing runs."""
+    menus = self.platform.runtime_capability("app.menu", self.device).find_menu(words)
+    return {"ok": True, "action": "menu-find", "count": len(menus), "items": menus[:40]}
+
+
+def menu(
+    self: Engine,
+    path: str,
+    *,
+    allow_destructive: bool = False,
+    observe: bool = True,
+    with_image: bool | str | None = None,
+    _await_arrival: bool = False,
+) -> ActionResult:
+    """Run one command of the current app's menu bar and return the settled screen."""
+    if not isinstance(path, str) or not path.strip():
+        raise UsageError("name a menu command, for example 'File > Export…'")
+    runtime = self.platform.runtime_capability("app.menu", self.device)
+    self._step("menu", arg=path)
+    defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    try:
+        with self._acting(f"menu:{path}", capture_pre_action=not defer, prefetch=not defer):
+            ran = runtime.run_menu(path, allow_destructive=allow_destructive)
+    except InterruptedInputError as exc:
+        if observe:
+            _attach_interrupted_observation(self, exc)
+        raise
+    return self._observe(
+        ActionResult(ok=True, action="menu", detail=ran), observe, with_image, defer_until=defer,
     )
 
 

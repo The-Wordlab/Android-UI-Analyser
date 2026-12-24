@@ -1,0 +1,164 @@
+"""Read one app window through Accessibility, in the shape Peekaboo reports it.
+
+Each element keeps its live reference, so an action reaches exactly what was observed.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from .. import read_budget
+from ..errors import DeviceError
+from .macos_ax import MacAccessError
+from .macos_host import MacHost, Rect
+
+_READ = (
+    "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXIdentifier",
+    "AXRoleDescription", "AXEnabled", "AXFocused", "AXSelected", "AXPosition", "AXSize",
+    "AXHelp", "AXChildren",
+)
+_PRESSED = frozenset({
+    "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink",
+    "AXDisclosureTriangle", "AXIncrementor", "AXSlider", "AXComboBox", "AXTextField", "AXTextArea",
+    "AXColorWell", "AXSwitch", "AXToggle", "AXMenuItem", "AXTab",
+})
+# Asking what an element can do costs a call, so only ask roles that vary between apps.
+_ASK = frozenset({"AXGroup", "AXImage", "AXCell", "AXStaticText", "AXUnknown"})
+_LISTS = frozenset({"AXOutline", "AXTable"})
+_MAX_NODES = 4_000
+_MAX_SECONDS = 1.5
+_MAX_TEXT = 4_000
+
+
+@dataclass
+class WindowRead:
+    pid: int
+    window: Any
+    root: Any
+    window_id: int | None
+    rect: Rect
+    title: str
+    sheet: bool
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+    refs: dict[str, Any] = field(default_factory=dict)
+    partial: bool = False
+
+
+class WindowReader:
+    def __init__(self, host: MacHost) -> None:
+        self._host = host
+
+    def windows(self, pid: int) -> list[Any]:
+        host = self._host
+        return [
+            window for window in host.get(host.application(pid), "AXWindows") or ()
+            if host.get(window, "AXRole") == "AXWindow"
+        ]
+
+    def main_window(self, pid: int) -> Any:
+        """The window the app itself would act on: focused, main, then the first one."""
+        host = self._host
+        app = host.application(pid)
+        for name in ("AXFocusedWindow", "AXMainWindow"):
+            window = host.get(app, name)
+            if window is not None and host.get(window, "AXRole") == "AXWindow":
+                return window
+        standard = self.windows(pid)
+        return next(
+            (w for w in standard if host.get(w, "AXSubrole") == "AXStandardWindow"),
+            standard[0] if standard else None,
+        )
+
+    def read(self, pid: int, window: Any = None) -> WindowRead:
+        host = self._host
+        window = self.main_window(pid) if window is None else window
+        rect = None if window is None else host.box(window)
+        if window is None or rect is None:
+            raise DeviceError(
+                "The app has no open window.", code="macos_no_window",
+                hint="Open one, for example `aua --platform macos key-and-analyze new-window`.",
+            )
+        root, sheet = window, False
+        while found := [c for c in host.children(root) if host.get(c, "AXRole") == "AXSheet"]:
+            root, sheet = found[-1], True
+            rect = host.box(root) or rect
+        result = WindowRead(
+            pid, window, root, host.window_id(root), rect,
+            str(host.get(window, "AXTitle") or ""), sheet,
+        )
+        self._collect(result)
+        return result
+
+    def _collect(self, result: WindowRead) -> None:
+        host = self._host
+        budget = read_budget.current()
+        end = time.monotonic() + (min(_MAX_SECONDS, budget.remaining()) if budget else _MAX_SECONDS)
+        pending = [result.root]
+        while pending:
+            if budget:
+                budget.check()
+            if len(result.nodes) >= _MAX_NODES or time.monotonic() > end:
+                result.partial = True
+                return
+            element = pending.pop()
+            try:
+                values = dict(zip(_READ, host.attrs(element, _READ), strict=True))
+            except MacAccessError:
+                continue  # Gone since its parent was read.
+            children = values["AXChildren"]
+            if values["AXRole"] in _LISTS:
+                # A long list holds thousands of rows. Read those on show.
+                shown = host.get(element, "AXVisibleRows")
+                if shown:
+                    header = host.get(element, "AXHeader")
+                    children = [*([header] if header is not None else []), *shown]
+            pending.extend(reversed(list(children or ())))
+            if (node := self._node(element, values, len(result.nodes))) is not None:
+                result.nodes.append(node)
+                result.refs[node["id"]] = element
+
+    def _node(self, element: Any, values: dict[str, Any], index: int) -> dict[str, Any] | None:
+        host = self._host
+        role = str(values["AXRole"] or "")
+        box = host.rect(values["AXPosition"], values["AXSize"])
+        if not role or box is None:
+            return None
+        title, description = _words(values["AXTitle"]), _words(values["AXDescription"])
+        kind, value = _words(values["AXRoleDescription"]), _words(values["AXValue"])
+        subrole = str(values["AXSubrole"] or "")
+        text = value if role in {"AXStaticText", "AXTextField", "AXTextArea", "AXLink"} else None
+        node: dict[str, Any] = {
+            "id": f"ax_{index}", "ax_role": role, "role": role.removeprefix("AX").lower(),
+            "label": title or description or (text if role == "AXStaticText" else None) or kind,
+            "role_description": kind, "description": description, "value": value,
+            "identifier": _words(values["AXIdentifier"]), "help": _words(values["AXHelp"]),
+            "is_enabled": values["AXEnabled"] is not False,
+            "is_focused": values["AXFocused"] is True,
+            "is_actionable": values["AXEnabled"] is not False and (
+                role in _PRESSED or (role in _ASK and "AXPress" in host.actions(element))
+            ),
+            "bounds": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
+        }
+        if subrole:
+            node["ax_subrole"] = subrole
+        if values["AXSelected"] is not None:
+            node["is_selected"] = values["AXSelected"] is True
+        return node
+
+
+def _words(value: Any) -> str | None:
+    if value is None or isinstance(value, (bytes, bytearray)):
+        return None
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if not isinstance(value, (str, int, float)):
+        return None
+    text = str(value).strip()
+    return text[:_MAX_TEXT] or None
+
+
+__all__ = ["WindowRead", "WindowReader"]

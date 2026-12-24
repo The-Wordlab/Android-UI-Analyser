@@ -854,6 +854,8 @@ def app(
 ) -> ActionResult:
     device = self.device
     a = action.lower()
+    if package and a in ("launch", "stop", "kill", "force-stop") and self.platform.supports("app.directory"):
+        package = self.platform.runtime_capability("app.directory", device).find_app(package)
     if a in ("foreground", "current"):
         tree = self.platform.runtime_capability("ui.tree", device)
         info = AppContext.coerce(tree.current_app())
@@ -1117,6 +1119,27 @@ def app(
     raise UsageError(
         f"unknown app action '{action}'",
         hint="foreground|launch|stop|kill|clear|grant|uninstall|current",
+    )
+
+
+def app_list(self: Engine, query: str | None = None) -> dict[str, Any]:
+    """Running apps and their windows, or running and installed apps that ``query`` names."""
+    directory = self.platform.runtime_capability("app.directory", self.device)
+    return {"ok": True, "action": "app-list", **directory.list_apps(query)}
+
+
+def app_window(
+    self: Engine, title: str, *, observe: bool = True, with_image: bool | str | None = None,
+) -> ActionResult:
+    """Work in the window whose title matches, whichever app owns it."""
+    if not str(title or "").strip():
+        raise UsageError("name part of a window title")
+    directory = self.platform.runtime_capability("app.directory", self.device)
+    self._step("app-window", arg=title)
+    with self._acting():
+        chosen = directory.select_window(title)
+    return self._observe(
+        ActionResult(ok=True, action="app-window", detail=chosen), observe, with_image
     )
 
 

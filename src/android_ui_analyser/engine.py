@@ -41,7 +41,7 @@ from . import (
     engine_waits,
     engine_walk,
 )
-from .config import Config
+from .config import Config, OutputCfg
 from .engine_apps import (
     _install_versions_differ,  # noqa: F401  (re-exported: imported from here by tests or sibling modules)
 )
@@ -203,6 +203,8 @@ class Engine:
         self._default_with_image: bool | str | None = (
             config.output.with_image if config.output.with_image else None
         )
+        # A loaded configuration names every field, so only a changed value shows intent.
+        self._with_image_unset = config.output.with_image is OutputCfg().with_image
         self._capture: Any = None  # CaptureBuffer | None — set by capture_start
         # Capture auto-start happens on the persistent server's background initializer. Lifecycle
         # commands can arrive on the socket while that initializer is still creating its
@@ -2291,7 +2293,10 @@ class Engine:
         self._action_observation_baseline = None
         # Pixel fingerprint for settle-then-observe: must be taken BEFORE the gesture.
         self._pre_action_sig = None
-        if capture_pre_action and self.platform.supports("ui.tree"):
+        if (
+            capture_pre_action and self.platform.supports("ui.tree")
+            and not self.platform.settles_by_tree()
+        ):
             with contextlib.suppress(Exception):
                 from . import imaging
 
@@ -2543,6 +2548,8 @@ class Engine:
     scroll_to = engine_actions.scroll_to
     key = engine_actions.key
     back_gesture = engine_actions.back_gesture
+    menu = engine_actions.menu
+    menu_find = engine_actions.menu_find
     hide_keyboard = engine_actions.hide_keyboard
     _ime_shown = engine_actions._ime_shown
     paste = engine_actions.paste
@@ -2793,6 +2800,8 @@ class Engine:
     prefs_write = engine_apps.prefs_write
     app = engine_apps.app
     app_status = engine_apps.app_status
+    app_list = engine_apps.app_list
+    app_window = engine_apps.app_window
     install_app = engine_apps.install_app
     database_list = engine_apps.database_list
     database_schema = engine_apps.database_schema

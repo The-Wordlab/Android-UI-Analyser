@@ -14,6 +14,7 @@ import time
 from abc import ABC
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Any
 
 from ..errors import DeviceError
@@ -21,6 +22,14 @@ from ..providers.base import Bounds, ScreenImage
 from ..read_budget import ReadBudget
 from ..schema import AppContext, Element, MatchMode, ShellResult
 from .geometry import DisplayGeometry
+
+
+@dataclass(frozen=True)
+class Opened:
+    """Where ``open_link`` arrived. ``observe`` is false when the place is not for agents to read."""
+
+    detail: str
+    observe: bool = True
 
 
 class TargetRuntime(ABC):
@@ -209,8 +218,11 @@ class TargetRuntime(ABC):
     ) -> None:
         raise DeviceError("swipe input is unsupported by this target runtime")
 
-    def press(self, key: str) -> None:
-        """Send a platform-neutral key name such as ``back``, ``home``, or ``enter``."""
+    def press(self, key: str) -> str | None:
+        """Send a platform-neutral key name such as ``back``, ``home``, or ``enter``.
+
+        A target that runs a named command for the key returns what it ran.
+        """
 
         raise DeviceError("key input is unsupported by this target runtime")
 
@@ -502,8 +514,31 @@ class TargetRuntime(ABC):
 
         raise DeviceError("permission restoration is unsupported by this target runtime")
 
-    def open_link(self, uri: str, *, package: str | None = None) -> None:
+    def open_link(self, uri: str, *, package: str | None = None) -> Opened | None:
+        """Open *uri*. A target that takes more than links returns where it went."""
         raise DeviceError("opening links is unsupported by this target runtime")
+
+    # -- desktop apps, windows and menus ------------------------------------
+
+    def find_app(self, name: str) -> str:
+        """The id of the one app that ``name`` loosely names."""
+        raise DeviceError("app search is unsupported by this target", code="unsupported_capability")
+
+    def list_apps(self, query: str | None = None) -> dict[str, Any]:
+        """Running apps with window titles, or every app that ``query`` names."""
+        raise DeviceError("app lists are unsupported by this target", code="unsupported_capability")
+
+    def select_window(self, title: str) -> str:
+        """Work in the one window whose title matches ``title``, without taking the front."""
+        raise DeviceError("window choice is unsupported by this target", code="unsupported_capability")
+
+    def find_menu(self, words: str) -> list[dict[str, Any]]:
+        """Menu commands that match ``words``, closest first. Empty words list them all."""
+        raise DeviceError("menus are unsupported by this target", code="unsupported_capability")
+
+    def run_menu(self, path: str, *, allow_destructive: bool = False) -> str:
+        """Run one command such as ``File > Export…`` and return its full path."""
+        raise DeviceError("menus are unsupported by this target", code="unsupported_capability")
 
     def query_uri_handlers(self, uri: str) -> list[str]:
         return []

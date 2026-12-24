@@ -3995,7 +3995,10 @@ def expect(
 @app.command(name="key-and-analyze", cls=AnalyzeCommand)
 def key(
     ctx: typer.Context,
-    name: str = typer.Argument(..., help="back|home|enter|recents|KEYCODE_*."),
+    name: str = typer.Argument(
+        ..., help="back|home|enter|recents|KEYCODE_*. On a Mac also copy|paste|select-all|find|"
+        "new-tab|close-tab|new-window|save|undo|reload|settings or a chord like cmd+o.",
+    ),
     observe: bool = typer.Option(
         True,
         "--observe/--no-observe",
@@ -4024,6 +4027,34 @@ def key(
             fmt,
         )
 
+    _run(ctx, go)
+
+
+@app.command(name="menu-and-analyze", cls=AnalyzeCommand)
+def menu_cmd(
+    ctx: typer.Context,
+    path: str = typer.Argument(..., metavar="ITEM", help="'File > Export…', or one loose name."),
+    find: bool = typer.Option(False, "--find", help="Only list matching commands and their keys."),
+    allow_destructive: bool = typer.Option(
+        False, "--allow-destructive", help="Permit quitting, deleting, sending or paying."
+    ),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Run a command from the Mac app's menu bar, in the background when the app allows it.
+
+    `aua --platform macos menu-and-analyze "File > Export…"` ignores case and dots, and a
+    unique beginning is enough. `--find export` searches without running anything.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        if find:
+            _emit(_route(engine, "menu_find", words=path), fmt)
+            return
+        _emit(_route(
+            engine, "menu", path=path, allow_destructive=allow_destructive, observe=observe,
+            with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
+        ), fmt)
     _run(ctx, go)
 
 
@@ -4195,7 +4226,10 @@ def hide_keyboard(
 @app.command(name="open-and-analyze", cls=AnalyzeCommand)
 def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
     ctx: typer.Context,
-    uri: str = typer.Argument(..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome."),
+    uri: str = typer.Argument(
+        ..., help="Deeplink URI, or an HTTP(S) URL with --platform chrome. On a Mac also a file or "
+        "folder path, an app name or settings:NAME.",
+    ),
     desktop_fallback: bool | None = typer.Option(
         None, "--desktop-fallback/--no-desktop-fallback", " /--background",
         help="Use existing Mac permission by default. --background requests an inactive Chrome "
@@ -6109,7 +6143,7 @@ def app_cmd(
         ...,
         metavar="ACTION",
         help="exists|status|foreground|launch-and-analyze|launch|restart-and-analyze|restart|"
-        "stop|kill|clear|grant|uninstall|current.",
+        "stop|kill|clear|grant|uninstall|current. On a Mac also list|window.",
     ),
     package: str | None = typer.Argument(
         None, metavar="[PKG]", help="Package for exists/status/launch/stop/kill/clear/grant/uninstall."
@@ -6160,6 +6194,12 @@ def app_cmd(
 
     def go(engine: Engine, fmt: OutputFormat) -> None:
         a = action.lower().replace("_", "-")
+        if a == "list":
+            _emit(_route(engine, "app_list", query=package), fmt)
+            return
+        if a == "window":
+            _emit(_route(engine, "app_window", title=package or "", observe=observe), fmt)
+            return
         if a in ("exists", "status"):
             if not package:
                 raise UsageError(

@@ -119,6 +119,8 @@ def _effective_with_image(self: Engine, with_image: bool | str | None) -> bool |
         return None
     if with_image is not None:
         return with_image
+    if self._with_image_unset and self.platform.settles_by_tree():
+        return None  # No frame is in hand here, and nobody asked for one.
     return self._default_with_image
 
 
