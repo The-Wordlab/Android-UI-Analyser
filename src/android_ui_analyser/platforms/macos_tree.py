@@ -201,6 +201,17 @@ def scroll_identity(node: dict[str, Any]) -> tuple[str, str, str] | None:
     return (role, "label", label)
 
 
+def _scroll_binding(node: dict[str, Any]) -> tuple[str, str, str] | None:
+    """What tells this container apart in its window: its name, or else its place.
+
+    A scroll area reports only the part you see, so its frame holds still while it scrolls.
+    """
+    name = scroll_identity(node)
+    if name is None and node.get("ax_role") == "AXScrollArea" and (rect := native_rect(node)):
+        return ("AXScrollArea", "place", ",".join(str(round(edge)) for edge in rect))
+    return name
+
+
 def is_secure(node: dict[str, Any]) -> bool:
     """Some apps expose AXSecureTextField as the subrole of AXTextField."""
     for key in ("ax_role", "ax_subrole", "subrole", "role", "role_description"):
@@ -351,7 +362,7 @@ def normalize(
     window = "system" if tree.get("system") else "sheet" if tree.get("sheet") else "app"
     width, height = screen_size
     nodes = [node for node in tree.get("elements") or [] if isinstance(node, dict)]
-    names = Counter(name for node in nodes if (name := scroll_identity(node)) is not None)
+    names = Counter(name for node in nodes if (name := _scroll_binding(node)) is not None)
     # The element beside the frame the app reported for it.
     collected: list[tuple[Element, Bounds]] = []
     for node in nodes:
@@ -363,7 +374,7 @@ def normalize(
             continue
         # A container's place in this flat tree is only guessed from geometry, which moves with
         # its content. A name no other container in the window has identifies it instead.
-        name = scroll_identity(node)
+        name = _scroll_binding(node)
         binding = "|".join(name) if name is not None and names[name] == 1 else None
         item = _element(node, bounds, window, binding=binding)
         if item is not None:

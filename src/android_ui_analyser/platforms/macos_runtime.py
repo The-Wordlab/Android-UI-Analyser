@@ -1026,7 +1026,7 @@ class MacRuntime(TargetRuntime):
                     return ScrollStep(False, evidence="container-unverified", box=box), after, now, None
                 step = ScrollStep(True, 0, "content-turnover", box)
                 break
-            edge = macos_scroll.at_edge(now, window, direction)
+            edge = macos_scroll.at_edge(now, window, direction, after.elements)
             step = ScrollStep(False, evidence="scroll-edge" if edge else None, box=box)
         return step, after, now, edge
 

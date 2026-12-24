@@ -183,7 +183,10 @@ def descriptors(elements: list[Element]) -> list[str]:
             anchor = subtree_labels(el)
         if el.scrollable:
             anchor = _label(el.content_desc)
-        if not label and not el.resource_id and not children.get(el.id) and not _editable(el):
+        if (
+            not label and not el.resource_id and not children.get(el.id) and not _editable(el)
+            and not (el.scrollable and el.runtime_binding)  # the target names this one itself
+        ):
             # Opaque controls have only the visual/geometry evidence the perception layer
             # supplied. These conservative fallbacks can expire on rendering changes.
             from .identity import base_stable_key, stable_key

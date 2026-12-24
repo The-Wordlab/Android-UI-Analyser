@@ -226,6 +226,7 @@ Known limits:
   of the list in others. Read `dy` and `skipped` rather than counting steps.
 - A list whose app takes none of the ways above cannot be scrolled in the background. The result
   is `movement-unverified`.
+- Peekaboo lists about the first 250 rows of a table. `read-list` cannot see rows after those yet.
 - Peekaboo keeps its window pictures in `~/.peekaboo/snapshots`. After reading private
   windows, remove them with `peekaboo clean --all-snapshots` when no other agent uses the Mac.
 - Some apps ignore keyboard shortcuts while they are in the background (TextEdit ignores `cmd+w`).

@@ -34,6 +34,8 @@ notes, so you can check for a newer version — and read what changed — withou
   then sends a wheel gesture to that window, or Page Up and Page Down when the keyboard focus makes
   that safe. Movement is measured from rows seen before and after, and a list that did not move is
   reported as `movement-unverified`, not as its end.
+- A long page of text in a Mac app reports how far it scrolled and whether it is at its end.
+- `read-list` reads tables that show their text in fields, with each row once.
 - Element ids of Mac apps work in the next command. Before, each command started a new set, so
   `--from el:…` failed right after `session start` returned the id. A named list now keeps its id
   while it scrolls.

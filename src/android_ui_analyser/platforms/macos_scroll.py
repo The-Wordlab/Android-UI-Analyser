@@ -151,7 +151,33 @@ def _rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> dict[tuple[Any, ...]
     return {key: place for key, place in places.items() if seen[key] == 1}
 
 
+_FIELD_ROLES = frozenset({"AXTextField", "AXTextArea"})
 _FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{1,23}")
+
+
+def _content(panel: Panel, nodes: Sequence[dict[str, Any]]) -> tuple[Any, Rect] | None:
+    """The one item that fills this container and is longer than it, such as a page of text.
+
+    The app reports its whole frame, which slides under the container and so tells where it is.
+    """
+    left, top, right, bottom = panel.frame
+    long = [
+        (node, rect)
+        for node in nodes
+        if node is not panel.node
+        and node.get("ax_role") not in CHROME_ROLES
+        and (rect := native_rect(node)) is not None
+        and left - _BAR_REACH <= rect[0]
+        and rect[2] <= right + _BAR_REACH
+        and rect[2] - rect[0] >= 0.6 * (right - left)
+        and rect[3] - rect[1] > bottom - top + _JITTER
+        and rect[1] < bottom
+        and rect[3] > top
+    ]
+    if len(long) != 1:
+        return None
+    node, rect = long[0]
+    return (node.get("ax_role"), node.get("identifier")), rect
 
 
 def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
@@ -163,12 +189,29 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
     left, top, right, bottom = panel.frame
     width = right - left
     items: list[tuple[Rect, dict[str, Any]]] = []
+    # Tables often show the text of a row in a field. A field outside every row is a composer.
+    lines = [
+        rect
+        for node in nodes
+        if node.get("ax_role") == "AXRow" and (rect := native_rect(node)) is not None
+    ]
+
+    def in_row(rect: Rect) -> bool:
+        return any(
+            line[0] - _JITTER <= rect[0]
+            and line[1] - _JITTER <= rect[1]
+            and rect[2] <= line[2] + _JITTER
+            and rect[3] <= line[3] + _JITTER
+            for line in lines
+        )
+
     for node in nodes:
         rect = native_rect(node)
         if (
             rect is None
             or node is panel.node
-            or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES | {"AXTextField", "AXTextArea"}
+            or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES
+            or (node.get("ax_role") in _FIELD_ROLES and not in_row(rect))
             or rect[0] < left - _BAR_REACH
             or rect[2] > right + _BAR_REACH
             or not top - _JITTER <= (rect[1] + rect[3]) / 2 <= bottom + _JITTER
@@ -188,10 +231,19 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
         for rect, part in items[index:]:
             if rect[1] >= cover[3] - _JITTER:
                 break
-            if rect[3] <= cover[3] + _JITTER and (rect == cover or not part.get("is_actionable")):
+            if rect[3] <= cover[3] + _JITTER and (
+                rect == cover
+                or not part.get("is_actionable")
+                or part.get("ax_role") in _FIELD_ROLES
+            ):
                 parts.append((rect, part))
         while index < len(items) and items[index][0] == cover:
             index += 1
+        if node.get("ax_role") == "AXRow":
+            # Its cells are its parts, not more rows.
+            own = {id(part) for _, part in parts}
+            while index < len(items) and id(items[index][1]) in own:
+                index += 1
         text = _spoken(node)
         fields = tuple(
             (name, said)
@@ -241,6 +293,15 @@ def travelled(
             return typical
         if len(moving) == 1 and sum(_shown(before, old[key]) for key in shared) == 1:
             return typical
+    if not horizontal:
+        page, page_now = _content(before, before_nodes), _content(after, after_nodes)
+        if page is not None and page_now is not None and page[0] == page_now[0]:
+            same_length = abs(
+                (page[1][3] - page[1][1]) - (page_now[1][3] - page_now[1][1])
+            ) <= _JITTER
+            shift = page_now[1][1] - page[1][1]
+            if same_length and abs(shift) > _JITTER:
+                return shift
     size = before.frame[axis + 2] - before.frame[axis]
     resized = abs(size - (after.frame[axis + 2] - after.frame[axis])) > _JITTER
     if resized or before.frame == before.visible:
@@ -261,14 +322,21 @@ def turned_over(
     return len(old - new) >= 2 and len(new - old) >= 2
 
 
-def at_edge(panel: Panel, window: Rect, direction: str) -> bool | None:
+def at_edge(
+    panel: Panel, window: Rect, direction: str, nodes: Sequence[dict[str, Any]] = ()
+) -> bool | None:
     """Is there nothing more this way? None when the container shows only its own window.
 
     ``direction`` is the finger's: ``up`` asks for later items. The far end must stick out of
     the window, or the frame may be a plain viewport that always fits.
     """
     if panel.role == "AXScrollArea":
-        return None
+        page = _content(panel, nodes)
+        if page is None or direction in ("left", "right"):
+            return None
+        if direction == "up":
+            return page[1][3] <= panel.frame[3] + _JITTER
+        return page[1][1] >= panel.frame[1] - _JITTER
     low, high = (0, 2) if direction in ("left", "right") else (1, 3)
     before_window = panel.frame[low] < window[low] - _JITTER
     after_window = panel.frame[high] > window[high] + _JITTER
