@@ -65,6 +65,7 @@ class _Page:
         inside = itertools.takewhile(lambda node: node["depth"] > page["depth"], read.nodes[at + 1 :])
         self.nodes = [node for node in inside if node["ax_role"] in _WORDS]
         self.elements = [read.refs[node["id"]] for node in self.nodes]
+        self.marks: dict[int, float] = {}
 
     @classmethod
     def read(cls, host: MacHost, pid: int, window: Any) -> _Page | None:
@@ -93,6 +94,16 @@ class _Page:
         time.sleep(0.05)
         self._host.touch(self._pid, self._host.pages[self._pid])  # a covered page has not reported it yet
         return True
+
+    def mark(self, places: list[tuple[int, float] | None]) -> None:
+        """Remember where some of the parts in view stand, to measure the next move."""
+        seen = [i for i, found in enumerate(places) if found is not None and found[0] == 0]
+        self.marks = {i: found[1] for i in seen[:: max(1, len(seen) // 8)] if (found := places[i]) is not None}
+
+    def travelled(self) -> float:
+        """How far the page moved. Headers and side bars that stay in place do not count."""
+        now = {i: self.place(self.elements[i]) for i in self.marks}
+        return max((abs(found[1] - self.marks[i]) for i, found in now.items() if found is not None), default=0.0)
 
     def in_view(self, element: Any) -> bool:
         found = self.place(element)
@@ -139,16 +150,14 @@ def reveal(
 
 
 def _to_end(page: _Page, *, later: bool) -> bool:
-    side, tried = 1 if later else -1, 0
-    for element in page.elements[::-1] if later else page.elements:
-        found = page.place(element)
-        if found is None or found[0] != side:
-            continue  # in view already, such as a header that stays while the page moves
-        if page.show(element) and page.in_view(element):
+    places = [page.place(element) for element in page.elements]
+    page.mark(places)
+    ahead = [i for i, found in enumerate(places) if found is not None and found[0] == (1 if later else -1)]
+    for index in (ahead[::-1] if later else ahead)[:_TRIES]:
+        element = page.elements[index]
+        # Pages begin and end with parts nobody sees, so the move counts, not what came into view.
+        if page.show(element) and (page.travelled() > 2 or (not page.marks and page.in_view(element))):
             return True
-        tried += 1
-        if tried >= _TRIES:
-            break
     return False
 
 
@@ -175,31 +184,32 @@ def scroll_page(host: MacHost, pid: int, window: Any, *, later: bool) -> bool | 
         rest.reverse()
     if not rest:
         return False
-    marks = {i: found[1] for i in seen[:: max(1, len(seen) // 8)] if (found := places[i]) is not None}
-
-    def travelled() -> float:
-        """How far the page moved. Headers and side bars that stay in place do not count."""
-        now = {i: page.place(page.elements[i]) for i in marks}
-        return max((abs(found[1] - marks[i]) for i, found in now.items() if found is not None), default=0.0)
-
-    moved = False
+    page.mark(places)
+    moved = shown = False
     # About half as many parts as are in view now, so that one step shows about one new page.
     stride = max(1, _run(seen, rest[0], later) // 2)
     for index in rest[stride - 1 :: stride][:_TRIES] or rest[-1:]:
         if not page.show(page.elements[index]):
             continue
-        if not marks:
+        shown = True
+        if not page.marks:
             if page.in_view(page.elements[index]):
                 return True
             continue
-        way = travelled()
+        way = page.travelled()
         moved = moved or way > 2
         if way >= 0.55 * page.height:
             first = page.place(page.elements[rest[0]])
             if first is not None and first[0] == -side:
                 page.show(page.elements[rest[0]])  # too far: what comes next must be in view
             return True
-    return True if moved else None
+    if moved or not shown:
+        return True if moved else None
+    # The nearest parts did not move it. They can be hidden ones, so ask some all the way to the end.
+    for index in rest[:: max(1, len(rest) // _TRIES)]:
+        if page.show(page.elements[index]) and page.travelled() > 2:
+            return True
+    return False
 
 
 def _run(seen: list[int], edge: int, later: bool) -> int:

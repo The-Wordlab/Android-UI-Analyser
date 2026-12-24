@@ -131,24 +131,33 @@ def test_a_page_goes_on_from_a_part_where_nothing_is_in_view(page: Node, host: F
 def test_a_far_part_is_reached_in_one_jump_and_a_heading_wins(page: Node, host: FakeHost) -> None:  # noqa: F811
     from android_ui_analyser.platforms.macos_page import reveal, reveal_end
 
-    link = Node("AXLink", box=(20, 60, 90, 20), AXTitle="Sources")
-    note = Node("AXStaticText", box=(20, 299, 90, 1), AXValue="More Sources here")
-    head = Node("AXHeading", box=(20, 299, 90, 1), AXTitle="Sources")
-    page.kids[:] = [link, note, head]
-    asked: list[Node] = []
+    tops = {"Skip": 40, "Sources": 60, "More Sources here": 900, "Sources, the part": 1500, "The very end": 2000}
+    roles = ["AXLink", "AXLink", "AXStaticText", "AXHeading", "AXStaticText"]
+    nodes = [Node(role, AXTitle=name) for role, name in zip(roles, tops, strict=True)]
+    nodes[3].values["AXTitle"] = "Sources"
+    page.kids[:] = nodes
+    asked: list[int] = []
+
+    def lay_out(offset: float) -> None:
+        for node, top in zip(nodes, tops.values(), strict=True):
+            y = top - offset
+            node.box = (20, 40, 90, 1) if y < 40 else (20, 299, 90, 1) if y > 280 else (20, y, 90, 20)
+        nodes[0].box = (20, nodes[0].box[1], 1, 1)  # a link nobody sees, as on many real pages
 
     def perform(node: Node, action: str) -> int:
-        asked.append(node)
-        host.late.append(lambda: setattr(node, "box", (20, 150, 90, 20)))
+        asked.append(nodes.index(node))
+        top = list(tops.values())[asked[-1]]
+        host.late.append(lambda: lay_out(max(0, min(top - 150, 1740))))
         return 0
 
+    lay_out(0)
     host.perform = perform  # type: ignore[method-assign]
-    assert reveal(host, PID, host.window, "sources", exact=False, ignore_case=True) and asked == [head]
-    assert reveal(host, PID, host.window, "Harbour", exact=False, ignore_case=True, seconds=0) is None
-    assert asked == [head] and reveal_end(host, PID, host.window, later=True) is True and asked == [head, note]
-    assert reveal_end(host, PID, host.window, later=False) is False
-    link.box = (20, 40, 90, 1)
-    assert reveal_end(host, PID, host.window, later=False) is True and asked == [head, note, link]
+    assert reveal(host, PID, host.window, "sources", exact=False, ignore_case=True) and asked == [3]
+    assert reveal_end(host, PID, host.window, later=True) is True and asked == [3, 4]
+    assert reveal_end(host, PID, host.window, later=True) is False
+    assert reveal_end(host, PID, host.window, later=False) is True and asked == [3, 4, 0]
+    assert scroll_page(host, PID, host.window, later=False) is False  # only the hidden link is left
+    assert reveal(host, PID, host.window, "Harbour", exact=False, ignore_case=True) is False
 
 
 def test_a_header_that_stays_in_place_does_not_hide_the_way_up(page: Node, host: FakeHost) -> None:  # noqa: F811
