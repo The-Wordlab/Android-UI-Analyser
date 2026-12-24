@@ -28,6 +28,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- Commands start faster on every platform. AuA builds only the command you run and no longer
+  starts `ps` some twenty times on a Mac to find its caller. A warm read of a web page fell
+  from 0.36 s to 0.19 s.
 - Mac reads and presses now run inside AuA instead of starting a helper each time. On one Mac a
   read fell from 0.8 s to 0.45 s and a tap from 2.9 s to 0.75 s, including the CLI's own
   start. Reads no longer save a picture unless you pass `--with-image`.

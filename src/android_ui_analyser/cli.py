@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from copy import copy as shallow_copy
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -12599,9 +12600,36 @@ _register_development_commands(app, _run, _route, _emit)
 _install_command_accounting(app)
 
 
+def _invoked_app(argv: list[str]) -> typer.Typer:
+    """The app with only the command that ``argv`` names, or all of it when help or doubt needs it.
+
+    Building every command takes longer than most warm requests, and one call runs one command.
+    """
+    index = 0
+    while index < len(argv) and argv[index].startswith("-"):
+        name, joined, _ = argv[index].partition("=")
+        takes_value = _STATIC_GLOBAL_OPTS.get(name)
+        if takes_value is None:
+            return app  # --help, --version, a short option or one that only the parser knows.
+        index += 2 if takes_value and not joined else 1
+    if index >= len(argv):
+        return app
+    wanted = argv[index]
+    commands = [
+        item for item in app.registered_commands
+        if (item.name or typer.main.get_command_name(getattr(item.callback, "__name__", ""))) == wanted
+    ]
+    groups = [item for item in app.registered_groups if item.name == wanted]
+    if not commands and not groups:
+        return app  # A misspelled command is answered with suggestions from the whole list.
+    one = shallow_copy(app)
+    one.registered_commands, one.registered_groups = commands, groups
+    return one
+
+
 def run() -> None:
     """Console-script entry point: tolerate misplaced global options, then dispatch."""
-    app()
+    _invoked_app(sys.argv[1:])()
 
 
 if __name__ == "__main__":  # pragma: no cover
