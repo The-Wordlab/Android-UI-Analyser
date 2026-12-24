@@ -940,3 +940,46 @@ def test_a_picture_is_read_only_where_the_tree_leaves_a_hole() -> None:
     assert not _tree_explains_screen([*toolbar, named("Canvas", 0, 20, 400, 300)], 400, 300)
     assert _tree_explains_screen([named("A long letter to a friend about the boats " * 3, 0, 20, 400, 300)], 400, 300)
     assert not _tree_explains_screen([named(None, 0, 0, 400, 300)], 400, 300)
+
+
+def test_a_list_of_thousands_of_rows_is_read_near_the_window_only(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    rows = [Node("AXStaticText", box=(20, -50_000 + 20 * i, 300, 20), AXValue=f"Line {i}") for i in range(6000)]
+    chat = Node("AXList", *rows, box=(20, -50_000, 300, 120_000), AXDescription="Lines")
+    host.window.kids = [chat, Node("AXButton", box=(20, 270, 80, 20), AXTitle="After", AXEnabled=True, actions=())]
+    asked: list[int] = []
+    plain = host.box
+    host.box = lambda node: asked.append(1) or plain(node)  # type: ignore[method-assign]
+    seen = {el.text for el in _elements(runtime, tmp_path, mac)}
+    assert {"Line 2500", "Line 2514", "After"} <= seen and "Line 0" not in seen
+    assert runtime.read_was_cut is False and len(asked) < 60
+    rows.reverse()  # newest first, bottom to top: leave nothing out
+    chat.kids = rows[:200]
+    runtime._acted()
+    assert sum(1 for node in runtime._observe().direct.nodes if node["ax_role"] == "AXStaticText") == 200
+
+
+def test_the_menu_of_an_item_is_asked_from_the_item_itself(runtime, host, tmp_path, mac, monkeypatch) -> None:  # noqa: F811
+    asked: list[str] = []
+    note = Node("AXStaticText", box=(20, 220, 200, 20), AXValue="A note", actions=("AXShowMenu",))
+    host.window.kids.append(note)
+    monkeypatch.setattr(host, "perform", lambda node, action: asked.append(action) or CANNOT_COMPLETE)
+    found = {el.text: el for el in _elements(runtime, tmp_path, mac)}
+    runtime.show_item_menu(found["A note"])  # Busy with its menu, so it cannot answer.
+    assert asked == ["AXShowMenu"] and mac.calls == []
+    with pytest.raises(UsageError):
+        runtime.show_item_menu({el.text: el for el in _elements(runtime, tmp_path, mac)}["Continue"])
+
+
+def test_a_point_without_a_control_and_a_double_click_use_auas_own_mouse(runtime, host, mac, monkeypatch) -> None:  # noqa: F811
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(runtime._tools, "mouse_click", lambda **how: sent.append(how))
+    runtime.click(300, 290)
+    runtime.double_click(60, 180)
+    assert [(s["screen"], s["clicks"], s["window_id"]) for s in sent] == [((300, 290), 1, 90), ((60, 180), 2, 90)]
+    assert mac.calls == [] and host.front_pid == USER_APP
+    runtime.click(60, 35)
+    assert host.go.presses == 1 and len(sent) == 2  # a control is pressed, not clicked
+    monkeypatch.setattr(runtime._tools, "mouse_click", lambda **how: "the window changed")
+    with pytest.raises(DeviceError) as caught:
+        runtime.double_click(60, 180)
+    assert caught.value.code == "input_not_sent"

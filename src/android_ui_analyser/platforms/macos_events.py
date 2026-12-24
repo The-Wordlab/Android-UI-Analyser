@@ -241,9 +241,14 @@ def wheel_events(lib: Any, source: Any, request: dict[str, Any]) -> list[tuple[A
 
 
 def click_events(lib: Any, source: Any, request: dict[str, Any]) -> list[tuple[Any, float]]:
-    """One left click. The leading move only tells the window where the click will be."""
+    """One left click, or two. The leading move only tells the window where the click will be."""
     events = []
-    for kind, clicks, pause in ((_MOVED, 0, 0.012), (_LEFT_DOWN, 1, 0.028), (_LEFT_UP, 1, 0.0)):
+    presses = [
+        (kind, count, pause)
+        for count in range(1, 1 + request.get("clicks", 1))
+        for kind, pause in ((_LEFT_DOWN, 0.028), (_LEFT_UP, 0.04))
+    ]
+    for kind, clicks, pause in ((_MOVED, 0, 0.012), *presses):
         event = _address(
             lib, lib.CGEventCreateMouseEvent(source, kind, Point(*request["screen"]), 0), request
         )

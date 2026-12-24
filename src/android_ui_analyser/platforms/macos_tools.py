@@ -316,8 +316,10 @@ class MacTools:
         window_id: int,
         screen: tuple[float, float],
         window: tuple[float, float],
+        clicks: int = 1,
     ) -> str | None:
-        return self._post("click", pid, window_id, screen=list(screen), window=list(window))
+        more = {"clicks": clicks} if clicks != 1 else {}
+        return self._post("click", pid, window_id, screen=list(screen), window=list(window), **more)
 
     def navigation_key(
         self,

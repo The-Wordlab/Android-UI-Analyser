@@ -31,6 +31,7 @@ _MAX_NODES = 4_000
 _MAX_SECONDS = 1.5
 _ALL_NODES = 40_000  # when a list is asked for whole
 _ALL_SECONDS = 6.0
+_MANY = 80  # rows of a list worth reading without looking for the near ones first
 _MAX_TEXT = 4_000
 
 
@@ -117,12 +118,51 @@ class WindowReader:
                 if shown:
                     header = host.get(element, "AXHeader")
                     children = [*([header] if header is not None else []), *shown]
+            elif values["AXRole"] == "AXList" and not every_row and len(children or ()) > _MANY:
+                children = self._near(list(children or ()), result.rect)
             pending.extend((child, depth + 1) for child in reversed(list(children or ())))
             node = self._node(element, values, len(result.nodes), unplaced=every_row)
             if node is not None:
                 node["depth"] = depth
                 result.nodes.append(node)
                 result.refs[node["id"]] = element
+
+    def _near(self, rows: list[Any], window: Rect) -> list[Any]:
+        """The rows of a long list that stand in the window or one window above or below it.
+
+        Some apps list every row they ever loaded. The rows follow each other from top to bottom,
+        so the few that matter are found by halving instead of asking thousands of them.
+        """
+        host = self._host
+
+        def top(index: int) -> float | None:
+            try:
+                box = host.box(rows[index])
+            except MacAccessError:
+                return None
+            return None if box is None else box[1]
+
+        def first_from(line: float) -> int | None:
+            low, high = 0, len(rows)
+            while low < high:
+                middle = (low + high) // 2
+                y = top(middle)
+                if y is None:
+                    return None
+                if y < line:
+                    low = middle + 1
+                else:
+                    high = middle
+            return low
+
+        ends = top(0), top(len(rows) - 1)
+        if None in ends or ends[0] > ends[1]:  # type: ignore[operator]
+            return rows  # Not from top to bottom, so nothing may be left out.
+        start = first_from(window[1] - window[3])
+        stop = first_from(window[1] + 2 * window[3])
+        if start is None or stop is None:
+            return rows
+        return rows[max(0, start - 3) : stop + 1]  # a tall row can begin far above
 
     def _node(
         self, element: Any, values: dict[str, Any], index: int, *, unplaced: bool = False

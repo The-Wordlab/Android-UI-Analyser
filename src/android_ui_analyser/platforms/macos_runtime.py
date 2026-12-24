@@ -901,6 +901,27 @@ class MacRuntime(TargetRuntime):
             )
         return node
 
+    def show_item_menu(self, element: Element) -> None:
+        observed = self._gesture_frame()
+        read = observed.direct
+        if read is None:
+            raise DeviceError("item menus need direct Mac access", code="unsupported_capability")
+        host = self._host()
+        # Text and rows have menus too, so this does not ask for a control that can be pressed.
+        there = [
+            read.refs[str(node["id"])] for node in observed.elements
+            if macos_tree.canonical_bounds(node, observed.geometry) == element.bounds
+            and not macos_tree.is_secure(node)
+        ]
+        with_menu = [ref for ref in there if "AXShowMenu" in host.actions(ref)]
+        if not with_menu:
+            raise UsageError("this item has no menu of its own", code="unsafe_action_target")
+        self._acted()
+        error = host.perform(with_menu[0], "AXShowMenu")
+        # An app that shows a menu is busy with it and often cannot answer.
+        if error not in (0, _CANNOT_COMPLETE):
+            raise DeviceError("The app did not open a menu for this item.", code="no_change")
+
     def adjust(self, element: Element, value: float) -> None:
         observed = self._gesture_frame()
         node = self._resolved(observed, element)
@@ -1046,6 +1067,8 @@ class MacRuntime(TargetRuntime):
             node = self._element_at(current, x, y)
             if node is not None and self._press_direct(current, node):
                 return
+            if node is None and self._mouse(self._gesture_frame(), x, y, 1):
+                return
         observed = self._input_frame(button=not extra)
         self._check_point(observed, x, y)
         node = self._element_at(observed, x, y)
@@ -1064,7 +1087,26 @@ class MacRuntime(TargetRuntime):
         self._click(x, y)
 
     def double_click(self, x: int, y: int) -> None:
-        self._click(x, y, "--double")
+        if not self._mouse(self._gesture_frame(), x, y, 2):
+            self._click(x, y, "--double")
+
+    def _mouse(self, observed: _Observation, x: int, y: int, clicks: int) -> bool:
+        """Click a point of the window without moving the pointer. False when Peekaboo must."""
+        if observed.direct is None or observed.pid is None or observed.window_id is None:
+            return False
+        self._check_point(observed, x, y)
+        point = observed.geometry.to_native((x, y))
+        self._acted()
+        refusal = self._tools.mouse_click(
+            pid=observed.pid, window_id=observed.window_id, screen=point,
+            window=(point[0] - observed.window[0], point[1] - observed.window[1]), clicks=clicks,
+        )
+        if refusal is not None:
+            raise DeviceError(
+                f"No click was sent: {refusal}", code="input_not_sent",
+                hint="Look at the window again before you retry.",
+            )
+        return True
 
     def long_click(self, x: int, y: int, duration_ms: int = 600) -> None:
         del duration_ms  # Peekaboo holds a long press for its own fixed 1.2 s

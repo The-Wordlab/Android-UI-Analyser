@@ -32,7 +32,7 @@ _FIRST_S = 1.5  # nothing was done before the first step, so little is still on 
 _WAIT_MS = 15_000
 _MOST = 25
 _HELP = (
-    "Steps: open X [in PROFILE] · tap X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
+    "Steps: open X [in PROFILE] · tap X · double-click X · right-click X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
     "menu A > B · window T · wait X · wait gone X · see X · scroll up|down|top|bottom · "
     "scroll to X · turn on|off X · pick CHOICE in X · set X to VALUE. "
     "X is a label, rid:ID or an el: id."
@@ -68,7 +68,8 @@ def parse_quick_step(line: str) -> QuickStep:
     verb, _, rest = words.partition(" ")
     verb, rest = verb.casefold(), rest.strip()
     verb = {"click": "tap", "press": "key", "input": "type", "assert": "see", "goto": "open",
-            "longpress": "hold", "long-press": "hold"}.get(verb, verb)
+            "longpress": "hold", "long-press": "hold", "doubleclick": "double-click",
+            "double-tap": "double-click", "rightclick": "right-click"}.get(verb, verb)
     if verb == "back" and not rest:
         return QuickStep("key", "back")
     if verb == "type" and rest:
@@ -95,7 +96,7 @@ def parse_quick_step(line: str) -> QuickStep:
             return QuickStep("scroll to", _plain(rest[3:]))
         if rest.casefold() in {"up", "down", "top", "bottom"}:
             return QuickStep("scroll", rest.casefold())
-    elif verb in {"open", "tap", "hold", "clear", "key", "menu", "window", "wait", "see"} and rest:
+    elif verb in {"open", "tap", "double-click", "right-click", "hold", "clear", "key", "menu", "window", "wait", "see"} and rest:
         return QuickStep(verb, _plain(rest))
     raise UsageError(f"cannot read the step {words!r}", hint=_HELP)
 
@@ -179,6 +180,14 @@ def _switch(self: Engine, name: str, wanted: bool, patience: float) -> None:
         time.sleep(0.1)
 
 
+def _right_click(self: Engine, name: str, patience: float) -> None:
+    """Open the menu of one item. What it holds is on the next screen, ready to be tapped."""
+    menus = self.platform.runtime_capability("ui.item_menu", self.device)
+    seen = _until_found(lambda: _look(self, name), patience)
+    with self._acting("right-click"):
+        menus.show_item_menu(seen)
+
+
 def _pick(self: Engine, choice: str, control: str, patience: float) -> None:
     if self.platform.supports("ui.select"):
         _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
@@ -221,6 +230,10 @@ def _run(self: Engine, step: QuickStep, *, allow_destructive: bool, patience: fl
         self.open_link(what, observe=False, **where)
     elif verb == "tap":
         _until_found(lambda: self.tap(**_named(what), observe=False), patience)
+    elif verb == "double-click":
+        _until_found(lambda: self.double_tap(**_named(what), observe=False), patience)
+    elif verb == "right-click":
+        _right_click(self, what, patience)
     elif verb == "hold":
         _until_found(lambda: self.long_press(**_named(what), observe=False), patience)
     elif verb == "type":

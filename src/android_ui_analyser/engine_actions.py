@@ -457,7 +457,7 @@ def _target(
         shown = self._read_cache()
         # A verb that needs something tappable may break a tie on clickability.
         found = self.resolve_selector(
-            **named, prefer_clickable=verb in ("tap", "long-press", "upload")
+            **named, prefer_clickable=verb in ("tap", "double-tap", "long-press", "upload")
         )
         self._note_screen_moved(shown, self._last_analyze_result)
         return found

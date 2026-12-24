@@ -59,6 +59,7 @@ class MacPlatform(PlatformAdapter):
             "ui.files",
             "ui.save_file",
             "ui.input",
+            "ui.item_menu",
             "ui.list_rows",
             "ui.mouse_click",
             "ui.page_access",
