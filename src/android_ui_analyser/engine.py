@@ -2521,6 +2521,7 @@ class Engine:
     _acting_target = engine_actions._acting_target
     _tap_point = engine_actions._tap_point
     set_files = engine_actions.set_files
+    save_as = engine_actions.save_as
     select_option = engine_actions.select_option
     tap = engine_actions.tap
     tap_point = engine_actions.tap_point

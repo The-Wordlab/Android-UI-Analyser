@@ -146,9 +146,29 @@ MCP `upload_and_analyze` with `files` does the same. `pick-file` is another name
   front back. The result says so and for how long.
 - AuA compares the selection with the requested files by full path. It presses Open only when
   they match exactly. `macos_file_refused` means the app wants another type or a single file.
-- Save windows are not supported.
+- Save windows take `save-as` instead.
 
 A tap on a sidebar or file row in an Open window selects that row through Accessibility.
+
+## Save under an exact path
+
+Run the app's own command first, then name the file:
+
+```bash
+aua --platform macos menu-and-analyze "File > Save As"
+aua --platform macos save-as /Users/me/Documents/plan.txt      # MCP save_as_and_analyze
+```
+
+AuA brings the Save window to that folder, sets the name, proves both and presses Save once.
+Then it checks the file on disk. The result says so if the app picked another name, for example
+by adding its own extension.
+
+- An existing file is refused before the window is touched. With the user's approval pass
+  `--allow-destructive`. AuA then confirms "Replace" only for that exact file, and only when the
+  Save window shows the folder's files. Expand a small Save window with the arrow beside the name.
+- Any other question from the app returns `macos_save_question` with the screen. Answer it with
+  one tap. Nothing is saved until then.
+- `macos_save_unproven` means that AuA could not confirm the folder and did not save.
 
 ## Sheets and macOS prompts
 
@@ -188,7 +208,8 @@ AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
 | Pick files in an Open window | yes |
 | Find, open, launch and quit apps, choose windows | yes |
 | Menu commands and shortcuts by meaning | yes |
-| Save windows, page text in a browser without the extension | not yet |
+| Save under an exact path in a Save window | yes |
+| Page text in a browser without the extension | not yet |
 | Install apps, clear app data, grant privacy permissions | no: macOS allows none of these from a script |
 | Logs, screen recording, network control, location, virtual targets | no |
 

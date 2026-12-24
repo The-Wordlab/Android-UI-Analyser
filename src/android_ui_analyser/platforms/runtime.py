@@ -151,6 +151,14 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("file selection is unsupported by this target", code="unsupported_capability")
 
+    def save_file(self, path: str, *, overwrite: bool = False) -> dict[str, Any]:
+        """Save under ``path`` through the app's open Save window.
+
+        Return ``saved`` and the real ``path``, both checked on disk. A file that exists already
+        is replaced only with ``overwrite``.
+        """
+        raise DeviceError("saving is unsupported by this target", code="unsupported_capability")
+
     def select_option(
         self, element: Element, *, value: str | None = None, label: str | None = None
     ) -> str:

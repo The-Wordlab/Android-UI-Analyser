@@ -3203,6 +3203,29 @@ def upload_cmd(
     _run(ctx, go)
 
 
+@app.command(name="save-as", cls=AnalyzeCommand)
+def save_as_cmd(
+    ctx: typer.Context,
+    path: str = typer.Argument(..., metavar="PATH", help="Full path of the file to write."),
+    allow_destructive: bool = typer.Option(
+        False, "--allow-destructive", help="Permit replacing a file that is there already."
+    ),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Save under an exact path in a Mac app's open Save window, and check the file on disk.
+
+    Run the app's own command first, for example `menu-and-analyze "File > Save As"`.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        _emit(_route(
+            engine, "save_as", path=os.path.expanduser(path), allow_destructive=allow_destructive,
+            observe=observe, with_image=_annotate_arg(with_image),
+            **({"_await_arrival": True} if _UNTIL is not None else {}),
+        ), fmt)
+    _run(ctx, go)
+
+
 @app.command(name="select-option")
 def select_option_cmd(
     ctx: typer.Context,

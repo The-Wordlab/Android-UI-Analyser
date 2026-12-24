@@ -1049,6 +1049,9 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             result = engine.app(**args)
             return _result_ok(result.model_dump(mode="json"))
 
+        elif cmd == "save_as":
+            return _result_ok(engine.save_as(**args).model_dump(mode="json"))
+
         elif cmd == "app_list":
             return _result_ok(engine.app_list(**args))
 

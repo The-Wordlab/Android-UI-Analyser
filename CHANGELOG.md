@@ -22,6 +22,9 @@ notes, so you can check for a newer version — and read what changed — withou
   `--allow-destructive`.
 - List Mac apps and windows with `app list` and work in one window with `app window TITLE`.
 - Flows accept `menu` and `window` steps, and can start by opening their app.
+- Save under an exact path with `aua --platform macos save-as /abs/plan.txt` in an app's Save
+  window. AuA checks the file on disk and replaces an existing one only with
+  `--allow-destructive`.
 
 ### Changed
 

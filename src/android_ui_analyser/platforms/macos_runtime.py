@@ -34,6 +34,7 @@ from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
+from .macos_save import SavePanel
 from .macos_tools import MacTools, process_id
 from .runtime import Opened, TargetRuntime
 
@@ -844,6 +845,12 @@ class MacRuntime(TargetRuntime):
         pid = self._pid(self._target_app())
         self._acted()
         return FilePanel(self._host(), pid).choose(files)
+
+    def save_file(self, path: str, *, overwrite: bool = False) -> dict[str, Any]:
+        """Save through the Save window that the app shows already."""
+        pid = self._pid(self._target_app())
+        self._acted()
+        return SavePanel(self._host(), pid).save(path, overwrite=overwrite)
 
     def _click(self, x: int, y: int, *extra: str) -> None:
         current = self._current()

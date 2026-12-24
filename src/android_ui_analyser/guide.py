@@ -1874,7 +1874,8 @@ def render_markdown(*, brief: bool = False) -> str:
         "menus. A chord such as `cmd+shift+n` works too.",
         "- Choose a window: `app list` shows running apps and titles, `app window \"Budget\"` works in "
         "that one from then on.",
-        "- Choose a file in an open file window: `pick-file /abs/a.png` (MCP `upload_and_analyze`).",
+        "- Choose a file in an open file window: `pick-file /abs/a.png` (MCP `upload_and_analyze`). "
+        "In a Save window: `save-as /abs/plan.txt` (MCP `save_as_and_analyze`).",
         "- Several steps in one call: `flow run --yaml` with `open_link`, `menu`, `key`, `window`, "
         "`tap`, `input` and `assert_visible` steps. It stops at the first step that fails and names it.",
         "- MCP: `open_link_and_analyze`, `menu_and_analyze`, `menu_find`, `key_and_analyze`, "

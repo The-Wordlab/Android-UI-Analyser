@@ -342,6 +342,7 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "tap": "tap_and_analyze",
     "input": "input_and_analyze",
     "set_files": "upload_and_analyze",
+    "save_as": "save_as_and_analyze",
     "swipe": "swipe_and_analyze",
     "key": "key_and_analyze",
     "back_gesture": "back_gesture_and_analyze",
@@ -1475,6 +1476,25 @@ def _tool_definitions() -> list[types.Tool]:
                     "with_image": _WITH_IMAGE_PROP,
                 },
                 "required": ["files"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
+            name="save_as",
+            description="Save under an exact path in a Mac app's open Save window and check the "
+            "file on disk. Run the app's Save As or Export command first.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "allow_destructive": {
+                        "type": "boolean", "default": False,
+                        "description": "Permit replacing a file that is there already.",
+                    },
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["path"],
                 "additionalProperties": False,
             },
         ),
@@ -4106,7 +4126,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
 
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
-    await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files", "menu"} and bool(args.get("until"))
+    await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files", "save_as", "menu"} and bool(args.get("until"))
     if internal_name in {"scroll", "scroll_to"} and "id" in args:
         anchor = args["id"]
         if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
@@ -4432,6 +4452,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
         return _dump(engine.set_files(
             _ordinal(args.get("id")), files=args["files"], point=args.get("point"),
             selector=_selector_from_args(args),
+            observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
+        ))
+    if name == "save_as":
+        return _dump(engine.save_as(
+            args["path"], allow_destructive=args.get("allow_destructive", False),
             observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
         ))
     if name == "select_option":

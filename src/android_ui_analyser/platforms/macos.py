@@ -51,6 +51,7 @@ class MacPlatform(PlatformAdapter):
             "app.menu",
             "device.clipboard",
             "ui.files",
+            "ui.save_file",
             "ui.input",
             "ui.read_deadline",
             "ui.screenshot",

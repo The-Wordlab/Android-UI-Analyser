@@ -43,18 +43,20 @@ def _too_large() -> DeviceError:
 class FilePanel:
     """The single Open window of one process."""
 
+    kind = OPEN_PANEL
+    missing = "The app has no file window open."
+    advice = "Press the app's own Open or Upload button first, then name the file."
+
     def __init__(self, access: MacHost, pid: int) -> None:
         self._ax = access
         self._pid = pid
         found = self._open_panels()
         if not found:
+            raise DeviceError(self.missing, code="macos_no_file_panel", hint=self.advice)
+        if len(found) != 1 or access.get(found[0][1], "AXIdentifier") != self.kind:
             raise DeviceError(
-                "The app has no file window open.", code="macos_no_file_panel",
-                hint="Press the app's own Open or Upload button first, then name the file.",
-            )
-        if len(found) != 1 or access.get(found[0][1], "AXIdentifier") != OPEN_PANEL:
-            raise DeviceError(
-                "AuA picks files only in a single Open window, not in a Save window or among several.",
+                "AuA needs a single file window of the right kind: `pick-file` works in an Open "
+                "window, `save-as` in a Save window.",
                 code="macos_no_file_panel", hint="Close the other file windows, or ask the user.",
             )
         self._window, self._panel = found[0]
