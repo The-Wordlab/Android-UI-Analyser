@@ -68,39 +68,49 @@ def scroll_page(host: MacHost, pid: int, window: Any, *, later: bool) -> bool | 
     top = page["bounds"]["y"]
     height = page["bounds"]["height"]
 
-    def shown(element: Any) -> float | None:
-        """The place of an element that is really in view. A far one is pressed flat to the edge."""
+    def place(element: Any) -> tuple[int, float] | None:
+        """In view (0), above it (-1) or below it (1), and where. A far one is flat at the edge."""
         try:
             box = host.box(element)
         except MacAccessError:
             return None
-        if box is None or box[3] <= 2 or box[1] + box[3] <= top + 2 or box[1] >= top + height - 2:
+        if box is None:
             return None
-        return float(box[1])
+        if box[1] + box[3] <= top + 2:
+            return -1, box[1]
+        if box[1] >= top + height - 2:
+            return 1, box[1]
+        return (0, box[1]) if box[3] > 2 else None
 
-    seen = [i for i, element in enumerate(inside) if shown(element) is not None]
-    if not seen:
-        return None
+    places = [place(element) for element in inside]
+    seen = [i for i, found in enumerate(places) if found is not None and found[0] == 0]
+    # Between long pictures or gaps nothing may be in view. Then what was passed tells the place.
+    passed = [i for i, found in enumerate(places) if found is not None and found[0] != (1 if later else -1)]
+    if later:
+        rest = inside[passed[-1] + 1 :] if passed else inside
+    else:
+        rest = inside[: passed[0]][::-1] if passed else inside[::-1]
+    if not rest:
+        return False
     # The mark is what should travel to the far side of the view, but not all the way out.
-    mark = inside[seen[-1] if later else seen[0]]
-    start = shown(mark)
-    rest = inside[seen[-1] + 1 :] if later else list(reversed(inside[: seen[0]]))
+    mark = inside[seen[-1] if later else seen[0]] if seen else None
+    start = places[seen[-1] if later else seen[0]] if seen else None
     moved = False
     for element in rest[:_TRIES]:
-        if shown(element) is not None:
-            continue
         if host.perform(element, "AXScrollToVisible") != 0:
             continue
         time.sleep(0.05)
-        now = shown(mark)
-        if now is None or start is None:
+        host.touch(pid, host.pages[pid])  # a covered page has not reported the move yet
+        if mark is None or start is None:
+            now = place(element)
+            if now is not None and now[0] == 0:
+                return True
+            continue
+        now = place(mark)
+        if now is None or now[0] != 0 or abs(now[1] - start[1]) >= 0.55 * height:
             return True
-        moved = moved or abs(now - start) > 2
-        if abs(now - start) >= 0.55 * height:
-            return True
-    if moved:
-        return True
-    return False if not rest else None
+        moved = moved or abs(now[1] - start[1]) > 2
+    return True if moved else None
 
 
 __all__ = ["in_page", "scroll_page", "set_value"]

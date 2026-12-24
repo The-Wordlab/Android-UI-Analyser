@@ -62,6 +62,17 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - After a tap on a name that is not there, the next command could be given the words read off the
   picture instead of the controls. It now always gets the controls.
+- Scrolling a web page into an empty part no longer answers `already-at-end`. The browser reports
+  where the page stands, so the distance and the end are exact.
+- macOS: a browser page behind other windows is read as it is now. Such a page reports a change only
+  when it is asked something next, so a tap or text could look as if it had not worked.
+- macOS: typing, scrolling and choosing from a list work in a covered browser page. Text goes in as a
+  value, without keys. Only a list of choices, a single key and a field that refuses values borrow the
+  front for a moment.
+- macOS: an address opened with `--in PROFILE` never lands under another profile, and also works in a
+  browser that has a single profile. A page that a covered window keeps back is reported as missing.
+- macOS: driving another app is no longer refused while an undo for the first one waits.
+- macOS: `clear` empties only the field that was named.
 - `scroll-to` no longer gives up when a list's visible part changes size at its end.
 - A window that holds more than one read can take says so with `meta.read_was_cut`.
 - Ids of Mac controls no longer change when a text elsewhere in the window does, and a field shows

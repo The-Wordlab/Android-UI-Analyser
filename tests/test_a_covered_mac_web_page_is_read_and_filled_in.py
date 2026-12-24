@@ -94,7 +94,8 @@ def test_a_covered_page_scrolls_by_asking_a_far_part_to_show_itself(page: Node, 
         elif y < 40:
             down = y - 40
         for line in lines:
-            line.box = (20, line.box[1] - down, 90, 20)
+            place = (20, line.box[1] - down, 90, 20)
+            host.late.append(lambda line=line, place=place: setattr(line, "box", place))
         return 0
 
     host.perform = perform  # type: ignore[method-assign]
@@ -108,3 +109,20 @@ def test_a_covered_page_scrolls_by_asking_a_far_part_to_show_itself(page: Node, 
         turns += 1
         assert turns < 24
     assert lines[0].box[1] >= 40
+
+
+def test_a_page_goes_on_from_a_part_where_nothing_is_in_view(page: Node, host: FakeHost) -> None:  # noqa: F811
+    above = Node("AXHeading", box=(20, 40, 90, 1), AXTitle="Paper boats")
+    below = Node("AXStaticText", box=(20, 299, 90, 1), AXValue="The very end")
+    page.kids[:] = [above, below]
+    shown: list[Node] = []
+
+    def perform(node: Node, action: str) -> int:
+        shown.append(node)
+        host.late.append(lambda: setattr(node, "box", (20, 150, 90, 20)))
+        return 0
+
+    host.perform = perform  # type: ignore[method-assign]
+    assert scroll_page(host, PID, host.window, later=True) is True and shown == [below]
+    below.box = (20, 299, 90, 1)
+    assert scroll_page(host, PID, host.window, later=False) is True and shown == [below, above]

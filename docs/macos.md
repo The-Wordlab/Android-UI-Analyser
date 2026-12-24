@@ -362,6 +362,9 @@ Known limits:
 - Chromium browsers show their page to Accessibility only on request. AuA asks when it first reads
   one, and undoes that when the lease ends. A browser that a screen reader has asked already is
   left as it is. For long forms `--platform chrome` or `--platform web` is still the better tool.
+- A browser page behind other windows can be read, tapped, scrolled and filled in. Text goes in as a
+  value. A list of choices, a single key and a field that refuses values need the front for a moment;
+  AuA waits for a pause in typing and gives it back.
 - With two copies of one browser running, a plain `open-and-analyze ADDRESS` stops, because macOS
   would pick the copy. `--in PROFILE` works: it uses the copy that a person started.
 - An address under a profile opens in a new window of AuA's own, never in one of the user's tabs.

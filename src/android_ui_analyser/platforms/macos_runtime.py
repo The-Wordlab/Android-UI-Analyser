@@ -1344,12 +1344,14 @@ class MacRuntime(TargetRuntime):
                 if step.moved:
                     self._scroll_routes[site] = way
                     return replace(step, via=way)
-                accepted = accepted or way == known or way in ("accessibility", "scroll-bar")
+                # A covered page ignores the wheel and keys, so only the page itself knows its end.
+                sure = way == known and (panel.role != "AXWebArea" or way == "into-view")
+                accepted = accepted or sure or way in ("accessibility", "scroll-bar")
                 grown = abs(_area(now.frame) - _area(panel.frame)) > 1.0
                 panel = now
                 if grown:
                     continue  # more rows loaded meanwhile, so there is something to scroll again
-                if edge or (way == known and edge is None):
+                if edge or (sure and edge is None):
                     return step
                 break
         if self._page_ended:
