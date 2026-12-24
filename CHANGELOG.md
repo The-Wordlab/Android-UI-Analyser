@@ -11,18 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
-## [0.69.0] - 2026-12-24
-
 ### Added
 
-- Upload files on the web with `aua upload-and-analyze --text "Add photo" /abs/a.png`
-  or MCP `upload_and_analyze`. It sets visible or hidden file inputs and answers a
-  button's file request without opening the system's file window. Works in isolated,
-  CDP and signed-in Chrome sessions, also with files over 50 MB.
-- Pick files in a Mac app's Open window with `aua --platform macos pick-file /abs/a.png`.
-  AuA selects them in the background when it can and presses Open only for exactly
-  those files.
-- Pin one process of a Mac app with `platforms.macos.app: "PID:1234"`.
 - Go anywhere on a Mac with one command: `aua --platform macos open-and-analyze` takes an
   app by loose name, a file or folder, a web address or `settings:displays`, and stays in the
   background.
@@ -38,6 +28,19 @@ notes, so you can check for a newer version — and read what changed — withou
 - Mac reads and presses now run inside AuA instead of starting a helper each time. On one Mac a
   read fell from 0.8 s to 0.45 s and a tap from 2.9 s to 0.75 s, including the CLI's own
   start. Reads no longer save a picture unless you pass `--with-image`.
+
+## [0.69.0] - 2026-12-24
+
+### Added
+
+- Upload files on the web with `aua upload-and-analyze --text "Add photo" /abs/a.png`
+  or MCP `upload_and_analyze`. It sets visible or hidden file inputs and answers a
+  button's file request without opening the system's file window. Works in isolated,
+  CDP and signed-in Chrome sessions, also with files over 50 MB.
+- Pick files in a Mac app's Open window with `aua --platform macos pick-file /abs/a.png`.
+  AuA selects them in the background when it can and presses Open only for exactly
+  those files.
+- Pin one process of a Mac app with `platforms.macos.app: "PID:1234"`.
 
 ### Fixed
 
