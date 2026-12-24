@@ -39,6 +39,7 @@ from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
 from .macos_tools import FOCUS_CHANGED, FOCUS_OUTSIDE, MacTools, process_id
+from .macos_typing import KEY_CODES, Typist
 from .macos_visibility import CaptionReader, drawn_nodes, overlapping
 from .runtime import ListRow, Opened, ScrollStep, TargetRuntime
 
@@ -284,6 +285,7 @@ class MacRuntime(TargetRuntime):
         self._direct: MacHost | bool | None = None
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
+        self._aimed_at: tuple[float, float] | None = None
         self._follow = False  # An action just ran, so a new main window is its result.
 
     # -- direct access ----------------------------------------------------------------------
@@ -1490,7 +1492,46 @@ class MacRuntime(TargetRuntime):
             return ("--on", str(container["id"]))
         return ("--at", self._window_point(observed, x, y))
 
+    def _hands(self) -> tuple[Typist, int, Any] | None:
+        """AuA's own keys for the window it just read, or None when Peekaboo must send them."""
+        observed = self._gesture_frame()
+        if observed.direct is None:
+            return None
+        self._acted()
+        return Typist(self._host()), observed.direct.pid, observed.direct.window
+
+    def input_text(self, x: int, y: int, text: str, *, clear: bool = True, submit: bool = False) -> None:
+        self._aimed_at = self._current().geometry.to_native((x, y))
+        try:
+            super().input_text(x, y, text, clear=clear, submit=submit)
+        finally:
+            self._aimed_at = None
+
+    def _check_cursor(self, hands: tuple[Typist, int, Any] | None) -> None:
+        """After a click into a field, the cursor must be there. Else the text lands elsewhere."""
+        point = self._aimed_at
+        if hands is None or point is None:
+            return
+        host = self._host()
+
+        def there() -> bool:
+            focused = hands[0].focus(hands[1], hands[2])
+            box = None if focused is None else host.box(focused)
+            return box is not None and (
+                box[0] - 3 <= point[0] <= box[0] + box[2] + 3 and box[1] - 3 <= point[1] <= box[1] + box[3] + 3
+            )
+
+        if not until(there, 0.6):
+            raise UsageError(
+                "That is not a text field: the cursor did not go there. Nothing was typed.",
+                code="unsafe_action_target", hint="Name the field itself, by its id or its label.",
+            )
+
     def send_text(self, text: str, *, clear: bool = True) -> None:
+        hands = self._hands()
+        self._check_cursor(hands)
+        if hands is not None and hands[0].type(hands[1], hands[2], text, clear=clear):
+            return
         observed = self._input_frame()
         args = [text, "--accept-dispatched"]
         if clear:
@@ -1518,6 +1559,9 @@ class MacRuntime(TargetRuntime):
         return None
 
     def _press_key(self, chord: str) -> None:
+        hands = self._hands() if chord in KEY_CODES else None
+        if hands is not None and hands[0].press(hands[1], hands[2], chord):
+            return
         attempts = _KEY_ATTEMPTS if chord in NAVIGATION_KEYS else 1
         for left in reversed(range(attempts)):
             observed = self._input_frame()

@@ -48,6 +48,10 @@ notes, so you can check for a newer version — and read what changed — withou
 - Mac reads and presses now run inside AuA instead of starting a helper each time. On one Mac a
   read fell from 0.8 s to 0.45 s and a tap from 2.9 s to 0.75 s, including the CLI's own
   start. Reads no longer save a picture unless you pass `--with-image`.
+- Mac reads no longer take a picture and run text recognition when the tree explains the window. A
+  read fell from 200 ms to about 20 ms inside AuA, and `analyze` from 0.8 s to 0.25 s.
+- Typing in a Mac app takes about 35 ms instead of 700 ms. AuA types only when the cursor is really in the
+  field it clicked, reads the text back, and never sends a line break as a key.
 - Scrolling a Mac list or page sets its scroll bar directly. A page moves 70% of the visible part,
   skips no row and takes about 0.7 s instead of 5 s.
 

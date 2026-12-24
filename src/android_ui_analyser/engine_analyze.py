@@ -476,7 +476,9 @@ def _capture_hierarchy_observation(
 
     # Auto: hierarchy first so we can consult the map before paying for OCR.
     elements, package, surface, xml_hash = self._capture_hierarchy(device, w, h)
-    if self._map_skips_ocr(device, package, elements, h):
+    if (
+        self.platform.settles_by_tree() and _tree_explains_screen(elements, w, h)
+    ) or self._map_skips_ocr(device, package, elements, h):
         return _HierarchyObservation(elements, package, surface, xml_hash, [], [], None, None)
     pending = self._start_hierarchy_ocr(with_ocr=True)
     # On a labelled screen the tree can stand alone. Keep the full vision
@@ -484,6 +486,30 @@ def _capture_hierarchy_observation(
     if pending and any(el.text or el.content_desc for el in elements):
         pending = pending._replace(optional=True)
     return self._fuse_hierarchy_ocr(elements, package, surface, xml_hash, pending)
+
+
+def _tree_explains_screen(elements: Sequence[Element], width: int, height: int) -> bool:
+    """Whether named things stand over enough of the window that a picture would add nothing.
+
+    Where the whole tree arrives in milliseconds, a picture and its text recognition cost ten
+    times as much. They are worth it for a drawing, a map or a game: a window with a large part
+    that nothing in the tree accounts for.
+    """
+    if width <= 0 or height <= 0:
+        return False
+    across, down = 12, 10
+    known: set[tuple[int, int]] = set()
+    for el in elements:
+        if not (el.text or el.content_desc) or "\ufffd" in (el.text or ""):
+            continue
+        x1, y1, x2, y2 = el.bounds
+        # A panel with a name says nothing about what is drawn on it, unless it is text.
+        if (x2 - x1) * (y2 - y1) > 0.25 * width * height and len(el.text or "") < 40:
+            continue
+        for column in range(max(0, x1 * across // width), min(across, x2 * across // width + 1)):
+            for row in range(max(0, y1 * down // height), min(down, y2 * down // height + 1)):
+                known.add((column, row))
+    return len(known) >= 0.3 * across * down
 
 
 def _map_skips_ocr(

@@ -100,6 +100,7 @@ def test_it_stops_at_the_first_failure_and_never_repeats_typed_text(engine: Any,
         raise ElementNotFoundError("no such button")
 
     monkeypatch.setattr(type(engine), "tap", missing)
+    monkeypatch.setattr(engine_quick, "_FIRST_S", 0.0)
     done = engine.do_steps(["key find", "tap Next", "type my secret into Name"])
     assert not done.ok and [name for name, _ in engine.calls] == ["key"]
     assert done.detail == (
@@ -160,3 +161,15 @@ def test_a_choice_that_deletes_needs_permission_and_a_set_value_is_not_repeated(
     with pytest.raises(UsageError):
         engine.do_steps(["pick Delete all in Actions"])
     assert str(parse_quick_step("set PIN to 1234")) == "set PIN to …"
+
+
+def test_text_never_goes_to_a_caption_or_a_password(engine: Any, monkeypatch) -> None:
+    from android_ui_analyser import engine_quick
+
+    monkeypatch.setattr(engine_quick, "_FIRST_S", 0.0)
+    form = [_element(1, "StaticText", "Secret"), _element(3, "Button", "New")]
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=form))
+    assert "no text field is called 'Secret'" in engine.do_steps(["type x into Secret"]).detail
+    form.append(_element(4, "SecureTextField", "Secret").model_copy(update={"password": True}))
+    assert "is a password field" in engine.do_steps(["type x into Secret"]).detail
+    assert engine.calls == []

@@ -923,3 +923,20 @@ def test_an_id_outlives_a_change_of_words_elsewhere(runtime, host, tmp_path, mac
     note.values["AXValue"] = "Hello"
     runtime._acted()
     assert identity() == before
+
+
+def test_a_picture_is_read_only_where_the_tree_leaves_a_hole() -> None:
+    from android_ui_analyser.engine_analyze import _tree_explains_screen
+    from android_ui_analyser.schema import Element
+
+    def named(text: str | None, *box: int) -> Element:
+        return Element(id=1, type="Button", text=text, bounds=box, center=(0, 0))
+
+    rows = [named(f"Row {i}", 0, 40 * i, 400, 40 * i + 30) for i in range(8)]
+    assert _tree_explains_screen(rows, 400, 300)
+    toolbar = [named("Pen", 0, 0, 60, 20), named("Rubber", 60, 0, 120, 20)]
+    assert not _tree_explains_screen(toolbar, 400, 300)
+    # A canvas with a name is still a hole. A page of text is not.
+    assert not _tree_explains_screen([*toolbar, named("Canvas", 0, 20, 400, 300)], 400, 300)
+    assert _tree_explains_screen([named("A long letter to a friend about the boats " * 3, 0, 20, 400, 300)], 400, 300)
+    assert not _tree_explains_screen([named(None, 0, 0, 400, 300)], 400, 300)

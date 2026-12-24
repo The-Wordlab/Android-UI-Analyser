@@ -26,7 +26,7 @@ from .macos_tools import ACCESS_HINT
 Rect = tuple[float, float, float, float]
 _T = TypeVar("_T")
 _QUARTZ_NAMES = (
-    "CGEventCreateKeyboardEvent", "CGEventPostToPid", "CGEventSetFlags",
+    "CGEventCreateKeyboardEvent", "CGEventKeyboardSetUnicodeString", "CGEventPostToPid", "CGEventSetFlags",
     "CGEventSourceSecondsSinceLastEventType", "CGWindowListCopyWindowInfo",
     "kCGAnyInputEventType", "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
     "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",

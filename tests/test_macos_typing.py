@@ -1,0 +1,119 @@
+"""Typing into a Mac field from inside AuA: the right field, once, and read back."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
+from android_ui_analyser.platforms import macos_runtime, macos_typing
+from android_ui_analyser.platforms.macos_typing import Typist
+from test_macos_direct import PID, FakeHost, Node, host, runtime  # noqa: F401
+from test_macos_platform import mac  # noqa: F401
+
+
+class Keyboard:
+    """Pretend events. What is posted arrives in the field that has the focus."""
+
+    def __init__(self, fake: FakeHost, field: Node) -> None:
+        self.fake, self.field, self.keys, self.deaf, self.shape = fake, field, [], False, str
+        self.all = False
+        field.values.update(AXWindow=fake.window, AXSelectedTextRange=None)
+        fake.focused = field  # type: ignore[attr-defined]
+        plain, change = fake.application, fake.set
+
+        def application(pid: int) -> Node:
+            node = plain(pid)
+            node.values["AXFocusedUIElement"] = fake.focused  # type: ignore[attr-defined]
+            return node
+
+        def put(node: Node, name: str, value: Any) -> None:
+            change(node, name, value)
+            if name == "AXFocused" and value:
+                fake.focused = node  # type: ignore[attr-defined]
+
+        fake.application, fake.set = application, put  # type: ignore[method-assign]
+        fake.ax = SimpleNamespace(  # type: ignore[assignment]
+            kAXValueCFRangeType=4, AXValueCreate=lambda kind, pair: pair, AXValueGetValue=lambda v, kind, _: (True, v),
+        )
+        fake._quartz = SimpleNamespace(
+            CGEventCreateKeyboardEvent=lambda source, code, down: {"code": code, "down": down},
+            CGEventSetFlags=lambda event, flags: event.update(flags=flags),
+            CGEventKeyboardSetUnicodeString=lambda event, size, text: event.update(text=text),
+        )
+
+    def post(self, pid: int, event: dict[str, Any]) -> None:
+        assert pid == PID and event["flags"] == 0
+        if not event["down"]:
+            return
+        self.keys.append(event.get("text", event["code"]))
+        if "text" in event and not self.deaf:
+            old, chosen = self.field.values.get("AXValue") or "", self.field.values["AXSelectedTextRange"]
+            start, length = chosen or (len(old), 0)
+            new = old[:start] + event["text"] + old[start + length:]
+            self.field.values.update(AXValue=self.shape(new), AXSelectedTextRange=None)
+
+
+@pytest.fixture
+def board(host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> Keyboard:  # noqa: F811
+    found = Keyboard(host, host.email)
+    monkeypatch.setattr(Typist, "_poster", lambda self: found.post)
+    monkeypatch.setattr(macos_typing, "until", lambda check, seconds: check())
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
+    return found
+
+
+def test_text_replaces_or_follows_what_is_there(board: Keyboard, host: FakeHost) -> None:  # noqa: F811
+    hands = Typist(host)
+    assert hands.type(PID, host.window, "سلام, a line that is longer than one event", clear=True)
+    assert host.email.values["AXValue"] == "سلام, a line that is longer than one event" and len(board.keys) == 3
+    assert hands.type(PID, host.window, "!", clear=False) and host.email.values["AXValue"].endswith("event!")
+
+
+@pytest.mark.parametrize("text", ["two\nlines", "a\tb", ""])
+def test_a_line_break_is_never_sent_as_a_key(board: Keyboard, host: FakeHost, text: str) -> None:  # noqa: F811
+    assert Typist(host).type(PID, host.window, text, clear=True) is False and board.keys == []
+
+
+def test_nothing_is_typed_into_a_password_another_window_or_a_button(board: Keyboard, host: FakeHost) -> None:  # noqa: F811
+    hands = Typist(host)
+    host.email.values["AXWindow"] = host.other
+    assert hands.type(PID, host.window, "x", clear=True) is False
+    host.focused = host.go  # type: ignore[attr-defined]
+    host.go.values["AXWindow"] = host.window
+    assert hands.type(PID, host.window, "x", clear=True) is False
+    host.secret.values["AXWindow"] = host.window
+    host.focused = host.secret  # type: ignore[attr-defined]
+    with pytest.raises(DeviceError) as caught:
+        hands.type(PID, host.window, "x", clear=True)
+    assert caught.value.code == "os_password_refused" and board.keys == []
+
+
+def test_a_field_that_shows_nothing_is_a_doubt_and_one_that_reshapes_is_not(board: Keyboard, host: FakeHost) -> None:  # noqa: F811
+    board.deaf = True
+    with pytest.raises(InterruptedInputError):
+        Typist(host).type(PID, host.window, "555", clear=True)
+    assert board.keys == ["555"], "never typed twice"
+    board.deaf, board.shape = False, lambda text: f"({text})"
+    assert Typist(host).type(PID, host.window, "555", clear=True)
+
+
+def test_a_click_that_moves_no_cursor_types_nothing(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
+    runtime.input_text(120, 112, "Ada")
+    assert host.email.values["AXValue"] == "Ada"
+    board.keys.clear()
+    with pytest.raises(UsageError) as caught:
+        runtime.input_text(60, 35, "Bea")  # a button; the cursor stays in the field
+    assert "Nothing was typed" in caught.value.message
+    assert board.keys == [] and host.email.values["AXValue"] == "Ada"
+
+
+def test_plain_keys_go_to_the_focus_and_page_keys_only_where_they_move(board: Keyboard, host: FakeHost) -> None:  # noqa: F811
+    hands = Typist(host)
+    assert hands.press(PID, host.window, "return") and board.keys == [36]
+    assert hands.press(PID, host.window, "f13") is False
+    host.go.values["AXWindow"] = host.window
+    host.focused = host.go  # type: ignore[attr-defined]
+    assert hands.press(PID, host.window, "pagedown") is False and board.keys == [36]

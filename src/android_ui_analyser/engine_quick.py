@@ -6,6 +6,7 @@ needs no selector syntax and no screen between two steps it already knows.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from .engine import Engine
 
 _APPEAR_S = 5.0  # a step may name what the step before it is still bringing up
+_FIRST_S = 1.5  # nothing was done before the first step, so little is still on its way
 _WAIT_MS = 15_000
 _MOST = 25
 _HELP = (
@@ -106,9 +108,9 @@ def _named(what: str) -> dict[str, Any]:
     return {"selector": {"text": what.removeprefix("text:")}}
 
 
-def _until_found(act: Callable[[], Any]) -> Any:
+def _until_found(act: Callable[[], Any], patience: float) -> Any:
     """Act on what may still be appearing. Not finding it proves that nothing was sent."""
-    end = time.monotonic() + _APPEAR_S
+    end = time.monotonic() + patience
     while True:
         try:
             return act()
@@ -133,8 +135,14 @@ def _field(self: Engine, name: str) -> dict[str, Any]:
     fields = [el for el in match_selector(seen.elements, **how["selector"]) if _is_field(el)]
     if len(fields) != 1:
         fields = match_selector([el for el in seen.elements if _is_field(el)], **how["selector"])
-    # Several fields or none: the ordinary lookup says so, with what is there.
-    return {"element_id": fields[0].published_id} if len(fields) == 1 else how
+    if len(fields) == 1:
+        if fields[0].password:
+            raise UsageError(f"{name!r} is a password field", hint="Ask the user to enter it.")
+        return {"element_id": fields[0].published_id}
+    if not fields and "text" in how["selector"]:
+        # Its caption may be there already, but a caption takes no text.
+        raise ElementNotFoundError(f"no text field is called {name!r}")
+    return how  # Several fields: the ordinary lookup says so, with what is there.
 
 
 def _type_here(self: Engine, text: str) -> None:
@@ -156,9 +164,9 @@ def _look(self: Engine, name: str) -> Element:
     return self.resolve_selector(**how["selector"], prefer_clickable=True)
 
 
-def _switch(self: Engine, name: str, wanted: bool) -> None:
+def _switch(self: Engine, name: str, wanted: bool, patience: float) -> None:
     """Bring a switch into one state. Pressing it blindly could turn it the wrong way."""
-    seen = _until_found(lambda: _look(self, name))
+    seen = _until_found(lambda: _look(self, name), patience)
     if seen.checked is None:
         raise UsageError(f"{name!r} is not a switch or a check box", hint=f'Use "tap {name}".')
     if seen.checked is wanted:
@@ -171,20 +179,22 @@ def _switch(self: Engine, name: str, wanted: bool) -> None:
         time.sleep(0.1)
 
 
-def _pick(self: Engine, choice: str, control: str) -> None:
+def _pick(self: Engine, choice: str, control: str, patience: float) -> None:
     if self.platform.supports("ui.select"):
-        _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False))
+        _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
         return
-    _until_found(lambda: self.tap(**_named(control), observe=False))
-    _until_found(lambda: self.tap(**_named(choice), observe=False))
+    _until_found(lambda: self.tap(**_named(control), observe=False), patience)
+    _until_found(lambda: self.tap(**_named(choice), observe=False), _APPEAR_S)
 
 
-def _set(self: Engine, control: str, value: str) -> None:
+def _set(self: Engine, control: str, value: str, patience: float) -> None:
     """Give a field its text, or a slider its number."""
-    how = _field(self, control)
+    how: dict[str, Any] = {}
+    with contextlib.suppress(ElementNotFoundError):
+        how = _field(self, control)
     if "element_id" not in how:
         # No field of that name is there. It is a slider, or it is still coming up.
-        seen = _until_found(lambda: _look(self, control))
+        seen = _until_found(lambda: _look(self, control), patience)
         if not _is_field(seen):
             if not self.platform.supports("ui.adjust") or not re.fullmatch(r"-?\d+(\.\d+)?", value):
                 raise UsageError(f"{control!r} takes no value", hint=f'Use "pick CHOICE in {control}".')
@@ -204,28 +214,31 @@ def _wait_gone(self: Engine, what: str) -> None:
         time.sleep(0.2)
 
 
-def _run(self: Engine, step: QuickStep, *, allow_destructive: bool) -> None:
+def _run(self: Engine, step: QuickStep, *, allow_destructive: bool, patience: float) -> None:
     verb, what = step.verb, step.what
     if verb == "open":
         where: dict[str, Any] = {"profile": step.into} if step.into else {}
         self.open_link(what, observe=False, **where)
     elif verb == "tap":
-        _until_found(lambda: self.tap(**_named(what), observe=False))
+        _until_found(lambda: self.tap(**_named(what), observe=False), patience)
     elif verb == "hold":
-        _until_found(lambda: self.long_press(**_named(what), observe=False))
+        _until_found(lambda: self.long_press(**_named(what), observe=False), patience)
     elif verb == "type":
         if step.into:
-            _until_found(lambda: self.input_text(text=what, **_field(self, step.into), observe=False))
+            _until_found(
+                lambda: self.input_text(text=what, **_field(self, step.into), observe=False),
+                patience,
+            )
         else:
             _type_here(self, what)
     elif verb == "clear":
-        _until_found(lambda: self.clear(**_field(self, what), observe=False))
+        _until_found(lambda: self.clear(**_field(self, what), observe=False), patience)
     elif verb in {"turn on", "turn off"}:
-        _switch(self, what, verb == "turn on")
+        _switch(self, what, verb == "turn on", patience)
     elif verb == "pick":
-        _pick(self, what, step.into)
+        _pick(self, what, step.into, patience)
     elif verb == "set":
-        _set(self, step.into, what)
+        _set(self, step.into, what, patience)
     elif verb == "key":
         self.key(what, observe=False)
     elif verb == "menu":
@@ -282,7 +295,10 @@ def do_steps(
     done, trouble = 0, None
     for step in plan:
         try:
-            _run(self, step, allow_destructive=allow_destructive)
+            _run(
+                self, step, allow_destructive=allow_destructive,
+                patience=_APPEAR_S if done else _FIRST_S,
+            )
         except AuaError as exc:
             trouble = exc
             break

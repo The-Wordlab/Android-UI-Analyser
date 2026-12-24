@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 TARGET_ID = "mac"
 # A direct read takes milliseconds, so the settle loop itself can do most of the waiting.
-_DELAYS = {"default": 100, "swipe": 200, "launch": 200, "open-link": 150}
+_DELAYS = {"default": 40, "swipe": 150, "launch": 200, "open-link": 150}
 
 
 @register_platform("macos")
