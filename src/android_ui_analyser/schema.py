@@ -511,6 +511,8 @@ class Meta(BaseModel):
     # see the formula, and either reports a wrong observation or falls back to eyeballing
     # screenshots on its own. Say so, and name the flag that recovers it.
     lossy_text: bool = False
+    # The window holds more than one read could take, so something may be missing here.
+    read_was_cut: bool = False
     lossy_hint: str | None = None
     # How many broken labels OCR successfully repaired in place on this analyze.
     ocr_repaired: int = 0

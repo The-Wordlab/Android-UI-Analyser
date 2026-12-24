@@ -2569,9 +2569,9 @@ def scroll_to(
                 if done.evidence == "content-turnover" or evidence is None:
                     evidence = done.evidence
             latest = None
+            followed = done.box is not None and done.box != box
+            box = done.box or box  # its visible part can grow or shrink at either end
             if anchor is not None:
-                followed = done.box is not None and done.box != box
-                box = done.box or box
                 latest = self._probe(box)
                 if followed and latest.container is not None:
                     # The target tracked the container itself while its visible part changed size.

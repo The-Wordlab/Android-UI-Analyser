@@ -183,6 +183,7 @@ OBSERVATION_META_PRESETS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "network_calls",
             "browser_diagnostics",
             "lossy_text",
+            "read_was_cut",
             "lossy_hint",
             "known_screen",
             # shortcuts worth knowing the moment they exist; empty (and free) otherwise

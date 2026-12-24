@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .consequences import consequence
 from .errors import (
     AuaError,
     ElementNotFoundError,
@@ -20,7 +21,6 @@ from .errors import (
     SelectorNotFoundError,
     UsageError,
 )
-from .memory import RouteStep, is_destructive_step
 from .schema import ActionResult, Element
 from .selectors import match_selector
 
@@ -123,6 +123,44 @@ def _until_found(act: Callable[[], Any], patience: float) -> Any:
             time.sleep(0.15)
 
 
+class _Guard:
+    """Asks for permission by what a control really says, not only by what the caller called it."""
+
+    def __init__(self, engine: Engine, allowed: bool) -> None:
+        self._words = tuple(engine.config.memory.destructive_labels)
+        self.allowed = allowed
+
+    def words(self, step: QuickStep, *labels: str | None) -> None:
+        if self.allowed:
+            return
+        word = consequence(labels, self._words)
+        if word is not None:
+            raise UsageError(
+                f"{step} ({word!r}) can delete, send, pay or end something, so it needs explicit permission",
+                code="destructive_step_refused",
+                hint="It was not done. With the user's approval add --allow-destructive "
+                "(MCP allow_destructive=true).",
+            )
+
+    def element(self, step: QuickStep, el: Element) -> None:
+        self.words(step, el.text, el.content_desc, el.resource_id)
+
+
+def _key_is_safe(self: Engine, key: str) -> bool:
+    """Return can send what was written, and Delete can delete what is selected."""
+    name = key.strip().casefold().rsplit("+", 1)[-1].replace("-", "_")
+    ends = name in {"enter", "return", "send", "go", "done"}
+    deletes = name in {"delete", "del", "backspace", "forward_delete", "forwarddelete"}
+    if not ends and not deletes:
+        return True
+    seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
+    focused = [el for el in seen.elements if el.focused and _is_field(el)]
+    if deletes:
+        return bool(focused) and "+" not in key
+    # In a field of one line Return confirms or searches. In a larger one it can send a message.
+    return bool(focused) and not any("area" in el.type.casefold() for el in focused)
+
+
 def _is_field(el: Element) -> bool:
     return any(word in el.type.casefold() for word in ("field", "area", "edit", "input", "combo"))
 
@@ -133,9 +171,13 @@ def _field(self: Engine, name: str) -> dict[str, Any]:
     if "element_id" in how:
         return how
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
-    fields = [el for el in match_selector(seen.elements, **how["selector"]) if _is_field(el)]
+    every = [el for el in seen.elements if _is_field(el)]
+    fields: list[Element] = []
+    if "text" in how["selector"]:
+        # A field is known by its name first. What is typed in it is only its content.
+        fields = match_selector(every, desc=how["selector"]["text"])
     if len(fields) != 1:
-        fields = match_selector([el for el in seen.elements if _is_field(el)], **how["selector"])
+        fields = match_selector(every, **how["selector"])
     if len(fields) == 1:
         if fields[0].password:
             raise UsageError(f"{name!r} is a password field", hint="Ask the user to enter it.")
@@ -155,7 +197,9 @@ def _type_here(self: Engine, text: str) -> None:
             "no single text field has the focus",
             hint='Name it: "type hello into Message".',
         )
-    self.input_text(fields[0].published_id, text, observe=False)
+    # Nothing was named, so nothing is replaced: this only adds at the cursor.
+    with self._acting("type"):
+        self.platform.runtime_capability("ui.input", self.device).send_text(text, clear=False)
 
 
 def _look(self: Engine, name: str) -> Element:
@@ -188,12 +232,15 @@ def _right_click(self: Engine, name: str, patience: float) -> None:
         menus.show_item_menu(seen)
 
 
-def _pick(self: Engine, choice: str, control: str, patience: float) -> None:
+def _pick(self: Engine, step: QuickStep, guard: _Guard, patience: float) -> None:
+    choice, control = step.what, step.into
     if self.platform.supports("ui.select"):
         _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False), patience)
         return
     _until_found(lambda: self.tap(**_named(control), observe=False), patience)
-    _until_found(lambda: self.tap(**_named(choice), observe=False), _APPEAR_S)
+    _until_found(lambda: self.tap(
+        **_named(choice), observe=False, _before_input=lambda el: guard.element(step, el)
+    ), _APPEAR_S)
 
 
 def _set(self: Engine, control: str, value: str, patience: float) -> None:
@@ -211,37 +258,50 @@ def _set(self: Engine, control: str, value: str, patience: float) -> None:
                 self.platform.runtime_capability("ui.adjust", self.device).adjust(seen, float(value))
             return
         how = {"element_id": seen.published_id}
-    self.input_text(text=value, **how, observe=False)
+    _landed(self.input_text(text=value, **how, observe=False))
+
+
+def _landed(result: ActionResult) -> None:
+    if not result.ok:
+        raise UsageError(
+            "the field does not show the text", code="input_unconfirmed",
+            hint="Look at the field before you type again.",
+        )
 
 
 def _wait_gone(self: Engine, what: str) -> None:
     by = "id" if what.startswith("rid:") else "text"
     end = time.monotonic() + _WAIT_MS / 1000
-    while self.has(what.removeprefix("rid:"), by=by).found:
+    while self.has(what.removeprefix("rid:"), by=by).found or getattr(self.device, "read_was_cut", False) is True:
         if time.monotonic() >= end:
             raise UsageError(f"{what!r} is still on the screen", code="wait_timeout")
         time.sleep(0.2)
 
 
-def _run(self: Engine, step: QuickStep, *, allow_destructive: bool, patience: float) -> None:
+def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> None:
     verb, what = step.verb, step.what
     if verb == "open":
         where: dict[str, Any] = {"profile": step.into} if step.into else {}
         self.open_link(what, observe=False, **where)
     elif verb == "tap":
-        _until_found(lambda: self.tap(**_named(what), observe=False), patience)
+        _until_found(lambda: self.tap(
+            **_named(what), observe=False, _before_input=lambda el: guard.element(step, el)
+        ), patience)
     elif verb == "double-click":
-        _until_found(lambda: self.double_tap(**_named(what), observe=False), patience)
+        seen = _until_found(lambda: _look(self, what), patience)
+        guard.element(step, seen)
+        self.double_tap(seen.published_id, observe=False)
     elif verb == "right-click":
         _right_click(self, what, patience)
     elif verb == "hold":
-        _until_found(lambda: self.long_press(**_named(what), observe=False), patience)
+        seen = _until_found(lambda: _look(self, what), patience)
+        guard.element(step, seen)
+        self.long_press(seen.published_id, observe=False)
     elif verb == "type":
         if step.into:
-            _until_found(
-                lambda: self.input_text(text=what, **_field(self, step.into), observe=False),
-                patience,
-            )
+            _landed(_until_found(
+                lambda: self.input_text(text=what, **_field(self, step.into), observe=False), patience
+            ))
         else:
             _type_here(self, what)
     elif verb == "clear":
@@ -249,13 +309,19 @@ def _run(self: Engine, step: QuickStep, *, allow_destructive: bool, patience: fl
     elif verb in {"turn on", "turn off"}:
         _switch(self, what, verb == "turn on", patience)
     elif verb == "pick":
-        _pick(self, what, step.into, patience)
+        _pick(self, step, guard, patience)
     elif verb == "set":
         _set(self, step.into, what, patience)
     elif verb == "key":
+        if not guard.allowed and not _key_is_safe(self, what):
+            guard_hint = "Return can send a message here, and Delete can delete what is selected."
+            raise UsageError(
+                f"{step} needs explicit permission", code="destructive_step_refused",
+                hint=f"{guard_hint} It was not pressed. Tap the button by name, or add --allow-destructive.",
+            )
         self.key(what, observe=False)
     elif verb == "menu":
-        self.menu(what, allow_destructive=allow_destructive, observe=False)
+        self.menu(what, allow_destructive=guard.allowed, observe=False)
     elif verb == "window":
         self.app_window(what, observe=False)
     elif verb in {"wait", "see"}:
@@ -266,8 +332,13 @@ def _run(self: Engine, step: QuickStep, *, allow_destructive: bool, patience: fl
     elif verb == "wait gone":
         _wait_gone(self, what)
     elif verb == "scroll to":
-        found = self.scroll_to(what, observe=False)
-        if not found.ok:
+        by = "id" if what.startswith("rid:") else "text"
+        name = what.removeprefix("rid:")
+        # Later items first, then back over what was already passed.
+        if not any(
+            self.scroll_to(name, by=by, direction=way, max_swipes=40, observe=False).ok
+            for way in ("up", "down")
+        ):
             raise UsageError(f"{what!r} was not found by scrolling", code="scroll_target_not_found")
     else:
         ends = {"top": {"to_start": True}, "bottom": {"to_end": True}}
@@ -295,21 +366,15 @@ def do_steps(
     plan = [parse_quick_step(line) for line in steps]
     if not plan or len(plan) > _MOST:
         raise UsageError(f"give 1 to {_MOST} steps", hint=_HELP)
-    lexicon = self.config.memory.destructive_labels
-    for number, step in enumerate(plan, 1):
-        label = RouteStep(kind="tap", label=step.what)
-        if step.verb in {"tap", "hold", "pick"} and not allow_destructive and is_destructive_step(label, lexicon):
-            raise UsageError(
-                f"step {number} ({step}) can delete, send or pay, so it needs explicit permission",
-                code="destructive_step_refused",
-                hint="Nothing was done. With the user's approval add --allow-destructive "
-                "(MCP allow_destructive=true).",
-            )
+    guard = _Guard(self, allow_destructive)
+    for step in plan:
+        if step.verb in {"tap", "double-click", "hold", "pick"}:
+            guard.words(step, step.what)  # before the first step, as far as the words tell
     done, trouble = 0, None
     for step in plan:
         try:
             _run(
-                self, step, allow_destructive=allow_destructive,
+                self, step, guard=guard,
                 patience=_APPEAR_S if done else _FIRST_S,
             )
         except AuaError as exc:

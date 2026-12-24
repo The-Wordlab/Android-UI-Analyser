@@ -163,6 +163,28 @@ def test_a_choice_that_deletes_needs_permission_and_a_set_value_is_not_repeated(
     assert str(parse_quick_step("set PIN to 1234")) == "set PIN to …"
 
 
+def test_a_field_is_found_by_its_name_whatever_is_typed_in_it(engine: Any, monkeypatch) -> None:
+    form = [
+        _element(1, "StaticText", "Name"),
+        _element(2, "TextField", "Ada").model_copy(update={"content_desc": "Name"}),
+        _element(4, "TextField", "Name").model_copy(update={"content_desc": "Notes"}),
+    ]
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=form))
+    assert engine.do_steps(["type Bea into Name"]).ok
+    assert engine.calls[0][1]["element_id"] == "el:" + "2" * 32
+
+
+def test_scroll_to_looks_both_ways(engine: Any, monkeypatch) -> None:
+    ways: list[str] = []
+
+    def scroll_to(self: Engine, name: str, *, direction: str, **more: Any) -> ActionResult:
+        ways.append(direction)
+        return ActionResult(ok=direction == "down", action="scroll-to")
+
+    monkeypatch.setattr(type(engine), "scroll_to", scroll_to)
+    assert engine.do_steps(["scroll to Billing"]).ok and ways == ["up", "down"]
+
+
 def test_text_never_goes_to_a_caption_or_a_password(engine: Any, monkeypatch) -> None:
     from android_ui_analyser import engine_quick
 
@@ -173,3 +195,54 @@ def test_text_never_goes_to_a_caption_or_a_password(engine: Any, monkeypatch) ->
     form.append(_element(4, "SecureTextField", "Secret").model_copy(update={"password": True}))
     assert "is a password field" in engine.do_steps(["type x into Secret"]).detail
     assert engine.calls == []
+
+
+@pytest.mark.parametrize("line", [
+    "tap Send", "tap Move to Trash", "tap Empty Trash", "tap Quit", "tap Discard", "double-click Delete",
+    "tap rid:delete_btn", "tap rid:deleteButton", "tap Löschen", "tap حذف", "pick Remove in Actions", "hold Pay now",
+])
+def test_steps_that_end_send_or_delete_ask_first(engine: Any, line: str) -> None:
+    with pytest.raises(UsageError) as caught:
+        engine.do_steps(["key find", line])
+    assert caught.value.code == "destructive_step_refused" and engine.calls == []
+
+
+@pytest.mark.parametrize("line", ["tap Posts", "tap Deleted files", "tap Paperback", "tap Sender"])
+def test_words_that_only_look_alike_do_not(engine: Any, line: str) -> None:
+    assert engine.do_steps([line]).ok
+
+
+def test_what_the_button_really_says_decides(engine: Any, monkeypatch) -> None:
+    pressed: list[str] = []
+
+    def tap(self: Engine, *args: Any, _before_input: Any = None, **kwargs: Any) -> ActionResult:
+        _before_input(_element(9, "Button", "Delete account"))
+        pressed.append("yes")
+        return ActionResult(ok=True, action="tap")
+
+    monkeypatch.setattr(type(engine), "tap", tap)
+    done = engine.do_steps(["tap account"])
+    assert not done.ok and "'delete'" in done.detail and pressed == []
+    assert engine.do_steps(["tap account"], allow_destructive=True).ok and pressed == ["yes"]
+
+
+@pytest.mark.parametrize("kind,key,safe", [
+    ("TextField", "return", True), ("TextArea", "return", False), ("Table", "return", False),
+    ("TextField", "delete", True), ("Table", "delete", False), ("Table", "cmd+delete", False),
+    ("Table", "tab", True), ("TextArea", "down", True),
+])
+def test_return_and_delete_depend_on_where_the_cursor_is(engine: Any, monkeypatch, kind, key, safe) -> None:
+    focused = _element(7, kind, "x").model_copy(update={"focused": True})
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[focused]))
+    done = engine.do_steps([f"key {key}"])
+    assert done.ok is safe and bool(engine.calls) is safe
+
+
+def test_text_without_a_field_only_adds_and_a_failed_input_is_no_success(engine: Any, monkeypatch) -> None:
+    focused = _element(7, "TextArea", "A long letter").model_copy(update={"focused": True})
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=[focused, *FORM]))
+    sent: list[Any] = []
+    monkeypatch.setattr(engine.device, "send_text", lambda text, *, clear=True: sent.append((text, clear)), raising=False)
+    assert engine.do_steps(["type Thanks"]).ok and sent == [("Thanks", False)]
+    monkeypatch.setattr(type(engine), "input_text", lambda self, **kw: ActionResult(ok=False, action="input"))
+    assert "does not show the text" in engine.do_steps(["type Ada into Name"]).detail

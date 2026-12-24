@@ -25,6 +25,14 @@ KEY_CODES = {
 _LISTS = frozenset({"AXList", "AXTable", "AXOutline", "AXBrowser", "AXScrollArea"})
 
 
+def _units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _letters(text: str) -> str:
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
 class Typist:
     def __init__(self, host: MacHost) -> None:
         self._host = host
@@ -64,21 +72,54 @@ class Typist:
             )
         return element
 
+    def field(self, pid: int, window: Any) -> Any:
+        """The text field with the cursor, or None."""
+        found = self.focus(pid, window)
+        return found if found is not None and self._host.get(found, "AXRole") in FIELD_ROLES else None
+
+    def clear(self, pid: int, window: Any) -> bool:
+        """Empty the field with the cursor. False when nothing was sent."""
+        host = self._host
+        field = self.field(pid, window)
+        old = None if field is None else host.get(field, "AXValue")
+        if field is None or not isinstance(old, str | None):
+            return False
+        if not old:
+            return True
+        if not self._select(field, (0, _units(old))) or not host.same(self.focus(pid, window), field):
+            return False
+        post = self._poster()
+        for down in (True, False):
+            post(pid, self._event(KEY_CODES["delete"], down))
+        if until(lambda: not host.get(field, "AXValue"), 1.0):
+            return True
+        raise InterruptedInputError(
+            "The field was told to empty itself, but it still shows text.",
+            hint="Look at the window before continuing.",
+        )
+
     def type(self, pid: int, window: Any, text: str, *, clear: bool) -> bool:
         """Type into the focused field. False when nothing was sent and another way must do it."""
         host = self._host
-        if not text or any(ord(char) < 32 for char in text):
-            return False  # A line break can send a message, so it is not AuA's to guess.
-        field = self.focus(pid, window)
-        if field is None or host.get(field, "AXRole") not in FIELD_ROLES:
+        breaks = any(ord(char) < 32 for char in text)
+        field = self.field(pid, window)
+        if not text or field is None or (breaks and host.get(field, "AXRole") != "AXTextArea"):
             return False
         old = host.get(field, "AXValue")
         if old is not None and not isinstance(old, str):
             return False
         old = old or ""
-        if not self._select(field, old, all_of_it=clear):
+        place = (0, _units(old)) if clear else self._cursor(field) or (_units(old), 0)
+        if (clear or self._cursor(field) is None) and old and not self._select(field, place):
             return False
-        expected = text if clear else old + text
+        raw = old.encode("utf-16-le")
+        expected = (
+            raw[: 2 * place[0]] + text.encode("utf-16-le") + raw[2 * (place[0] + place[1]) :]
+        ).decode("utf-16-le", "replace")
+        if breaks:
+            # As a key a line break can send a message. Put in as text it is only a line break.
+            host.set(field, "AXSelectedText", text)
+            return until(lambda: host.get(field, "AXValue") == expected, 1.0)
         if not host.same(self.focus(pid, window), field):
             return False
         post = self._poster()
@@ -91,31 +132,29 @@ class Typist:
         wait = 1.0 + len(text) / 1000
         if until(lambda: host.get(field, "AXValue") == expected, wait):
             return True
-        if (host.get(field, "AXValue") or "") != old:
+        shown = str(host.get(field, "AXValue") or "")
+        if shown != old and _letters(shown) == _letters(expected):
             return True  # The field shaped it its own way, such as a phone number.
         raise InterruptedInputError(
-            "The text was sent, but the field does not show it.",
+            "The text was sent, but the field shows something else.",
             hint="Look at the window before continuing. Do not type it again.",
         )
 
-    def _select(self, field: Any, old: str, *, all_of_it: bool) -> bool:
-        """Put the cursor over the whole text, or behind it, and read back that it is there."""
-        host, ax = self._host, self._host.ax
-        length = len(old.encode("utf-16-le")) // 2
-        if not length:
-            return True
-        wanted = (0, length) if all_of_it else (length, 0)
-        host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
+    def _cursor(self, field: Any) -> tuple[int, int] | None:
+        """Where the cursor stands and how much is selected, in UTF-16 units."""
+        ax = self._host.ax
+        value = self._host.get(field, "AXSelectedTextRange")
+        if value is None:
+            return None
+        known, found = ax.AXValueGetValue(value, ax.kAXValueCFRangeType, None)
+        # pyobjc hands a range out as a pair or as a structure, depending on its version.
+        return (int(found[0]), int(found[1])) if known else None
 
-        def there() -> bool:
-            value = host.get(field, "AXSelectedTextRange")
-            if value is None:
-                return False
-            known, found = ax.AXValueGetValue(value, ax.kAXValueCFRangeType, None)
-            # pyobjc hands a range out as a pair or as a structure, depending on its version.
-            return bool(known) and (int(found[0]), int(found[1])) == wanted
-
-        return until(there, 0.4)
+    def _select(self, field: Any, wanted: tuple[int, int]) -> bool:
+        """Select a part of the text and read back that it is selected."""
+        ax = self._host.ax
+        self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
+        return until(lambda: self._cursor(field) == wanted, 0.4)
 
     def press(self, pid: int, window: Any, key: str) -> bool:
         """Press one plain key. False when it was not sent."""

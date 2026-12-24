@@ -32,13 +32,34 @@ class BrowserWindows:
 
     def _under(self, name: str) -> list[Any]:
         """Windows of that profile. A browser with several names it at the end of the title."""
-        found = [(matches(name, [self._title(w).rsplit(" - ", 1)[-1]]), w) for w in self._windows()]
-        best = max((score for score, _ in found), default=0)
-        return [w for score, w in found if score == best and best >= 2]
+        return [w for w in self._windows() if self._title(w).rsplit(" - ", 1)[-1] == name]
+
+    def _profile(self, wanted: str) -> tuple[str, Any]:
+        """The one profile that ``wanted`` names, and its item in the browser's menu if it has one.
+
+        The menu lists every profile, also those without a window. A near name must never win
+        over a better one there, because it would open the address under another account.
+        """
+        items = {item.path[-1]: item for item in self._profile_items()}
+        names = [*items] or list({self._title(w).rsplit(" - ", 1)[-1] for w in self._windows()})
+        scored = [(matches(wanted, [name]), name) for name in names]
+        best = max((score for score, _ in scored), default=0)
+        chosen = [name for score, name in scored if score == best and best >= 2]
+        if len(chosen) != 1:
+            raise UsageError(
+                f"{len(chosen) or 'no'} browser profiles match {wanted!r}",
+                code="selector_ambiguous" if chosen else "macos_profile_missing",
+                hint="This browser has: " + ", ".join(names[:20]),
+            )
+        return chosen[0], items.get(chosen[0])
 
     def _profile_items(self) -> list[Any]:
         items = MenuBar(self._host, self._pid).items()
-        return [i for i in items if loose(i.path[0]) in _PROFILES and len(i.path) == 2 and not i.key]
+        return [
+            i for i in items
+            if loose(i.path[0]) in _PROFILES and len(i.path) == 2 and not i.key
+            and not i.path[-1].endswith(("…", "..."))  # Edit… and Add Profile… are commands
+        ]
 
     def open(self, address: str, profile: str) -> tuple[Any, str]:
         """The new window and what it was opened under."""
@@ -49,23 +70,13 @@ class BrowserWindows:
                 code="macos_user_busy", hint="Try again in a moment.",
             )
         before = self._windows()
-        base = self._under(profile)
+        name, item = self._profile(profile)
+        base = self._under(name)
         if base:
-            name = self._title(base[0]).rsplit(" - ", 1)[-1]
             window = self._added(before, lambda: self._menu("new-window", base[0]))
         else:
-            known = self._profile_items()
-            scored = [(matches(profile, [item.path[-1]]), item) for item in known]
-            best = max((score for score, _ in scored), default=0)
-            chosen = [item for score, item in scored if score == best and best >= 2]
-            if len(chosen) != 1:
-                raise UsageError(
-                    f"{len(chosen) or 'no'} browser profiles match {profile!r}",
-                    code="selector_ambiguous" if chosen else "macos_profile_missing",
-                    hint="This browser has: " + ", ".join(item.path[-1] for item in known[:20]),
-                )
-            menu, name = MenuBar(host, self._pid), chosen[0].path[-1]
-            window = self._added(before, lambda: menu.press(chosen[0]))
+            menu = MenuBar(host, self._pid)
+            window = self._added(before, lambda: menu.press(item))
         self._visit(window, address)
         return window, name
 

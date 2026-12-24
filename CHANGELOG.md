@@ -31,7 +31,8 @@ notes, so you can check for a newer version — and read what changed — withou
   A small web form took 342 letters instead of 4,770, and no screenshot is needed.
 - Do several steps in one call with `aua do "tap Edit" "type Ada into Name" "tap Save" "wait Saved"` or
   MCP `do_and_analyze`. All steps are checked first, it stops at the first failure and says what is
-  left, and typed text is never logged. Works on every platform. Steps can also `turn on Loud`,
+  left, and typed text is never logged. Deleting, sending, paying and quitting need
+  `--allow-destructive`, judged by what the control itself says, in several languages. Works on every platform. Steps can also `turn on Loud`,
   `pick Green in Color` and `set Level to 7`, and each of these is checked afterwards.
 - Read the page in Chrome, Edge, Brave and other Chromium browsers on a Mac without the extension.
   AuA asks the browser for it, and takes that back when the lease ends. Pages scroll in the
@@ -57,6 +58,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- After a tap on a name that is not there, the next command could be given the words read off the
+  picture instead of the controls. It now always gets the controls.
+- `scroll-to` no longer gives up when a list's visible part changes size at its end.
+- A window that holds more than one read can take says so with `meta.read_was_cut`.
 - Ids of Mac controls no longer change when a text elsewhere in the window does, and a field shows
   both its name and what is in it.
 - The picture of a Mac dialog no longer contains the window behind it.

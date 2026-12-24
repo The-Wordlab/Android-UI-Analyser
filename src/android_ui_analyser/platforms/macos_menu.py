@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from ..consequences import consequence
 from ..errors import DeviceError, InterruptedInputError, UsageError
 from .macos_ax import MacAccessError
 from .macos_host import MacHost, loose, matches, read_plist, until
@@ -79,12 +80,19 @@ ALIASES = {
     "newwindow": "new-window", "closewindow": "close-window", "close": "close-window",
     "preferences": "settings", "forward": "go-forward",
 }
-# These end work, reach other people or cost money in any app.
-_CONSEQUENTIAL = (
-    "quit", "force quit", "empty trash", "move to trash", "move to bin", "empty bin", "erase",
-    "send", "revert", "discard", "reset", "clear", "close all", "publish", "post", "submit",
-    "unsubscribe", "replace all", "eject", "purchase", "check out",
-)
+# Accessibility says that the item has no such action, so nothing can have happened.
+_NOT_OFFERED = frozenset({-25205, -25206})
+_CONSEQUENTIAL = ("clear", "close all")  # in a menu these act on everything
+# What an item does is the same in every language, where the app names it.
+_ENDING_SELECTORS = frozenset({
+    "terminate:", "delete:", "deleteBackward:", "deleteForward:", "moveToTrash:", "revertDocumentToSaved:",
+    "performDelete:", "emptyTrash:", "logOut:",
+})
+_KEY_WORDS = {
+    "\x08": "delete", "\x7f": "delete", "\uf728": "forward delete",
+    "backspace": "delete", "del": "delete", "⌫": "delete", "enter": "return", "↩": "return", "esc": "escape",
+    "forwarddelete": "forward delete", "forward_delete": "forward delete", "page_up": "pageup", "page_down": "pagedown",
+}
 
 
 @dataclass(frozen=True)
@@ -264,8 +272,8 @@ class MenuBar:
 
     def by_key(self, chord: str) -> MenuItem | None:
         """The item that a raw key such as ``cmd+q`` would trigger."""
-        wanted = _chord(chord)
-        return next((item for item in self.items() if item.key and _chord(item.key) == wanted), None)
+        wanted = split_chord(chord)
+        return next((item for item in self.items() if item.key and split_chord(item.key) == wanted), None)
 
     def press(self, item: MenuItem, window: Any = None) -> float:
         """Run the item. Returns the seconds the app had to be in front."""
@@ -329,15 +337,21 @@ class MenuBar:
                 f"{item.name} was sent, but the app did not confirm it.",
                 hint="Check the current window before continuing. Do not repeat the command.",
             )
-        raise DeviceError(
-            f"The app did not accept {item.name}. Nothing was done.", code="macos_menu_refused"
+        if error in _NOT_OFFERED:
+            raise DeviceError(
+                f"The app did not accept {item.name}. Nothing was done.", code="macos_menu_refused"
+            )
+        # Apps report errors for things they do perform, so this proves nothing either way.
+        raise InterruptedInputError(
+            f"{item.name} was sent, but the app reported an error ({error}).",
+            hint="Check the current window before continuing. Do not repeat the command.",
         )
 
 
-def _chord(value: str) -> tuple[frozenset[str], str]:
+def split_chord(value: str) -> tuple[frozenset[str], str]:
     names = {"command": "cmd", "option": "opt", "alt": "opt", "control": "ctrl"}
     *held, key = [part.strip() for part in value.casefold().split("+")] or [""]
-    return frozenset(names.get(part, part) for part in held), key
+    return frozenset(names.get(part, part) for part in held), _KEY_WORDS.get(key, key)
 
 
 def _pick(name: str, level: Sequence[MenuItem]) -> MenuItem:
@@ -354,10 +368,23 @@ def _pick(name: str, level: Sequence[MenuItem]) -> MenuItem:
     )
 
 
+@cache
+def _consequential_titles() -> frozenset[str]:
+    """macOS's own words for such commands, in every language it ships."""
+    return frozenset(
+        title for english, titles in _translations().items() if consequence([english]) for title in titles
+    )
+
+
 def consequential(item: MenuItem) -> bool:
-    """Whether the item ends work, deletes, sends or pays, beyond the user's own word list."""
-    title = " " + loose(re.sub(r"[^\w\s]", " ", item.path[-1])) + " "
-    return any(f" {word} " in title for word in _CONSEQUENTIAL) or item.selector == "terminate:"
+    """Whether the item ends work, deletes, sends or pays, at any level of its path."""
+    titles = [re.sub(r"[^\w\s'’-]", " ", title) for title in item.path[1:] or item.path]
+    return (
+        item.selector in _ENDING_SELECTORS
+        or consequence(titles, _CONSEQUENTIAL) is not None
+        or any(loose(title) in _consequential_titles() for title in item.path[1:])
+    )
 
 
-__all__ = ["ALIASES", "COMMANDS", "MenuBar", "MenuItem", "command_name", "consequential", "shortcut"]
+__all__ = ["ALIASES", "COMMANDS", "MenuBar", "MenuItem", "command_name", "consequential", "shortcut",
+           "split_chord"]

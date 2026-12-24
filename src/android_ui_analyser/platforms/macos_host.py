@@ -29,7 +29,7 @@ _QUARTZ_NAMES = (
     "CGEventCreateKeyboardEvent", "CGEventKeyboardSetUnicodeString", "CGEventPostToPid", "CGEventSetFlags",
     "CGEventSourceSecondsSinceLastEventType", "CGWindowListCopyWindowInfo",
     "kCGAnyInputEventType", "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
-    "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",
+    "kCGEventFlagsChanged", "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",
     "kCGWindowListExcludeDesktopElements", "kCGWindowListOptionOnScreenOnly",
 )
 
@@ -80,6 +80,8 @@ class ScreenWindow:
 
 class MacHost(Accessibility):
     """The host calls that need no helper process."""
+
+    borrowing = False  # AuA itself has the front for a moment
 
     def __init__(self) -> None:
         require_local()
@@ -205,12 +207,13 @@ class MacHost(Accessibility):
             q.kCGEventSourceStateHIDSystemState, q.kCGAnyInputEventType
         ))
 
-    def click_seconds(self) -> float:
-        """Seconds since the user last pressed a mouse button."""
+    def switched(self, seconds: float = 1.5) -> bool:
+        """Whether the user may just have changed apps: by a click, Cmd+Tab or another shortcut."""
         q = self._quartz
-        return float(q.CGEventSourceSecondsSinceLastEventType(
-            q.kCGEventSourceStateHIDSystemState, q.kCGEventLeftMouseDown
-        ))
+        return any(
+            q.CGEventSourceSecondsSinceLastEventType(q.kCGEventSourceStateHIDSystemState, kind) < seconds
+            for kind in (q.kCGEventLeftMouseDown, q.kCGEventFlagsChanged)
+        )
 
     def front(self) -> int | None:
         # NSWorkspace answers from a cache that only a running event loop refreshes.
@@ -238,6 +241,7 @@ class MacHost(Accessibility):
                 code="macos_user_busy", hint="Nothing was sent. Try again in a moment.",
             )
         previous, started = self.front(), time.monotonic()
+        self.borrowing = True
         if previous != pid:
             # Only real keys and mouse moves count, not what AuA sends to one process.
             spell.touched = lambda: self.idle_seconds() < time.monotonic() - started
@@ -252,6 +256,7 @@ class MacHost(Accessibility):
             # The user may have moved on to another app meanwhile. That choice stands.
             if previous is not None and previous != pid and self.front() == pid:
                 self.activate(previous)
+            self.borrowing = False
             spell.seconds = 0.0 if previous == pid else time.monotonic() - started
 
 

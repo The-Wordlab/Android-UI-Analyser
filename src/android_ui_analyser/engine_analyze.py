@@ -1100,6 +1100,9 @@ def _analyze_screen(
             and not hierarchy_observation.ocr_provider
             # A stalled current read cannot validate the previous frame's pixels.
             and (with_ocr is False or self._last_analyze_result.screen.source == ScreenSource.hierarchy)
+            # A missed selector is looked for in the picture alone. That frame holds words without
+            # controls, so the next caller, who asks for the tree, must not be given it.
+            and self._last_analyze_result.screen.source != ScreenSource.vision
             # XML equality cannot reuse visual identities when an unlabeled control's
             # crop changed underneath the same hierarchy. Exact keys need not match for
             # later fuzzy remapping, but a changed key must run the normal result path.
@@ -1376,6 +1379,7 @@ def _analyze_screen(
             map_hint=hints.map_hint if hints else None,
             capture_hint=self._capture_hint(),
             lossy_text=_lossy,
+            read_was_cut=getattr(device, "read_was_cut", False) is True,
             lossy_hint=_lossy_hint,
             ocr_repaired=_repaired,
             annotated_image=annotated,

@@ -51,9 +51,13 @@ class Keyboard:
         self.keys.append(event.get("text", event["code"]))
         if "text" in event and not self.deaf:
             old, chosen = self.field.values.get("AXValue") or "", self.field.values["AXSelectedTextRange"]
-            start, length = chosen or (len(old), 0)
-            new = old[:start] + event["text"] + old[start + length:]
-            self.field.values.update(AXValue=self.shape(new), AXSelectedTextRange=None)
+            raw = old.encode("utf-16-le")
+            start, length = chosen or (len(raw) // 2, 0)
+            new = (raw[: 2 * start] + event["text"].encode("utf-16-le") + raw[2 * (start + length):]).decode("utf-16-le")
+            end = start + len(event["text"].encode("utf-16-le")) // 2
+            self.field.values.update(AXValue=self.shape(new), AXSelectedTextRange=(end, 0))
+        elif event["code"] == 51 and not self.deaf and self.field.values.get("AXSelectedTextRange", (0, 0))[1]:
+            self.field.values.update(AXValue="", AXSelectedTextRange=(0, 0))
 
 
 @pytest.fixture
@@ -70,6 +74,9 @@ def test_text_replaces_or_follows_what_is_there(board: Keyboard, host: FakeHost)
     assert hands.type(PID, host.window, "سلام, a line that is longer than one event", clear=True)
     assert host.email.values["AXValue"] == "سلام, a line that is longer than one event" and len(board.keys) == 3
     assert hands.type(PID, host.window, "!", clear=False) and host.email.values["AXValue"].endswith("event!")
+    host.email.values.update(AXValue="ab👋cd", AXSelectedTextRange=(4, 0))
+    assert hands.type(PID, host.window, "-", clear=False)  # at the cursor, not over the text
+    assert host.email.values["AXValue"] == "ab👋-cd"
 
 
 @pytest.mark.parametrize("text", ["two\nlines", "a\tb", ""])
@@ -117,3 +124,37 @@ def test_plain_keys_go_to_the_focus_and_page_keys_only_where_they_move(board: Ke
     host.go.values["AXWindow"] = host.window
     host.focused = host.go  # type: ignore[attr-defined]
     assert hands.press(PID, host.window, "pagedown") is False and board.keys == [36]
+
+
+def test_a_field_is_emptied_and_a_list_never_is(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
+    runtime.clear_text()
+    assert host.email.values["AXValue"] == "" and board.keys == [51]
+    rows = Node("AXOutline", box=(20, 170, 200, 100), AXWindow=host.window)
+    host.focused = rows  # type: ignore[attr-defined]
+    for act in (runtime.clear_text, lambda: runtime.send_text("x")):
+        with pytest.raises(UsageError):
+            act()
+    assert board.keys == [51]
+
+
+def test_text_that_arrives_changed_is_a_doubt(board: Keyboard, host: FakeHost) -> None:  # noqa: F811
+    board.shape = lambda text: text[:3]
+    with pytest.raises(InterruptedInputError):
+        Typist(host).type(PID, host.window, "Adalbert", clear=True)
+
+
+def test_line_breaks_go_in_as_text_or_not_at_all(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
+    with pytest.raises(UsageError):
+        runtime.send_text("two\nlines")
+    host.email.values["AXRole"] = "AXTextArea"
+    plain = host.set
+
+    def put(node: Node, name: str, value: Any) -> None:
+        if name == "AXSelectedText":
+            node.values["AXValue"] = value
+        else:
+            plain(node, name, value)
+
+    host.set = put  # type: ignore[method-assign]
+    runtime.send_text("two\nlines")
+    assert host.email.values["AXValue"] == "two\nlines" and board.keys == []

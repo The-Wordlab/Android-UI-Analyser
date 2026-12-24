@@ -34,7 +34,7 @@ from .macos_apps import App, Apps, settings_pane
 from .macos_ax import MacAccessError
 from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
-from .macos_menu import MenuBar, MenuItem, command_name, consequential
+from .macos_menu import MenuBar, MenuItem, command_name, consequential, split_chord
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
@@ -123,6 +123,7 @@ KEYS: dict[str, str] = {
 NAVIGATION_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
 _KEY_ATTEMPTS = 3
 _SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
+_NOT_OFFERED = frozenset({-25205, -25206})  # the element has no such action
 _FRONT_WATCH_S = 4.0
 _PAGE_ACCESS = "AXEnhancedUserInterface"
 _PAGE_WAIT_S = 4.0  # a browser builds the first tree in about two seconds
@@ -194,8 +195,9 @@ def _protect_image(
 def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WATCH_S) -> None:
     """Hand the front back once if the app AuA opened takes it late."""
     with contextlib.suppress(Exception):
-        if until(lambda: host.front() == pid, seconds) and host.click_seconds() > 1.0:
-            host.activate(front)  # Nobody clicked, so it came forward by itself.
+        # Nobody clicked or pressed Command, so it came forward by itself.
+        if until(lambda: host.front() == pid, seconds) and not host.borrowing and not host.switched():
+            host.activate(front)
 
 
 def _shows_pages_on_request(bundle_id: str) -> bool:
@@ -286,7 +288,7 @@ class MacRuntime(TargetRuntime):
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
         self._aimed_at: tuple[float, float] | None = None
-        self._follow = False  # An action just ran, so a new main window is its result.
+        self._before: list[Any] | None = None  # The app's windows before the last action.
 
     # -- direct access ----------------------------------------------------------------------
 
@@ -505,14 +507,33 @@ class MacRuntime(TargetRuntime):
         reader, pid = WindowReader(host), self._pid(app)
         if self._window is not None:
             alive = host.owner(self._window) == pid and host.get(self._window, "AXRole") == "AXWindow"
-            main = host.get(host.application(pid), "AXMainWindow") if self._follow else None
-            if alive and (main is None or host.same(main, self._window)):
-                self._follow = False
-                return reader.read(pid, self._window)
-            # That window has closed, or AuA's own command brought up another one.
-            self._window = None
-        self._follow = False
+            fresh = [
+                window for window in (reader.windows(pid) if self._before is not None else ())
+                if not any(host.same(window, known) for known in self._before or ())
+            ]
+            self._before = None
+            main = host.get(host.application(pid), "AXMainWindow") if fresh else None
+            if any(host.same(window, main) for window in fresh):
+                # AuA's own command brought up this window. One that was there before is not
+                # followed: the person at this Mac may just have clicked it.
+                self._window = main
+            elif not alive:
+                self._window = fresh[0] if len(fresh) == 1 else None
+                if self._window is None:
+                    raise DeviceError(
+                        "The window AuA was working in has closed.", code="macos_no_window",
+                        hint="Choose another: `aua --platform macos app list`, then "
+                        "`app window TITLE`, or open the address or file again.",
+                    )
+            return reader.read(pid, self._window)
+        self._before = None
         return reader.read(pid)
+
+    def _expect_windows(self) -> None:
+        """Remember the windows before an action, so that only a new one counts as its result."""
+        if self._window is not None:
+            with contextlib.suppress(DeviceError):
+                self._before = WindowReader(self._host()).windows(self._pid(self._target_app()))
 
     @staticmethod
     def _prompt_showing(host: MacHost) -> bool:
@@ -933,7 +954,11 @@ class MacRuntime(TargetRuntime):
             raise UsageError(f"{element.text or 'this control'} goes from {low:g} to {high:g}")
         self._acted()
         host.set(ref, "AXValue", value)
-        if not until(lambda: abs(float(host.get(ref, "AXValue") or 0) - value) < 0.51, 1.0):
+        span = float(high) - float(low) if low is not None and high is not None else 0.0
+        # A slider with stops settles on the nearest one. Half a stop, or a hundredth of its way.
+        step = float(host.get(ref, "AXValueIncrement") or 0)
+        near = max(step / 2, span / 100, 1e-6)
+        if not until(lambda: abs(float(host.get(ref, "AXValue") or 0) - value) <= near, 1.0):
             raise DeviceError(
                 f"It stands at {host.get(ref, 'AXValue')}, not {value:g}.", code="no_change"
             )
@@ -965,7 +990,7 @@ class MacRuntime(TargetRuntime):
             return False
         if self._window is not None:
             host.set(self._window, "AXMain", True)
-            self._follow = True
+            self._expect_windows()
         self._acted()
         app = host.application(read.pid)
 
@@ -980,14 +1005,15 @@ class MacRuntime(TargetRuntime):
         if error in (0, _INVALID_ELEMENT):
             # A button that closes its own window is gone before it can answer.
             return True
-        if error == _CANNOT_COMPLETE and until(lambda: shape() != before, 1.0):
+        if error in _NOT_OFFERED:
+            return False  # Nothing was pressed, so a click may stand in.
+        if until(lambda: shape() != before, 1.0):
             return True  # A menu or dialog that keeps the app busy is the answer.
-        if error == _CANNOT_COMPLETE:
-            raise InterruptedInputError(
-                "The press was sent, but the app did not confirm it.",
-                hint="Check the current window before continuing. Do not repeat the action.",
-            )
-        return False
+        # Some views report an error for a press they do perform. A second one could undo it.
+        raise InterruptedInputError(
+            "The press was sent, but the app did not confirm it.",
+            hint="Check the current window before continuing. Do not repeat the action.",
+        )
 
     def set_files(
         self,
@@ -1572,8 +1598,20 @@ class MacRuntime(TargetRuntime):
     def send_text(self, text: str, *, clear: bool = True) -> None:
         hands = self._hands()
         self._check_cursor(hands)
-        if hands is not None and hands[0].type(hands[1], hands[2], text, clear=clear):
-            return
+        if hands is not None:
+            if hands[0].type(hands[1], hands[2], text, clear=clear):
+                return
+            if hands[0].field(hands[1], hands[2]) is None:
+                raise UsageError(
+                    "The cursor is not in a text field. Nothing was typed.",
+                    code="unsafe_action_target", hint="Name the field, by its id or its label.",
+                )
+            if any(ord(char) < 32 for char in text):
+                raise UsageError(
+                    "This field takes no line breaks from AuA, because a line break can send a message.",
+                    code="unsafe_action_target",
+                    hint="Nothing was typed. Type one line, or ask the user to add the breaks.",
+                )
         observed = self._input_frame()
         args = [text, "--accept-dispatched"]
         if clear:
@@ -1581,6 +1619,15 @@ class MacRuntime(TargetRuntime):
         self._send(observed, "type", *args)
 
     def clear_text(self) -> None:
+        hands = self._hands()
+        if hands is not None:
+            if hands[0].field(hands[1], hands[2]) is None:
+                raise UsageError(
+                    "The cursor is not in a text field. Nothing was deleted.",
+                    code="unsafe_action_target", hint="Name the field, by its id or its label.",
+                )
+            if hands[0].clear(hands[1], hands[2]):
+                return
         self._send(self._input_frame(), "press", "cmd+a", "delete")
 
     def send_ime_action(self, action: str = "search") -> None:
@@ -1601,6 +1648,14 @@ class MacRuntime(TargetRuntime):
         return None
 
     def _press_key(self, chord: str) -> None:
+        if "+" in chord:
+            held, key = split_chord(chord)
+            if "cmd" in held and key in {"q", "delete", "forward delete", "return"}:
+                raise UsageError(
+                    f"{chord} can quit, delete or send, and no menu item of this app says which",
+                    code="destructive_step_refused",
+                    hint="Run the menu command by name, or tap the button.",
+                )
         hands = self._hands() if chord in KEY_CODES else None
         if hands is not None and hands[0].press(hands[1], hands[2], chord):
             return
@@ -1682,7 +1737,7 @@ class MacRuntime(TargetRuntime):
             )
         window = observed.direct.window if observed.direct is not None else None
         self._acted()
-        self._follow = True
+        self._expect_windows()
         seconds = self._menu_bar().press(item, window)
         note = item.name + (f" ({item.key})" if item.key else "")
         return note + self._front_note(seconds)
@@ -1702,7 +1757,7 @@ class MacRuntime(TargetRuntime):
     def _bind(self, app: str, window: Any = None) -> None:
         self._acted()
         self._last = None
-        self._app, self._window = app, window
+        self._app, self._window, self._before = app, window, None
 
     def find_app(self, name: str) -> str:
         """The id of the app that ``name`` loosely names."""
@@ -1911,7 +1966,7 @@ class MacRuntime(TargetRuntime):
             return
         if front is None or front == pid:
             return
-        if until(lambda: host.front() == pid, 0.3):
+        if until(lambda: host.front() == pid, 0.3) and not host.switched():
             host.activate(front)
         # Browsers can come forward a second or two after they opened. Whoever types then would
         # be typing into the wrong app, so keep watching while the command goes on.

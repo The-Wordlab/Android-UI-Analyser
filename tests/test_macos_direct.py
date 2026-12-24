@@ -22,6 +22,7 @@ from android_ui_analyser.platforms.macos_ax import MacAccessError
 from android_ui_analyser.platforms.macos_host import MacHost, ScreenWindow, matches
 from android_ui_analyser.platforms.macos_menu import COMMANDS, MenuBar, consequential, shortcut
 from android_ui_analyser.platforms.macos_runtime import MacRuntime
+from android_ui_analyser.platforms.macos_typing import Typist
 from test_macos_platform import APP_ID, PID, FakeMac, _adapter, _config, mac  # noqa: F401
 
 real_run = subprocess.run
@@ -168,8 +169,8 @@ class FakeHost(MacHost):
     def idle_seconds(self) -> float:
         return self.idle
 
-    def click_seconds(self) -> float:
-        return self.clicked
+    def switched(self, seconds: float = 1.5) -> bool:
+        return self.clicked < seconds
 
     clicked = 60.0
 
@@ -259,8 +260,10 @@ def test_an_unanswered_press_is_uncertain_unless_something_opened(runtime, host,
     assert host.go.presses == 1
 
 
-def test_typing_is_pinned_to_the_window_that_was_read(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+def test_typing_is_pinned_to_the_window_that_was_read(runtime, host, tmp_path, mac, monkeypatch) -> None:  # noqa: F811
     _elements(runtime, tmp_path, mac)
+    monkeypatch.setattr(Typist, "type", lambda self, *args, **kw: False)  # as where a field hides its text
+    monkeypatch.setattr(Typist, "field", lambda self, *args: host.email)
     runtime.send_text("hello", clear=False)
     see = mac.argv_of("peekaboo", "see")[0]
     assert see[2:4] == ("--window-id", str(host.window_id(host.window)))
@@ -983,3 +986,153 @@ def test_a_point_without_a_control_and_a_double_click_use_auas_own_mouse(runtime
     with pytest.raises(DeviceError) as caught:
         runtime.double_click(60, 180)
     assert caught.value.code == "input_not_sent"
+
+
+# -- found in review: other windows, doubled presses, small sliders ---------------------------
+
+
+def test_a_window_the_user_clicked_is_never_taken_for_the_result_of_an_action(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    runtime.select_window("ideas")
+    host.other.kids.append(Node("AXButton", box=(5, 40, 60, 20), AXTitle="Next", AXEnabled=True, actions=("AXPress",)))
+    host.other.kids[-1].then = lambda: host.main.update({PID: host.window})  # the user clicks theirs meanwhile
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Next")
+    runtime.click_element(button, *button.center)
+    assert "Second" in {el.text for el in _elements(runtime, tmp_path, mac)}
+
+    fresh = Node("AXWindow", Node("AXStaticText", box=(5, 5, 50, 20), AXValue="Brand new"),
+                 box=(0, 0, 300, 200), AXTitle="New", AXSubrole="AXStandardWindow")
+
+    def open_one() -> None:
+        host.windows[PID].append(fresh)
+        host.main[PID] = fresh
+
+    host.other.kids[-1].then = open_one
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Next")
+    runtime.click_element(button, *button.center)
+    assert "Brand new" in {el.text for el in _elements(runtime, tmp_path, mac)}
+
+
+def test_a_closed_window_is_not_replaced_by_another_one(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    runtime.select_window("ideas")
+    host.windows[PID].remove(host.other)
+    host.other.values["AXRole"] = None
+    runtime._acted()
+    with pytest.raises(DeviceError) as caught:
+        runtime._observe()
+    assert caught.value.code == "macos_no_window" and "has closed" in caught.value.message
+
+
+@pytest.mark.parametrize("error,peekaboo", [(-25206, True), (-25200, False)])
+def test_a_press_that_reports_an_error_is_not_sent_again(runtime, host, tmp_path, mac, monkeypatch, error, peekaboo) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    host.go.error = error
+    if peekaboo:
+        now = runtime._current()
+        node = next(node for node in now.elements if node["label"] == "Continue")
+        assert runtime._press_direct(now, node) is False  # nothing was pressed, so a click may follow
+    else:
+        with pytest.raises(InterruptedInputError):
+            runtime.click_element(button, *button.center)
+        assert mac.argv_of("peekaboo", "click") == []
+
+
+def test_a_small_slider_must_really_move(runtime, host, tmp_path, mac, monkeypatch) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
+    slider = Node("AXSlider", box=(20, 220, 200, 24), AXDescription="Volume", AXValue=0.0, AXEnabled=True,
+                  AXMinValue=0.0, AXMaxValue=1.0)
+    host.window.kids.append(slider)
+    monkeypatch.setattr(host, "set", lambda node, name, value: None)
+    volume = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Volume")
+    with pytest.raises(DeviceError) as caught:
+        runtime.adjust(volume, 0.5)
+    assert caught.value.code == "no_change"
+
+
+@pytest.mark.parametrize("path,selector,asks", [
+    (("Message", "Move to", "Trash"), "", True),
+    (("Mailbox", "Erase Deleted Items", "In All Accounts…"), "", True),
+    (("Datei", "Löschen"), "", True),
+    (("Ablage", "In den Papierkorb legen"), "", True),
+    (("Item", "Weg damit"), "delete:", True),
+    (("File", "New Window"), "", False),
+    (("Edit", "Copy"), "copy:", False),
+    (("View", "Posts"), "", False),
+])
+def test_every_part_of_a_menu_path_counts_in_any_language(path, selector, asks) -> None:
+    item = macos_menu.MenuItem(path, None, True, None, selector, False, False)
+    assert consequential(item) is asks
+
+
+def test_a_key_by_another_name_is_the_same_key(host, runtime) -> None:
+    trash = _item("Move to Trash", key="\x08")
+    host.bar.kids[2].kids[0].kids.append(trash)
+    bar = MenuBar(host, PID)
+    for name in ("cmd+delete", "cmd+backspace", "command+del"):
+        assert bar.by_key(name).name == "File > Move to Trash"
+        with pytest.raises(UsageError):
+            runtime.press(name)
+    assert trash.presses == 0
+    host.bar.kids[2].kids[0].kids.remove(trash)
+    with pytest.raises(UsageError) as caught:
+        runtime.press("cmd+backspace")  # no such menu item, so nobody knows what it does
+    assert caught.value.code == "destructive_step_refused"
+
+
+def test_the_closest_profile_wins_and_a_tie_is_not_guessed(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    host.window.values["AXTitle"] = "Mail - Browser - Workshop"
+    browsing.device.open_link_in("https://example.com", "Rowing Club")
+    assert state["from"] == "Rowing Club"
+    items = host.bar.kids[-1].kids[0].kids
+    items[:] = [_item("Mira (Home)"), _item("Mira (Work)"), _item("Edit…")]
+    with pytest.raises(UsageError) as caught:
+        browsing.device.open_link_in("https://example.com", "Mira")
+    assert caught.value.code == "selector_ambiguous" and "Edit" not in str(caught.value.hint)
+
+
+def test_a_read_that_was_cut_says_so(engine, host, monkeypatch) -> None:
+    from android_ui_analyser.platforms import macos_reader
+    from android_ui_analyser.screen_text import render_text
+
+    monkeypatch.setattr(macos_reader, "_MAX_NODES", 5)
+    monkeypatch.setattr(engine.device, "_picture", lambda observed: b"")
+    seen = engine.analyze(with_ocr=False)
+    assert seen.meta.read_was_cut is True
+    assert "some of it is missing" in (render_text(json.loads(seen.model_dump_json())) or "")
+
+
+def test_scroll_to_goes_past_the_end_and_back(engine, host, quick, monkeypatch) -> None:
+    area, bar = _scrolling_table(host)
+    table = area.kids[0]
+    real, show = host.set, host.show
+
+    def set_value(node: Node, name: str, value: Any) -> None:
+        real(node, name, value)
+        if node is bar and name == "AXValue":
+            show(value)
+            # At its end the table no longer reaches the bottom of the window.
+            table.box = (*table.box[:3], 800 if value < 1 else 795)
+
+    monkeypatch.setattr(host, "set", set_value)
+    monkeypatch.setattr(engine.device, "_picture", lambda observed: b"")
+    assert engine.scroll_to("Item 39", max_swipes=40, observe=False).ok
+    missing = engine.scroll_to("Item 99", max_swipes=40, observe=False)
+    assert not missing.ok and "container-unverified" not in str(missing.detail)
+    assert engine.scroll_to("Item 1", direction="down", max_swipes=40, observe=False).ok
+
+
+def test_a_missed_name_does_not_leave_a_picture_in_place_of_the_controls(engine, host, monkeypatch) -> None:
+    from android_ui_analyser.schema import ScreenSource
+
+    before = engine.analyze(with_ocr=False)
+    seen_only = before.model_copy(update={
+        "elements": [], "screen": before.screen.model_copy(update={"source": ScreenSource.vision}),
+    })
+    engine._last_analyze_result = seen_only  # what a look at the picture alone leaves behind
+    after = engine.analyze(source="hierarchy", with_ocr=False, record=False)
+    assert "Continue" in {el.text for el in after.elements}
