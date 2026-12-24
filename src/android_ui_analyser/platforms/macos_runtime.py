@@ -202,6 +202,16 @@ def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WAT
             host.activate(front)
 
 
+def _exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def _shows_pages_on_request(bundle_id: str) -> bool:
     return bundle_id.casefold().startswith(_CHROMIUM)
 
@@ -324,7 +334,11 @@ class MacRuntime(TargetRuntime):
         if host is None:
             return int(self._tools.process(app)["pid"])
         if pid is not None:
-            if not host.bundle_id(pid) and not host.app_name(pid):
+            def known() -> bool:
+                return bool(host.bundle_id(pid) or host.app_name(pid))
+
+            # A very busy Mac can fail to name a program that is running, so ask once more then.
+            if not known() and not (_exists(pid) and until(known, 3.0)):
                 raise DeviceError(
                     f"no running Mac app matches {app}", code="no_target",
                     hint="Start the app first. A process id changes each time an app starts.",

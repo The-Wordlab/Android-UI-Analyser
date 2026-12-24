@@ -1283,3 +1283,18 @@ def test_an_app_that_stops_answering_has_not_confirmed_a_press(runtime, host, tm
     host.go.error, host.go.then = -25200, lambda: app.values.update(AXWindows=None)
     with pytest.raises(InterruptedInputError):
         runtime.click_element(button, *button.center)
+
+
+def test_a_busy_mac_that_cannot_name_a_running_app_is_asked_again(runtime, host, monkeypatch) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check() or check())
+    answers = iter(["", "", APP_ID])
+    monkeypatch.setattr(host, "app_name", lambda pid: "")
+    monkeypatch.setattr(host, "bundle_id", lambda pid: next(answers))
+    monkeypatch.setattr(macos_runtime, "_exists", lambda pid: True)
+    assert runtime._pid(f"PID:{PID}") == PID
+    monkeypatch.setattr(host, "bundle_id", lambda pid: "")
+    monkeypatch.setattr(macos_runtime, "_exists", lambda pid: False)
+    with pytest.raises(DeviceError):
+        runtime._pid(f"PID:{PID}")
