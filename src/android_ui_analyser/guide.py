@@ -160,7 +160,7 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
     (
         "Observe once, then choose the highest-level action",
         "Reuse the observation returned by `session start`; when no goal session exists, start "
-        "with `aua --format tsv analyze --fields id,text,rid,clickable`. Before doing "
+        "with `aua --format text analyze`. Before doing "
         "more discovery, read its `# goto:`, `# flows:`, and `# aua asks:` lines. Use this "
         'decision order: (1) if `# goto:` offers the destination, run `aua goto "<goal>"`; '
         "it replays and verifies the route, (2) if a saved flow matches the repeated setup or "
@@ -473,7 +473,13 @@ SESSION_PROTOCOL: list[tuple[str, str]] = [
     ),
     (
         "Ask for the columns you want — never post-process JSON",
-        "**`aua --format tsv analyze` is the default way to look at a screen**: one element "
+        "**`aua --format text analyze` is the default way to look at a screen.** It reads from top "
+        "to bottom like the screen itself: `[button: disabled] Back el:3f2483c`, with fields, "
+        "switches and lists named, and every short id accepted by any action. It works on actions "
+        "too, so no screenshot or second call is needed. When you know the next steps, send them "
+        "together: `aua --format text do \"tap Edit\" \"type Ada into Name\" \"tap Save\" \"wait Saved\"`. "
+        "It stops at the first step that fails and names what is left. MCP: `configure(text=true)` "
+        "once, and `do_and_analyze`. For filters and columns use `aua --format tsv analyze`: one element "
         "per line, tab-separated, `#`-commented summary on top, and status-bar/unlabelled "
         "noise already dropped (`--all` keeps everything). Narrow it in the same call instead "
         "of piping into a filter: `--fields id,text,rid,clickable` (`rid` = the short tail; "
@@ -825,7 +831,8 @@ BRIEF_SESSION_PROTOCOL: list[tuple[str, str]] = [
     (
         "Observe once and use stable selectors",
         "Reuse the compact observation returned by session start. Without a goal session, use "
-        "`aua --format tsv analyze --fields id,text,rid,clickable`. Each `id` is a stable "
+        "`aua --format text analyze` (MCP `configure(text=true)`): it reads like the screen and needs "
+        "no screenshot. Each id is a stable "
         "handle (`el:...`) you can act on directly; `--rid <resource-id>` still works. "
         "After state changes, consume the returned observation or use "
         "`aua resolve <id>`; never replay an old numeric id. Numeric taps and long-presses "
@@ -928,9 +935,13 @@ ORIENTATION: tuple[tuple[str, str], ...] = (
         "attach, observe once, and receive the safest exact next call plus cleanup",
     ),
     (
-        "aua --format tsv analyze --fields id,text,rid,clickable",
-        "READ as rows — `rid` is the app's resource-id (pass bare or as rid:… with --rid); "
-        "`id` is a stable published selector that can be sent straight back",
+        "aua --format text analyze",
+        "READ the screen as text, top to bottom, with a short id per control that any action takes; "
+        "works on actions too, so no screenshot is needed",
+    ),
+    (
+        'aua --format text do "tap Edit" "type Ada into Name" "tap Save" "wait Saved"',
+        "DO the steps you already know in one call and read the last screen",
     ),
     (
         'aua goto "<goal from # goto:>"',
@@ -1734,7 +1745,9 @@ def render_markdown(*, brief: bool = False) -> str:
     p.append("")
     p.append("## The loop")
     p.append("```bash")
-    p.append("aua --format tsv analyze         # READ the screen: one element per line, no noise")
+    p.append("aua --format text analyze        # READ the screen as text, with short ids to act on")
+    p.append("aua --format text do \"tap Edit\" \"type Ada into Name\" \"tap Save\" \"wait Saved\"  # known steps in one call")
+    p.append("aua --format tsv analyze         # one element per line, for filters and columns")
     p.append(
         "aua --format compact analyze     # same screen as JSON, when you need it machine-readable"
     )

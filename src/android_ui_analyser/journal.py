@@ -45,7 +45,7 @@ _MAX_FILE_BYTES = 8 * 1024 * 1024  # rotate soft-cap per serial file
 _MAX_DETAIL_FILE_BYTES = 32 * 1024 * 1024
 _INPUT_COMMANDS = frozenset({
     "input", "input_text", "input_and_analyze", "select_option", "session_walk",
-    "set_files", "upload_and_analyze",
+    "set_files", "upload_and_analyze", "do", "do_steps", "do_and_analyze",
 })
 _PRIVATE_RESPONSE_COMMANDS = _INPUT_COMMANDS | frozenset(
     {

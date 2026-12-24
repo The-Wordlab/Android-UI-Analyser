@@ -15,6 +15,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -119,6 +120,14 @@ KEYS: dict[str, str] = {
 NAVIGATION_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
 _KEY_ATTEMPTS = 3
 _SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
+_FRONT_WATCH_S = 4.0
+_PAGE_ACCESS = "AXEnhancedUserInterface"
+_PAGE_WAIT_S = 4.0  # a browser builds the first tree in about two seconds
+# Browsers on Chromium leave the page out of the tree until something asks for it.
+_CHROMIUM = (
+    "com.google.chrome", "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser",
+    "com.vivaldi.vivaldi", "com.operasoftware.opera", "company.thebrowser.",
+)
 _DIRECT_SCROLL_WAYS = ("scroll-bar", "accessibility", "wheel", "page-key")
 _SCROLL_JUMP_S = 0.05
 _SCROLL_SETTLE_S = 0.25  # an animated page finishes before the window is read again
@@ -177,6 +186,17 @@ def _protect_image(
     output = io.BytesIO()
     image.save(output, "PNG")
     return output.getvalue()
+
+
+def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WATCH_S) -> None:
+    """Hand the front back once if the app AuA opened takes it late."""
+    with contextlib.suppress(Exception):
+        if until(lambda: host.front() == pid, seconds) and host.click_seconds() > 1.0:
+            host.activate(front)  # Nobody clicked, so it came forward by itself.
+
+
+def _shows_pages_on_request(bundle_id: str) -> bool:
+    return bundle_id.casefold().startswith(_CHROMIUM)
 
 
 def _edges(window: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -1064,6 +1084,49 @@ class MacRuntime(TargetRuntime):
             ):
                 raise
 
+    # -- the page in a browser ------------------------------------------------------------------
+
+    def page_access_needed(self) -> dict[str, Any] | None:
+        host = self._maybe_host()
+        if host is None or not self._app:
+            return None
+        try:
+            pid = self._pid(self._target_app())
+        except (DeviceError, UsageError):
+            return None  # The read that follows reports it.
+        bundle = host.bundle_id(pid)
+        if not _shows_pages_on_request(bundle):
+            return None
+        # A screen reader may have asked already. Then it is not AuA's to switch off.
+        if host.get(host.application(pid), _PAGE_ACCESS) is not False:
+            return None
+        return {"process": pid, "app": bundle}
+
+    def open_page_access(self, access: dict[str, Any]) -> bool:
+        host, pid = self._host(), int(access["process"])
+        self._acted()
+        host.set(host.application(pid), _PAGE_ACCESS, True)
+        reader = WindowReader(host)
+
+        def page() -> bool:
+            try:
+                with host.pool():
+                    nodes = reader.read(pid, self._window).nodes
+            except DeviceError:
+                return True  # No window, so there is no page to wait for.
+            return any(node["ax_role"] == "AXWebArea" for node in nodes)
+
+        return until(page, _PAGE_WAIT_S)
+
+    def close_page_access(self, access: dict[str, Any]) -> bool:
+        host, pid = self._host(), int(access["process"])
+        # The number may belong to another program by now.
+        if host.bundle_id(pid) != access.get("app"):
+            return False
+        self._acted()
+        host.set(host.application(pid), _PAGE_ACCESS, False)
+        return True
+
     # -- scrolling a named container ------------------------------------------------------------
 
     def list_rows(self, box: Bounds) -> list[ListRow]:
@@ -1671,8 +1734,8 @@ class MacRuntime(TargetRuntime):
         self._await_window()
         self._give_back(front)
         return Opened(f"{url} in {app.name}" + (
-            ". AuA sees the browser's own controls here, not the page. To read or fill the page "
-            "use `aua --platform chrome`" if web else ""
+            "" if not web or _shows_pages_on_request(app.bundle_id) else
+            ". Fill in forms with `aua --platform web` or `--platform chrome`"
         ))
 
     def _give_back(self, front: int | None) -> None:
@@ -1682,8 +1745,15 @@ class MacRuntime(TargetRuntime):
             pid = self._pid(self._target_app())
         except DeviceError:
             return
-        if front is not None and front != pid and until(lambda: host.front() == pid, 0.3):
+        if front is None or front == pid:
+            return
+        if until(lambda: host.front() == pid, 0.3):
             host.activate(front)
+        # Browsers can come forward a second or two after they opened. Whoever types then would
+        # be typing into the wrong app, so keep watching while the command goes on.
+        threading.Thread(
+            target=_keep_front, args=(host, front, pid), name="aua-mac-front", daemon=True
+        ).start()
 
     def _open_app(self, app: App) -> Opened:
         self._refuse_denied(app)

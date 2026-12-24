@@ -318,6 +318,22 @@ class HandleStore:
                 raise DeviceError("could not persist element identities") from exc
         return result
 
+    def expand(self, handle: str) -> str:
+        """The full handle behind the short form that a text screen shows.
+
+        Only a clearly shortened id is looked up, and only when one element was ever given it.
+        A full-length id is never corrected, because a wrong copy must not press something else.
+        """
+        if not re.fullmatch(r"el:[0-9a-f]{7,24}", handle):
+            return handle
+        with host_transaction(self.root, self.lock_key):
+            known = {
+                str(record.get("handle")) for record in self._read()["records"].values()
+                if isinstance(record, dict)
+            }
+        found = [full for full in known if full.startswith(handle)]
+        return found[0] if len(found) == 1 else handle
+
     def source(self, handle: str) -> str | None:
         with host_transaction(self.root, self.lock_key):
             for record in self._read()["records"].values():

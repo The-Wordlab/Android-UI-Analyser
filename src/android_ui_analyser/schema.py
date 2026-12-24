@@ -88,6 +88,7 @@ class OutputFormat(str, Enum):
     compact = "compact"
     tsv = "tsv"  # one element per line, tab-separated (see :mod:`projection`)
     delta = "delta"  # omit elements when meta.unchanged; else compact + element_diff
+    text = "text"  # the screen in reading order with short ids (see :mod:`screen_text`)
     msgpack = "msgpack"  # binary dump (host-side; see binary_dump.py / hierarchy.fbs)
 
 
@@ -728,6 +729,10 @@ class AnalyzeResult(BaseModel):
             from .binary_dump import pack_analyze_b64
 
             return pack_analyze_b64(self)
+        if fmt is OutputFormat.text:
+            from .screen_text import render_text
+
+            return render_text(self.as_dict(OutputFormat.json)) or ""
         data = self.as_dict(fmt)
         indent = 2 if fmt is OutputFormat.pretty else None
         sep = None if indent else (",", ":")

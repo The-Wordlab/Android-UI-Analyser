@@ -168,6 +168,11 @@ class FakeHost(MacHost):
     def idle_seconds(self) -> float:
         return self.idle
 
+    def click_seconds(self) -> float:
+        return self.clicked
+
+    clicked = 60.0
+
     def display_name(self, path: str) -> str:
         return Path(path).name
 
@@ -699,3 +704,95 @@ def test_a_named_process_without_a_bundle_id_is_an_app(runtime, host) -> None:
     with pytest.raises(DeviceError) as refused:
         runtime._app_id("PID:4242")
     assert refused.value.code == "app_not_allowed"
+
+
+# -- the page in a browser, and an app that comes forward late --------------------------------
+
+
+def _browser(host: FakeHost, *, on: bool = False) -> dict[str, Any]:
+    """A browser that puts its page into the tree once it is asked."""
+    state = {"on": on}
+    page = Node("AXWebArea", Node("AXLink", box=(20, 200, 90, 20), AXTitle="Second page", AXEnabled=True),
+                box=(0, 100, 400, 200), AXTitle="Paper boats")
+    host.bundles[PID] = "com.google.Chrome.for.testing"
+    plain, change = host.get, host.set
+
+    def get(node: Node, name: str) -> Any:
+        if name == "AXEnhancedUserInterface":
+            return state["on"]
+        if name == "AXChildren" and node is host.window:
+            return [*node.kids, *([page] if state["on"] else [])]
+        return plain(node, name)
+
+    def set_value(node: Node, name: str, value: Any) -> None:
+        if name == "AXEnhancedUserInterface":
+            state["on"] = value
+        else:
+            change(node, name, value)
+
+    host.get, host.set = get, set_value  # type: ignore[method-assign]
+    return state
+
+
+@pytest.fixture
+def browsing(engine, host, monkeypatch) -> Any:
+    engine.config.platforms["macos"]["app"] = f"PID:{PID}"
+    engine.device._bind(f"PID:{PID}")
+    return engine
+
+
+def test_a_browser_page_is_read_and_the_way_back_is_recorded_first(browsing, host, monkeypatch) -> None:
+    state = _browser(host)
+    recorded: list[dict[str, Any]] = []
+
+    def record(self: Engine, **change: Any) -> None:
+        assert state["on"] is False, "the undo is written before the browser is asked"
+        recorded.append(change)
+
+    monkeypatch.setattr(Engine, "record_device_change", record)
+    seen = browsing.analyze()
+    assert "Second page" in {el.text for el in seen.elements}
+    assert [(change["op"], change["args"]["process"]) for change in recorded] == [("close_page_access", PID)]
+    browsing.analyze()
+    assert len(recorded) == 1
+
+    assert browsing.device.close_page_access(recorded[0]["args"]) and state["on"] is False
+    host.bundles[PID] = "com.example.other"
+    assert browsing.device.close_page_access(recorded[0]["args"]) is False
+
+
+def test_a_page_a_screen_reader_opened_stays_open(browsing, host, monkeypatch) -> None:
+    _browser(host, on=True)
+    monkeypatch.setattr(Engine, "record_device_change", lambda self, **change: pytest.fail("not AuA's"))
+    assert "Second page" in {el.text for el in browsing.analyze().elements}
+
+
+def test_other_apps_are_never_asked_for_a_page(runtime, host) -> None:
+    assert runtime.page_access_needed() is None
+
+
+@pytest.mark.parametrize("clicked,front", [(60.0, USER_APP), (0.1, PID)])
+def test_an_app_that_comes_forward_late_gives_the_front_back(host, monkeypatch, clicked, front) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", macos_host_until)
+    host.front_pid, host.clicked = PID, clicked
+    macos_runtime._keep_front(host, USER_APP, PID, 0.1)
+    assert host.front_pid == front
+
+
+def test_mcp_answers_in_plain_text_and_does_several_steps(engine, host) -> None:
+    async def talk() -> list[str]:
+        async with create_connected_server_and_client_session(build_server(engine)) as client:
+            await client.call_tool("configure", {"text": True})
+            seen = await client.call_tool("analyze_screen", {})
+            done = await client.call_tool("do_and_analyze", {"steps": ["tap Continue", "see Continue"]})
+            await client.call_tool("configure", {"text": False})
+            plain = await client.call_tool("analyze_screen", {})
+            return [result.content[0].text for result in (seen, done, plain)]
+
+    seen, done, plain = asyncio.run(talk())
+    assert seen.startswith("# ") and "[button] Continue el:" in seen and "[button: disabled] Send" in seen
+    assert "hunter2" not in seen
+    assert done.startswith("ok do 2 of 2 steps done") and host.go.presses == 1
+    assert json.loads(plain)["elements"]

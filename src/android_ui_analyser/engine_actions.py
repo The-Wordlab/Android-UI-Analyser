@@ -567,7 +567,11 @@ def _resolve_action_key(
     # it would replace the caller's id space with a hierarchy-only view of it.
     from .element_handles import for_engine, is_handle
 
-    origin = for_engine(self, with_app=False).source(key) if is_handle(key) else None
+    origin = None
+    if is_handle(key):
+        handles = for_engine(self, with_app=False)
+        key = handles.expand(key)
+        origin = handles.source(key)
     current = self.analyze(
         source="vision" if origin in {"detection", "grounding"} else "hierarchy",
         with_ocr=origin == "ocr", record=False, record_ids=False,

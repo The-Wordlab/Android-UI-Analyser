@@ -361,6 +361,7 @@ _ANALYZED_TOOL_NAMES: dict[str, str] = {
     "hide_keyboard": "hide_keyboard_and_analyze",
     "open_link": "open_link_and_analyze",
     "menu": "menu_and_analyze",
+    "do": "do_and_analyze",
     "app_window": "app_window_and_analyze",
     "paste": "paste_and_analyze",
     "erase": "erase_and_analyze",
@@ -3251,6 +3252,30 @@ def _tool_definitions() -> list[types.Tool]:
             },
         ),
         types.Tool(
+            name="do",
+            description="Do several steps in one call and get the last screen. Steps are plain "
+            "words: open X, tap X, hold X, type TEXT into FIELD, clear FIELD, key K, back, "
+            "menu A > B, window T, wait X, wait gone X, see X, scroll up|down|top|bottom, "
+            "scroll to X. Stops at the first step that fails and names what is left.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array", "minItems": 1, "maxItems": 25,
+                        "items": {"type": "string", "minLength": 1},
+                    },
+                    "allow_destructive": {
+                        "type": "boolean", "default": False,
+                        "description": "Permit steps that delete, send, pay or quit.",
+                    },
+                    "observe": _OBSERVE_PROP,
+                    "with_image": _WITH_IMAGE_PROP,
+                },
+                "required": ["steps"],
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
             name="menu_find",
             description="Search the current Mac app's menu commands by loose name. Returns paths "
             "and keys, and runs nothing.",
@@ -3873,6 +3898,14 @@ def _tool_definitions() -> list[types.Tool]:
                             "Return a shared agent envelope with explicit success/error, current "
                             "session context, and the observation/image already produced by this "
                             "call. Persists on this MCP server; false restores legacy responses."
+                        ),
+                    },
+                    "text": {
+                        "type": "boolean",
+                        "description": (
+                            "Answer with the screen as plain text in reading order: kind, state, "
+                            "label and a short id per control. About a tenth of the tokens, and "
+                            "enough to act without a screenshot. Persists until false."
                         ),
                     },
                     "with_image": {
@@ -5290,6 +5323,11 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             args["path"], allow_destructive=args.get("allow_destructive", False),
             observe=args.get("observe", True), with_image=img, _await_arrival=await_arrival,
         ))
+    if name == "do":
+        return _dump(engine.do_steps(
+            args["steps"], allow_destructive=args.get("allow_destructive", False),
+            observe=args.get("observe", True), with_image=img,
+        ))
     if name == "menu_find":
         return _dump(engine.menu_find(args["words"]))
     if name == "app_list":
@@ -5554,6 +5592,10 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 raise UsageError("agent_response must be a boolean")
             # This flag belongs to the server, not the platform/runtime Engine interface.
             setattr(engine, "_mcp_agent_response", args["agent_response"])  # noqa: B010
+        if "text" in args:
+            if not isinstance(args["text"], bool):
+                raise UsageError("text must be a boolean")
+            setattr(engine, "_mcp_text", args["text"])  # noqa: B010 - belongs to the server
         if "with_image" in args:
             engine._default_with_image = args["with_image"]
             engine._with_image_unset = False
@@ -5592,6 +5634,8 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             "app_log_keep_tags": list(engine.config.logs.keep_tags),
             "app_log_only_tags": list(engine.config.logs.only_tags),
         }
+        if "text" in args:
+            configured["text"] = args["text"]
         if "agent_response" in args or getattr(engine, "_mcp_agent_response", False):
             configured["agent_response"] = getattr(engine, "_mcp_agent_response", False)
         return configured
@@ -6165,6 +6209,11 @@ def build_server(
                 meta_spec = getattr(engine.config.output, "observation_meta", None)
             return Projection.for_observation(spec, meta=meta_spec, fmt=OutputFormat.json)
 
+        # The text form chooses for itself what is worth a word, so it needs the whole screen.
+        as_text = getattr(engine, "_mcp_text", False) and not getattr(
+            engine, "_mcp_agent_response", False
+        )
+
         def prepare_response(result: Any) -> Any:
             from .coaching import decorate_result
 
@@ -6182,7 +6231,10 @@ def build_server(
             # boundary every tool returns through, rather than at ~40 `_dump` sites — and via the
             # shared helper, because these two surfaces had already drifted once: MCP was
             # returning every field of every element on every action while the CLI trimmed.
-            if isinstance(result, dict) and not compact and name in _OBSERVATION_TOOL_NAMES:
+            if (
+                isinstance(result, dict) and not compact and not as_text
+                and name in _OBSERVATION_TOOL_NAMES
+            ):
                 result = trim_observation_payload(result, observation_view(), fmt=OutputFormat.json)
             if annotation_warnings and isinstance(result, dict):
                 result["annotation_warnings"] = annotation_warnings
@@ -6232,7 +6284,12 @@ def build_server(
                 payload = compact_result(payload) if compact else prioritize_action(payload)
                 if with_icons and engine._last_analyze_result is not previous_frame:
                     icon_image = _icon_block(engine, payload, fingerprint)
-            text = json.dumps(
+            words = None
+            if as_text and isinstance(payload, dict):
+                from .screen_text import render_text
+
+                words = render_text(payload)
+            text = words or json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":") if compact else None
             )
         except AuaError as err:

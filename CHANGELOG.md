@@ -26,6 +26,15 @@ notes, so you can check for a newer version — and read what changed — withou
   window. AuA checks the file on disk and replaces an existing one only with
   `--allow-destructive`.
 
+- Read a screen as plain text with `--format text`, or MCP `configure(text=true)`. It goes from top
+  to bottom, names the kind and state of each control and gives it a short id that actions accept.
+  A small web form took 342 letters instead of 4,770, and no screenshot is needed.
+- Do several steps in one call with `aua do "tap Edit" "type Ada into Name" "tap Save" "wait Saved"` or
+  MCP `do_and_analyze`. All steps are checked first, it stops at the first failure and says what is
+  left, and typed text is never logged. Works on every platform.
+- Read the page in Chrome, Edge, Brave and other Chromium browsers on a Mac without the extension.
+  AuA asks the browser for it, and takes that back when the lease ends.
+
 ### Changed
 
 - Commands start faster on every platform. AuA builds only the command you run and no longer

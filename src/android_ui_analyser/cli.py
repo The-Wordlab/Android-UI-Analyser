@@ -1303,6 +1303,22 @@ def _emit(
                         projected = rendered
         if projected is not None:
             projected["annotation_warnings"] = list(_ANNOTATION_WARNINGS)
+    if fmt is OutputFormat.text:
+        from .screen_text import render_text
+
+        whole = result if isinstance(result, dict) else _whole(result)
+        if whole is not None and (words := render_text(whole)) is not None:
+            if _ANNOTATION_WARNINGS:
+                words = "\n".join(
+                    [*(f"warning: {w.get('message')}" for w in _ANNOTATION_WARNINGS), words]
+                )
+            asked = journal_context.args.get("with_image") if journal_context is not None else None
+            meta = (whole.get("observation") or whole).get("meta") or {}
+            if asked and meta.get("raw_image"):
+                words += f"\nimage: {meta['raw_image']}"
+            _record_cli_emitted(journal_context, whole, artifact_result=result)
+            typer.echo(words)
+            return
     if fmt is OutputFormat.tsv:
         payload = projected if projected is not None else _action_dict(result)
         if payload is not None:
@@ -1332,6 +1348,18 @@ def _emit(
         return
     _record_cli_emitted(journal_context, result, artifact_result=result)
     _echo_json(result, fmt)
+
+
+def _whole(result: Any) -> dict[str, Any] | None:
+    """A result model with nothing trimmed, for a rendering that chooses for itself."""
+    import json
+
+    if not hasattr(result, "render"):
+        return None
+    with contextlib.suppress(Exception):
+        data = json.loads(result.render(OutputFormat.json))
+        return data if isinstance(data, dict) else None
+    return None
 
 
 def _caller_turn(result: Any) -> Any:
@@ -4126,6 +4154,34 @@ def menu_cmd(
             with_image=_annotate_arg(with_image),
             **({"_await_arrival": True} if _UNTIL is not None else {}),
         ), fmt)
+    _run(ctx, go)
+
+
+@app.command(name="do")
+def do_cmd(
+    ctx: typer.Context,
+    steps: list[str] = typer.Argument(..., metavar="STEP...", help="One quoted step each."),
+    allow_destructive: bool = typer.Option(
+        False, "--allow-destructive", help="Permit steps that delete, send, pay or quit."
+    ),
+    observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the last screen."),
+    with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
+) -> None:
+    """Do several steps in one call and get the last screen back.
+
+    `aua do "open textedit" "menu File > New" "type Hello" "wait Hello"`. Steps: open, tap, hold,
+    type TEXT [into FIELD], clear, key, back, menu, window, wait, wait gone, see, scroll
+    up|down|top|bottom and scroll to. It stops at the first step that fails and says which.
+    """
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        result = _route(
+            engine, "do_steps", steps=list(steps), allow_destructive=allow_destructive,
+            observe=observe, with_image=_annotate_arg(with_image),
+        )
+        ok = result.get("ok") if isinstance(result, dict) else result.ok
+        _emit(result, fmt)
+        if not ok:
+            raise typer.Exit(1)
     _run(ctx, go)
 
 

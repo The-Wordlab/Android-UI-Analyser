@@ -219,6 +219,22 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("mouse clicks are unsupported", code="unsupported_capability")
 
+    def page_access_needed(self) -> dict[str, Any] | None:
+        """What to record before a browser may show its page here, or None when nothing is due.
+
+        Optional ``ui.page_access`` contract, for targets where a browser keeps the text of its
+        page out of the accessibility tree until it is asked.
+        """
+        raise DeviceError("page access is unsupported", code="unsupported_capability")
+
+    def open_page_access(self, access: dict[str, Any]) -> bool:
+        """Ask the browser for its page. False when no page showed up in time."""
+        raise DeviceError("page access is unsupported", code="unsupported_capability")
+
+    def close_page_access(self, access: dict[str, Any]) -> bool:
+        """Undo :meth:`open_page_access`. False when that browser has quit meanwhile."""
+        raise DeviceError("page access is unsupported", code="unsupported_capability")
+
     def list_rows(self, box: Bounds) -> list[ListRow]:
         """Every row the container at *box* reports, in reading order, off-screen ones included.
 

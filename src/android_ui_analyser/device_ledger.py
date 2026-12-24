@@ -744,6 +744,11 @@ def _undo_development_tool(ctx: UndoContext, args: dict[str, Any]) -> str:
     return f"developer-tool session {session_id} ended and device restored"
 
 
+def _undo_page_access(ctx: UndoContext, args: dict[str, Any]) -> str:
+    closed = ctx.require_device("ui.page_access").close_page_access(args)
+    return "page hidden from accessibility again" if closed else "that browser has quit"
+
+
 def _undo_development_ui(ctx: UndoContext, args: dict[str, Any]) -> str:
     state = args.get("state")
     if not isinstance(state, dict):
@@ -1036,6 +1041,9 @@ UNDO_OPS: dict[str, UndoOp] = {
         _undo_pending_tap_helper, False, 61, "remove only a new, unconfirmed input helper",
         target_bound=True,
     ),
+    "close_page_access": UndoOp(
+        _undo_page_access, True, 6, "stop a browser from showing its page to accessibility"
+    ),
     "restore_development_ui": UndoOp(
         _undo_development_ui, True, 5, "release the owned tool UI helper and restore its installation baseline"
     ),
@@ -1138,6 +1146,12 @@ MUTATION_CATALOGUE: dict[str, Mutation] = {
         "file_save", "engine_actions.py:save_as", None,
         "The user asked the app to write this one file. Deleting it afterwards, or guessing at "
         "contents that an approved overwrite replaced, would lose their work.",
+    ),
+    "page_access": Mutation(
+        "page_access", "engine_analyze.py:_show_page", "close_page_access",
+        "A browser keeps building the accessibility tree of every page until it quits or is told "
+        "to stop, which costs it memory and speed. Recorded per process before it is asked; a "
+        "browser that shows its page already, for a screen reader, is never recorded or changed.",
     ),
     "native_choice": Mutation(
         "native_choice", "engine_actions.py:select_option", None,

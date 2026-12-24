@@ -1,0 +1,118 @@
+"""``--format text``: enough to understand and act on a screen without a picture."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from android_ui_analyser.element_handles import HandleStore
+from android_ui_analyser.platforms.identity import TargetRef
+from android_ui_analyser.schema import AnalyzeResult, OutputFormat
+from android_ui_analyser.screen_text import render_text
+
+
+def el(ident: str, kind: str, box: tuple[int, int, int, int], text: str | None = None, **more: Any) -> dict[str, Any]:
+    return {"id": f"el:{ident * 4}", "type": kind, "text": text, "bounds": list(box), **more}
+
+
+def screen(*elements: dict[str, Any], **meta: Any) -> dict[str, Any]:
+    return {"screen": {"width": 400, "height": 300, "package": "com.example.boats"},
+            "elements": list(elements), "meta": meta}
+
+
+FORM = screen(
+    el("aaaa1111", "Heading", (10, 10, 200, 30), "Paper boats"),
+    el("bbbb2222", "Button", (10, 40, 60, 60), "Back", clickable=True, enabled=False),
+    el("cccc3333", "Button", (70, 41, 130, 61), "Forward", clickable=True),
+    el("dddd4444", "TextField", (10, 80, 200, 100), "Ada", content_desc="Name", clickable=True, focused=True),
+    el("eeee5555", "TextField", (10, 110, 200, 130), None, content_desc="Secret", password=True),
+    el("ffff6666", "Switch", (210, 80, 260, 100), "Sails", clickable=True, checkable=True, checked=False),
+    el("99990000", "Link", (10, 140, 100, 160), "Second page", clickable=True),
+    el("88887777", "StaticText", (12, 142, 98, 158), "Second page"),
+    el("77776666", "Group", (0, 0, 400, 300)),
+    el("66665555", "List", (0, 170, 400, 300), "Boats", scrollable=True),
+    el("55554444", "ocr", (10, 180, 90, 200), "Kite", source="ocr"),
+    known_screen="boats",
+)
+
+
+def test_a_screen_reads_from_top_to_bottom_with_kind_state_and_short_id() -> None:
+    assert (render_text(FORM) or "").splitlines() == [
+        "# boats · com.example.boats · 400x300",
+        "## Paper boats",
+        "[button: disabled] Back el:bbbb222  [button] Forward el:cccc333",
+        "[field: focus] Ada (Name) el:dddd444  [switch: off] Sails el:ffff666",
+        "[password] Secret el:eeee555",
+        "[link] Second page el:9999000",
+        "[list] Boats scrolls el:6666555",
+        "~Kite",
+    ]
+
+
+def test_a_caption_and_a_second_reading_are_not_repeated() -> None:
+    text = render_text(screen(
+        el("aaaa1111", "StaticText", (10, 10, 50, 20), "Name:"),
+        el("bbbb2222", "TextField", (60, 8, 200, 24), "Bo", content_desc="Name"),
+        el("cccc3333", "StaticText", (10, 40, 80, 56), "Waiting"),
+        el("dddd4444", "ocr", (11, 41, 79, 55), "waiung", source="ocr"),
+        el("eeee5555", "ocr", (11, 90, 79, 105), "Drawn only", source="ocr"),
+    )) or ""
+    assert text.splitlines()[1:] == ["[field] Bo (Name) el:bbbb222", "Waiting", "~Drawn only"]
+
+
+def test_ids_grow_until_they_are_unique_and_a_shaky_one_gives_its_selector() -> None:
+    twins = screen(
+        {**el("aaaa1111", "Button", (0, 0, 10, 10), "A", clickable=True), "id": "el:aaaaaaaa1" + "0" * 23},
+        {**el("aaaa1111", "Button", (0, 20, 10, 30), "B", clickable=True), "id": "el:aaaaaaaa2" + "0" * 23},
+        el("cccc3333", "Button", (0, 40, 10, 50), "Row", clickable=True, id_reusable=False,
+           selector={"text": "Row", "index": 1}),
+    )
+    text = render_text(twins) or ""
+    assert "A el:aaaaaaaa1" in text and "B el:aaaaaaaa2" in text
+    assert '[button] Row --text "Row" --index 1' in text
+
+
+def test_an_action_says_what_changed_before_the_screen() -> None:
+    text = render_text({
+        "ok": True, "action": "tap", "detail": None, "hint": None,
+        "change": {"text_added": ["Done"], "text_removed": ["Waiting"], "changed": True},
+        "observation": FORM,
+    }) or ""
+    assert text.startswith('ok tap\nchanged: new "Done"; gone "Waiting"\n# boats')
+    failed = render_text({"ok": False, "action": "do", "detail": "stopped at step 2 of 3"}) or ""
+    assert failed == "FAILED do stopped at step 2 of 3"
+
+
+def test_warnings_and_long_text_are_never_dropped_silently() -> None:
+    text = render_text(screen(el("aaaa1111", "StaticText", (0, 0, 9, 9), "x" * 700), stale_risk="old")) or ""
+    assert "! stale_risk: old" in text and "(+100 letters)" in text
+    assert "nothing to read here" in (render_text(screen()) or "")
+
+
+def test_known_routes_saved_flows_and_questions_stay_visible() -> None:
+    text = render_text(screen(suggested_gotos=["goto harbour"], flows=["sail_home"],
+                              ask={"id": "q1", "q": "What is this?", "how": "--answers"})) or ""
+    assert "# goto: harbour" in text and "# flows: sail_home" in text and "# aua asks: What" in text
+
+
+def test_rows_of_a_list_are_one_line_each() -> None:
+    text = render_text({"outcome": "read", "count": 2, "rows": [{"text": "One"}, {"text": "Two"}],
+                        "partial": True, "hint": "rows are missing"})
+    assert text == "read: 2 rows\nrows are missing\nOne\nTwo"
+
+
+def test_the_format_belongs_to_the_model_too() -> None:
+    result = AnalyzeResult.model_validate({
+        "screen": {"width": 10, "height": 10, "package": "a", "source": "hierarchy"}, "elements": [],
+        "meta": {"tier_used": "hierarchy", "path": "hierarchy", "duration_ms": 1},
+    })
+    assert result.render(OutputFormat.text).startswith("# a")
+
+
+def test_a_short_id_finds_one_element_and_a_wrong_long_one_is_never_corrected(tmp_path) -> None:
+    store = HandleStore(tmp_path, TargetRef("macos", "mac"), "scope")
+    full = "el:" + "abcdef12" * 4
+    store._read = lambda: {"records": {"k": {"handle": full}, "j": {"handle": "el:" + "abcdef99" * 4}}}  # type: ignore[method-assign]
+    assert store.expand("el:abcdef12") == full
+    assert store.expand("el:abcdef1") == full
+    assert store.expand("el:abcde") == "el:abcde"  # too short to mean anything
+    assert store.expand(full[:-1] + "0") == full[:-1] + "0"

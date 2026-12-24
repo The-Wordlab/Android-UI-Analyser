@@ -197,6 +197,13 @@ class MacHost(Accessibility):
             q.kCGEventSourceStateHIDSystemState, q.kCGAnyInputEventType
         ))
 
+    def click_seconds(self) -> float:
+        """Seconds since the user last pressed a mouse button."""
+        q = self._quartz
+        return float(q.CGEventSourceSecondsSinceLastEventType(
+            q.kCGEventSourceStateHIDSystemState, q.kCGEventLeftMouseDown
+        ))
+
     def front(self) -> int | None:
         # NSWorkspace answers from a cache that only a running event loop refreshes.
         return next((window.pid for window in self.screen_windows() if window.layer == 0), None)

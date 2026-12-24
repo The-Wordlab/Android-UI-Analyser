@@ -1,0 +1,281 @@
+"""A screen as plain text, in the order a person reads it.
+
+An agent that reads this needs no picture and no second look: what stands side by side is on one
+line, every control says what kind it is and what state it is in, and carries a short id that
+any action takes. Names of fields, brackets and default values cost tokens and say nothing, so
+they are left out.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from typing import Any
+
+_LONG = 600  # letters of one element
+_SHORT_ID = 7
+_KINDS = (
+    ("password", "password"),
+    ("textfield", "field"), ("textarea", "field"), ("searchfield", "field"), ("edittext", "field"),
+    ("combobox", "choice"), ("popupbutton", "choice"), ("spinner", "choice"), ("select", "choice"),
+    ("radio", "option"), ("checkbox", "check"), ("switch", "switch"), ("toggle", "switch"),
+    ("link", "link"), ("heading", "heading"), ("tab", "tab"),
+    ("row", "row"), ("image", "image"), ("slider", "slider"),
+    ("button", "button"),  # also when it is disabled and cannot be pressed
+)
+Box = tuple[int, int, int, int]
+
+
+def _said(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _kind(el: dict[str, Any]) -> str | None:
+    """What it is, in one word, or None for plain text."""
+    name = str(el.get("type") or "").rsplit(".", 1)[-1].casefold()
+    if el.get("password"):
+        return "password"
+    if el.get("scrollable"):
+        return "list"
+    for part, kind in _KINDS:
+        whole = kind in {"heading", "image", "tab", "row"}  # these words hide in other names
+        if (name == part if whole else part in name) and not (kind == "image" and el.get("clickable")):
+            return kind
+    if el.get("checkable"):
+        return "check"
+    return "button" if el.get("clickable") or el.get("long_clickable") else None
+
+
+def _state(el: dict[str, Any]) -> str:
+    words = []
+    if el.get("indeterminate"):
+        words.append("partly on")
+    elif el.get("checkable") and el.get("checked") is not None:
+        words.append("on" if el["checked"] else "off")
+    for key, word in (("selected", "selected"), ("focused", "focus"), ("busy", "busy"),
+                      ("pointer_blocked", "covered")):
+        if el.get(key):
+            words.append(word)
+    if el.get("enabled") is False:
+        words.append("disabled")
+    return " ".join(words)
+
+
+def _box(el: dict[str, Any]) -> Box:
+    x1, y1, x2, y2 = el.get("bounds") or (0, 0, 0, 0)
+    return int(x1), int(y1), int(x2), int(y2)
+
+
+def _inside(inner: Box, outer: Box) -> bool:
+    return (
+        inner[0] >= outer[0] - 3 and inner[1] >= outer[1] - 3
+        and inner[2] <= outer[2] + 3 and inner[3] <= outer[3] + 3
+    )
+
+
+def _beside(a: Box, b: Box, reach: int = 40) -> bool:
+    return (
+        a[0] - reach <= b[2] and b[0] - reach <= a[2] and a[1] - reach <= b[3] and b[1] - reach <= a[3]
+    )
+
+
+def _covers(outer: Box, inner: Box) -> bool:
+    wide = min(outer[2], inner[2]) - max(outer[0], inner[0])
+    tall = min(outer[3], inner[3]) - max(outer[1], inner[1])
+    area = max(1, (inner[2] - inner[0]) * (inner[3] - inner[1]))
+    # A whole panel with a name says nothing about the words drawn inside it.
+    close = outer[3] - outer[1] <= 2.5 * max(1, inner[3] - inner[1])
+    return close and wide > 0 and tall > 0 and wide * tall >= 0.6 * area
+
+
+def _short_ids(elements: Sequence[dict[str, Any]]) -> dict[int, str]:
+    """The shortest form of each published id that is still unique on this screen."""
+    full = [str(el.get("handle") or el.get("id") or "") for el in elements]
+    found: dict[int, str] = {}
+    for index, name in enumerate(full):
+        if not name.startswith("el:"):
+            found[index] = name
+            continue
+        size = 3 + _SHORT_ID
+        while size < len(name) and sum(other.startswith(name[:size]) for other in full) > 1:
+            size += 2
+        found[index] = name[:size]
+    return found
+
+
+def _spoken(el: dict[str, Any]) -> str:
+    text, desc = _said(el.get("text")), _said(el.get("content_desc"))
+    if desc and desc.casefold() not in text.casefold():
+        text = f"{text} ({desc})" if text else desc
+    if len(text) > _LONG:
+        text = f"{text[:_LONG]}… (+{len(text) - _LONG} letters)"
+    return text
+
+
+def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str, str | None]]:
+    """What is worth a word: no empty containers, and no text that its own control says already."""
+    rows = [(index, el, _spoken(el), _kind(el)) for index, el in enumerate(elements)]
+    controls = [(text.casefold(), _box(el)) for _, el, text, kind in rows if kind and kind != "list"]
+    names = [
+        (_said(el.get(key)).casefold(), _box(el))
+        for _, el, _, kind in rows if kind and kind != "list" for key in ("text", "content_desc")
+    ]
+    published = [
+        _box(el) for _, el, text, _ in rows if text and el.get("source") != "ocr" and "\ufffd" not in text
+        and not el.get("scrollable")
+    ]
+    kept = []
+    for index, el, text, kind in rows:
+        if kind is None:
+            if not text:
+                continue
+            box = _box(el)
+            words = text.casefold()
+            if any(words in said and _inside(box, outer) for said, outer in controls):
+                continue
+            if any(words.rstrip(":* ") == name and _beside(box, outer) for name, outer in names):
+                continue  # the caption of a field that says its own name
+            if el.get("source") == "ocr" and any(_covers(outer, box) for outer in published):
+                continue  # a second reading of what the app says itself
+        kept.append((index, el, text, kind))
+    return kept
+
+
+def _lines(
+    shown: Sequence[tuple[int, dict[str, Any], str, str | None]],
+) -> list[list[tuple[int, dict[str, Any], str, str | None]]]:
+    """Group what stands side by side, from top to bottom and left to right."""
+    lines: list[tuple[Box, list[tuple[int, dict[str, Any], str, str | None]]]] = []
+    for item in sorted(shown, key=lambda entry: (_box(entry[1])[1], _box(entry[1])[0])):
+        box = _box(item[1])
+        height = box[3] - box[1]
+        if item[3] != "list" and height > 0:
+            for at in range(len(lines) - 1, max(-1, len(lines) - 6), -1):
+                other, members = lines[at]
+                tall = other[3] - other[1]
+                shared = min(box[3], other[3]) - max(box[1], other[1])
+                if (
+                    members[0][3] != "list"
+                    and shared >= 0.6 * min(height, tall)
+                    and max(height, tall) <= 2.5 * min(height, tall)
+                    and all(
+                        box[0] >= _box(member[1])[2] - 3 or box[2] <= _box(member[1])[0] + 3
+                        for member in members
+                    )
+                ):
+                    members.append(item)
+                    break
+            else:
+                lines.append((box, [item]))
+        else:
+            lines.append((box, [item]))
+    return [sorted(members, key=lambda entry: _box(entry[1])[0]) for _, members in lines]
+
+
+def _phrase(item: tuple[int, dict[str, Any], str, str | None], ids: dict[int, str]) -> str:
+    index, el, text, kind = item
+    if kind is None:
+        return ("~" if el.get("source") == "ocr" else "") + text
+    if kind == "heading":
+        return f"## {text}"
+    label = text or _said(el.get("resource_id")).rsplit("/", 1)[-1] or "no name"
+    state = _state(el)
+    more = " scrolls" if kind == "list" else ""
+    return f"[{kind}{': ' + state if state else ''}] {label}{more} {_address(el, ids[index])}".rstrip()
+
+
+def _address(el: dict[str, Any], short: str) -> str:
+    """How an action names it: a short id, or a selector where no id can last."""
+    selector = el.get("selector")
+    if el.get("id_reusable") is False:
+        if not isinstance(selector, dict):
+            return ""
+        return " ".join(f"--{key} {json.dumps(value, ensure_ascii=False)}" for key, value in selector.items())
+    return short
+
+
+def screen_lines(payload: dict[str, Any], told: Sequence[str] = ()) -> list[str]:
+    """One observation: a title line, what to know about it, then the screen."""
+    screen, meta = payload.get("screen") or {}, payload.get("meta") or {}
+    elements = [el for el in payload.get("elements") or [] if isinstance(el, dict)]
+    head = [_said(meta.get("known_screen")), _said(screen.get("package"))]
+    size = f"{screen.get('width')}x{screen.get('height')}" if screen.get("width") else ""
+    out = ["# " + " · ".join(part for part in (*head, size) if part)]
+    for key in ("stale_risk", "screen_moved", "arrival_state"):
+        value = meta.get(key)
+        if value and not isinstance(value, (dict, list)) and key not in told:
+            out.append(f"! {key}: {_said(value)}")
+    from .projection import offers
+
+    out += offers(meta)
+    ids = _short_ids(elements)
+    lines = _lines(_shown(elements))
+    out += ["  ".join(_phrase(item, ids) for item in line) for line in lines]
+    if not lines:
+        out.append("(nothing to read here)")
+    return out
+
+
+def _quoted(words: Any, most: int) -> str:
+    known = [_said(word) for word in words or ()]
+    more = f" and {len(known) - most} more" if len(known) > most else ""
+    return ", ".join(f'"{word[:80]}"' for word in known[:most]) + more
+
+
+def _verdict(data: dict[str, Any]) -> list[str]:
+    ok = data.get("ok")
+    head = ("ok" if ok else "FAILED") if ok is not None else "result"
+    out = [" ".join(part for part in (head, _said(data.get("action")), _said(data.get("detail"))) if part)]
+    change = data.get("change")
+    if isinstance(change, dict):
+        parts = []
+        if change.get("text_added"):
+            parts.append(f"new {_quoted(change['text_added'], 10)}")
+        if change.get("text_removed"):
+            parts.append(f"gone {_quoted(change['text_removed'], 4)}")
+        if parts:
+            out.append("changed: " + "; ".join(parts))
+        elif change.get("changed") is False and data.get("action") != "do":
+            out.append("changed: nothing")
+    awaited = data.get("await_outcome")
+    if awaited:
+        out.append(f"until: {_said(awaited)}")
+    for key in ("failed_step", "next_steps", "unmet", "unconfirmed", "hint", "stale_risk",
+                "observation_error"):
+        value = data.get(key)
+        if isinstance(value, (list, tuple)):
+            value = "; ".join(_said(entry) for entry in value)
+        if value and not isinstance(value, dict):
+            out.append(f"{key.replace('_', ' ')}: {_said(value)}")
+    for warning in data.get("annotation_warnings") or ():
+        out.append(f"warning: {_said(warning.get('message') if isinstance(warning, dict) else warning)}")
+    logs = data.get("app_logs")
+    if isinstance(logs, dict) and logs.get("errors"):
+        out.append(f"app errors: {_said(logs['errors'])[:_LONG]}")
+    return out
+
+
+def _is_screen(value: Any) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("elements"), list) and "screen" in value
+
+
+def render_text(data: dict[str, Any]) -> str | None:
+    """*data* as text: a screen, or an action with the screen it led to. None for other results."""
+    if _is_screen(data):
+        return "\n".join(screen_lines(data))
+    if isinstance(data.get("rows"), list) and "count" in data:
+        rows = [
+            _said(row.get("text")) if isinstance(row, dict) else _said(row) for row in data["rows"]
+        ]
+        head = f"{_said(data.get('outcome')) or 'read'}: {data['count']} rows"
+        return "\n".join([head, *([_said(data["hint"])] if data.get("hint") else []), *rows])
+    if "action" not in data or "ok" not in data:
+        return None
+    lines = _verdict(data)
+    if _is_screen(data.get("observation")):
+        told = ("stale_risk", "arrival_state") if data.get("stale_risk") else ()
+        lines += screen_lines(data["observation"], told)
+    return "\n".join(lines)
+
+
+__all__ = ["render_text", "screen_lines"]

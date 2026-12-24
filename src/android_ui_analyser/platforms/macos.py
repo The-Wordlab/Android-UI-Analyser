@@ -59,6 +59,7 @@ class MacPlatform(PlatformAdapter):
             "ui.input",
             "ui.list_rows",
             "ui.mouse_click",
+            "ui.page_access",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.scroll_container",

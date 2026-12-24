@@ -127,8 +127,24 @@ def _effective_with_image(self: Engine, with_image: bool | str | None) -> bool |
 def _context(self: Engine) -> tuple[Device, int, int]:
     # Some adapters get the dimensions, accessibility tree and pixels in one frame.
     device = self.platform.runtime_capability("ui.tree", self.device)
+    _show_page(self)
     w, h = self.platform.begin_observation(device)
     return device, w, h
+
+
+def _show_page(self: Engine) -> None:
+    """Have a browser put its page into the tree, with the way back written down first."""
+    if not self.platform.supports("ui.page_access"):
+        return
+    runtime = self.platform.runtime_capability("ui.page_access", self.device)
+    access = runtime.page_access_needed()
+    if access is None:
+        return
+    self.record_device_change(
+        key=f"page_access:{access.get('process')}", kind="page_access", op="close_page_access",
+        args=access, detail="a browser shows its page to accessibility",
+    )
+    runtime.open_page_access(access)
 
 
 def _capture_hierarchy(

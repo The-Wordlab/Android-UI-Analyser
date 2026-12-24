@@ -35,6 +35,7 @@ from . import (
     engine_observation,
     engine_policy,
     engine_previews,
+    engine_quick,
     engine_sessions,
     engine_tap_setup,
     engine_virtual_targets,
@@ -2559,6 +2560,8 @@ class Engine:
     back_gesture = engine_actions.back_gesture
     menu = engine_actions.menu
     menu_find = engine_actions.menu_find
+    # engine_quick: several plain steps in one call.
+    do_steps = engine_quick.do_steps
     hide_keyboard = engine_actions.hide_keyboard
     _ime_shown = engine_actions._ime_shown
     paste = engine_actions.paste

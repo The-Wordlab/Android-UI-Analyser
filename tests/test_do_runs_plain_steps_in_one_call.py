@@ -1,0 +1,130 @@
+"""``aua do``: several plain steps, one call, one screen back."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from android_ui_analyser import journal
+from android_ui_analyser.engine import Engine
+from android_ui_analyser.engine_quick import QuickStep, parse_quick_step
+from android_ui_analyser.errors import ElementNotFoundError, UsageError
+from android_ui_analyser.schema import ActionResult, Element, HasResult
+from conftest import FakeDevice, make_config
+
+
+@pytest.mark.parametrize("line,step", [
+    ("tap Continue", QuickStep("tap", "Continue")),
+    ("Click 'Sign in'", QuickStep("tap", "Sign in")),
+    ("type Ada into Name", QuickStep("type", "Ada", "Name")),
+    ("type go into town into Plan", QuickStep("type", "go into town", "Plan")),
+    ('type "walk into the bar"', QuickStep("type", "walk into the bar")),
+    ('type "a into b" into rid:note', QuickStep("type", "a into b", "rid:note")),
+    ("type hello", QuickStep("type", "hello")),
+    ("menu File > Export…", QuickStep("menu", "File > Export…")),
+    ("back", QuickStep("key", "back")),
+    ("wait gone Loading", QuickStep("wait gone", "Loading")),
+    ("scroll to Billing", QuickStep("scroll to", "Billing")),
+    ("scroll bottom", QuickStep("scroll", "bottom")),
+    ("open settings:displays", QuickStep("open", "settings:displays")),
+])
+def test_steps_read_like_words(line: str, step: QuickStep) -> None:
+    assert parse_quick_step(line) == step
+
+
+@pytest.mark.parametrize("line", ["", "tap", "fly away", "scroll sideways", "type"])
+def test_a_step_that_cannot_be_read_explains_the_words(line: str) -> None:
+    with pytest.raises(UsageError) as caught:
+        parse_quick_step(line)
+    assert "tap X" in str(caught.value.hint)
+
+
+def _element(number: int, kind: str, text: str) -> Element:
+    return Element(id=number, type=kind, text=text, bounds=(0, 0, 9, 9), center=(4, 4),
+                   handle="el:" + str(number) * 32)
+
+
+FORM = [_element(1, "StaticText", "Name"), _element(2, "TextField", "Name"), _element(3, "Button", "New")]
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> Any:
+    eng = Engine(make_config(), device=FakeDevice())
+    calls: list[tuple[str, Any]] = []
+    eng_type = type(eng)
+
+    def note(name: str) -> Any:
+        def act(self: Engine, *args: Any, **kwargs: Any) -> ActionResult:
+            calls.append((name, args or kwargs))
+            return ActionResult(ok=True, action=name)
+        return act
+
+    for name in ("open_link", "tap", "input_text", "menu", "key"):
+        monkeypatch.setattr(eng_type, name, note(name))
+    monkeypatch.setattr(eng_type, "analyze", lambda self, **kw: SimpleNamespace(elements=FORM))
+    monkeypatch.setattr(eng_type, "_observe", lambda self, result, *rest, **kw: result)
+    eng.calls = calls  # type: ignore[attr-defined]
+    return eng
+
+
+def test_steps_run_in_order_without_a_screen_in_between(engine: Any) -> None:
+    done = engine.do_steps(["open notes", "tap New", "type Ada into Name", "key save"])
+    assert done.ok and done.detail == "4 of 4 steps done"
+    assert [name for name, _ in engine.calls] == ["open_link", "tap", "input_text", "key"]
+    assert engine.calls[2][1] == {"text": "Ada", "element_id": "el:" + "2" * 32, "observe": False}
+
+
+def test_everything_is_read_and_judged_before_the_first_step(engine: Any) -> None:
+    with pytest.raises(UsageError):
+        engine.do_steps(["tap New", "fly away"])
+    with pytest.raises(UsageError) as caught:
+        engine.do_steps(["tap New", "tap Delete account"])
+    assert caught.value.code == "destructive_step_refused" and engine.calls == []
+    assert engine.do_steps(["tap Delete account"], allow_destructive=True).ok
+
+
+def test_it_stops_at_the_first_failure_and_never_repeats_typed_text(engine: Any, monkeypatch) -> None:
+    from android_ui_analyser import engine_quick
+
+    monkeypatch.setattr(engine_quick, "_APPEAR_S", 0.0)
+
+    def missing(self: Engine, **kwargs: Any) -> None:
+        raise ElementNotFoundError("no such button")
+
+    monkeypatch.setattr(type(engine), "tap", missing)
+    done = engine.do_steps(["key find", "tap Next", "type my secret into Name"])
+    assert not done.ok and [name for name, _ in engine.calls] == ["key"]
+    assert done.detail == (
+        "stopped at step 2 of 3 (tap Next): no such button. Not run: type … into Name"
+    )
+
+
+def test_a_step_waits_for_what_the_step_before_brings_up(engine: Any, monkeypatch) -> None:
+    from android_ui_analyser import engine_quick
+
+    monkeypatch.setattr(engine_quick.time, "sleep", lambda seconds: None)
+    tries = []
+
+    def late(self: Engine, **kwargs: Any) -> ActionResult:
+        tries.append(1)
+        if len(tries) < 3:
+            raise ElementNotFoundError("not yet")
+        return ActionResult(ok=True, action="tap")
+
+    monkeypatch.setattr(type(engine), "tap", late)
+    assert engine.do_steps(["tap Next"]).ok and len(tries) == 3
+
+
+def test_wait_and_see_check_the_screen(engine: Any, monkeypatch) -> None:
+    monkeypatch.setattr(type(engine), "has", lambda self, text, **kw: HasResult(found=text == "Saved"))
+    assert engine.do_steps(["see Saved", "wait gone Loading"]).ok
+    assert "'Paid' is not on the screen" in engine.do_steps(["see Paid"]).detail
+
+
+@pytest.mark.parametrize("cmd", ["do", "do_steps", "do_and_analyze"])
+def test_what_is_typed_never_reaches_the_journal(cmd: str) -> None:
+    kept = json.dumps(journal.redact_args({"steps": ["type hunter2 into Password"]}, cmd=cmd))
+    assert "hunter2" not in kept

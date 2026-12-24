@@ -1064,6 +1064,9 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
         elif cmd == "menu":
             return _result_ok(engine.menu(**args).model_dump(mode="json"))
 
+        elif cmd == "do_steps":
+            return _result_ok(engine.do_steps(**args).model_dump(mode="json"))
+
         elif cmd == "menu_find":
             return _result_ok(engine.menu_find(**args))
 
@@ -1745,6 +1748,9 @@ class DaemonClient:
             # inject derives from the already caller-validated WAV; speak budgets the bounded
             # synthesizer plus the maximum accepted generated WAV.
             timeout = max(timeout, _mic_request_timeout(cmd, args))
+        elif cmd == "do_steps":
+            # Giving up on the answer would leave the caller unsure which steps ran.
+            timeout = max(timeout, 60.0, 20.0 * len(args.get("steps") or ()))
         elif cmd in {"scroll", "scroll_to", "read_list"}:
             # Each page is read back before the next one. A long read outlives the usual budget,
             # and giving up on the answer would leave the caller unsure how far it went.

@@ -300,7 +300,7 @@ AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
 | Find, open, launch and quit apps, choose windows | yes |
 | Menu commands and shortcuts by meaning | yes |
 | Save under an exact path in a Save window | yes |
-| Page text in a browser without the extension | not yet |
+| Page text in a Chromium browser without the extension | yes, about 2 s for the first read |
 | Install apps, clear app data, grant privacy permissions | no: macOS allows none of these from a script |
 | Logs, screen recording, network control, location, virtual targets | no |
 
@@ -316,8 +316,9 @@ Known limits:
   windows, remove them with `peekaboo clean --all-snapshots` when no other agent uses the Mac.
 - Some apps ignore keyboard shortcuts while they are in the background (TextEdit ignores `cmd+w`).
   Press the on-screen control instead, such as the window's close button.
-- A browser hides the text of its page from Accessibility. AuA sees tabs, the address and the
-  buttons of the window. Read and fill pages with `--platform chrome` or `--platform web`.
+- Chromium browsers show their page to Accessibility only on request. AuA asks when it first reads
+  one, and undoes that when the lease ends. A browser that a screen reader has asked already is
+  left as it is. For long forms `--platform chrome` or `--platform web` is still the better tool.
 - With two copies of one browser running, AuA does not open an address, because macOS would pick
   the copy.
 - Agents never drive terminals or agent apps: Claude, Codex, ChatGPT, Terminal, iTerm, Ghostty,

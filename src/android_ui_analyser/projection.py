@@ -639,7 +639,7 @@ class Projection:
             # whole task by tapping. What the call cost is metadata about the call; a route you
             # can replay and a question you can answer are things to DO, and suppressing those
             # to save two lines is what made the map invisible in the first place.
-            return _route_comment(meta) + _flows_comment(meta) + _ask_comment(meta)
+            return offers(meta)
         screen = payload.get("screen") or {}
         head = [f"screen={meta.get('known_screen') or '-'}"]
         if screen.get("package"):
@@ -656,10 +656,13 @@ class Projection:
             if meta.get(key) is not None:
                 summary.append(f"{key}={meta[key]}")
         lines.append("# " + " ".join(summary))
-        lines += _route_comment(meta)
-        lines += _flows_comment(meta)
-        lines += _ask_comment(meta)
+        lines += offers(meta)
         return lines
+
+
+def offers(meta: dict[str, Any]) -> list[str]:
+    """What there is to do from this screen: known routes, saved flows and one open question."""
+    return _route_comment(meta) + _flows_comment(meta) + _ask_comment(meta)
 
 
 def _flows_comment(meta: dict[str, Any]) -> list[str]:
