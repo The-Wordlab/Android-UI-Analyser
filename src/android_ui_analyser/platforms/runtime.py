@@ -201,6 +201,12 @@ class TargetRuntime(ABC):
     #: Whether the last read left something out because the window holds too much.
     read_was_cut: bool = False
 
+    def hold_window(self, hold: bool) -> None:  # noqa: B027 - one window is the ordinary case
+        """Keep to the window in use between the steps of one call, or let go of it again.
+
+        On a desktop the person at it can switch windows meanwhile. Elsewhere there is only one.
+        """
+
     def scroll_container(self, box: Bounds, direction: str, *, percent: int = 70) -> ScrollStep:
         """Scroll the container published at *box* once and report what is proven to have moved.
 

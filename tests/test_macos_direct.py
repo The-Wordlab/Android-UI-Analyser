@@ -1136,3 +1136,31 @@ def test_a_missed_name_does_not_leave_a_picture_in_place_of_the_controls(engine,
     engine._last_analyze_result = seen_only  # what a look at the picture alone leaves behind
     after = engine.analyze(source="hierarchy", with_ocr=False, record=False)
     assert "Continue" in {el.text for el in after.elements}
+
+
+def test_do_stays_in_its_window_when_the_user_opens_another_one(engine, host, tmp_path, mac) -> None:  # noqa: F811
+    host.other.kids.append(Node("AXButton", box=(5, 40, 60, 20), AXTitle="Greet", AXEnabled=True, actions=("AXPress",)))
+    greet = Node("AXButton", box=(300, 20, 80, 30), AXTitle="Greet", AXEnabled=True, actions=("AXPress",))
+    host.window.kids.append(greet)
+    host.go.then = lambda: host.main.update({PID: host.other})  # the user clicks their other window
+    done = engine.do_steps(["tap Continue", "tap Greet"])
+    assert done.ok and greet.presses == 1 and host.other.kids[-1].presses == 0
+    assert engine.device._window is None, "only for this call"
+
+
+def test_do_goes_on_when_its_own_dialog_window_closes(engine, host) -> None:
+    dialog = Node("AXWindow", Node("AXButton", box=(5, 40, 60, 20), AXTitle="Fine", AXEnabled=True, actions=("AXPress",)),
+                  box=(0, 0, 200, 90), AXTitle="Note", AXSubrole="AXDialog")
+
+    def show() -> None:
+        host.windows[PID].append(dialog)
+        host.main[PID] = dialog
+
+    def close() -> None:
+        host.windows[PID].remove(dialog)
+        dialog.values["AXRole"] = None
+        host.main[PID] = host.window
+
+    host.go.then, dialog.kids[0].then = show, close
+    done = engine.do_steps(["tap Continue", "tap Fine", "see Continue"])
+    assert done.ok, done.detail

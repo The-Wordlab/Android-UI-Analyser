@@ -288,6 +288,7 @@ class MacRuntime(TargetRuntime):
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
         self._aimed_at: tuple[float, float] | None = None
+        self._held = False  # That window was only pinned for the steps of one call.
         self._before: list[Any] | None = None  # The app's windows before the last action.
 
     # -- direct access ----------------------------------------------------------------------
@@ -519,7 +520,9 @@ class MacRuntime(TargetRuntime):
                 self._window = main
             elif not alive:
                 self._window = fresh[0] if len(fresh) == 1 else None
-                if self._window is None:
+                if self._window is None and self._held:
+                    self._held = False  # A window AuA only kept to by itself, such as a dialog.
+                elif self._window is None:
                     raise DeviceError(
                         "The window AuA was working in has closed.", code="macos_no_window",
                         hint="Choose another: `aua --platform macos app list`, then "
@@ -528,6 +531,18 @@ class MacRuntime(TargetRuntime):
             return reader.read(pid, self._window)
         self._before = None
         return reader.read(pid)
+
+    def hold_window(self, hold: bool) -> None:
+        if not hold:
+            if self._held:
+                self._window, self._held = None, False
+            return
+        host = self._maybe_host()
+        if host is None or not self._app or self._window is not None:
+            return
+        with contextlib.suppress(DeviceError, UsageError):
+            pid = self._pid(self._target_app())
+            self._window, self._held = WindowReader(host).main_window(pid), True
 
     def _expect_windows(self) -> None:
         """Remember the windows before an action, so that only a new one counts as its result."""
@@ -1757,7 +1772,7 @@ class MacRuntime(TargetRuntime):
     def _bind(self, app: str, window: Any = None) -> None:
         self._acted()
         self._last = None
-        self._app, self._window, self._before = app, window, None
+        self._app, self._window, self._before, self._held = app, window, None, False
 
     def find_app(self, name: str) -> str:
         """The id of the app that ``name`` loosely names."""

@@ -370,9 +370,20 @@ def do_steps(
     for step in plan:
         if step.verb in {"tap", "double-click", "hold", "pick"}:
             guard.words(step, step.what)  # before the first step, as far as the words tell
+    try:
+        return _run_plan(self, plan, guard, observe, with_image)
+    finally:
+        with contextlib.suppress(AuaError):
+            self.device.hold_window(False)
+
+
+def _run_plan(
+    self: Engine, plan: list[QuickStep], guard: _Guard, observe: bool, with_image: bool | str | None
+) -> ActionResult:
     done, trouble = 0, None
     for step in plan:
         try:
+            self.device.hold_window(True)
             _run(
                 self, step, guard=guard,
                 patience=_APPEAR_S if done else _FIRST_S,
