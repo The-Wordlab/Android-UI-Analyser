@@ -84,7 +84,7 @@ def test_an_action_says_what_changed_before_the_screen() -> None:
 
 def test_warnings_and_long_text_are_never_dropped_silently() -> None:
     text = render_text(screen(el("aaaa1111", "StaticText", (0, 0, 9, 9), "x" * 700), stale_risk="old")) or ""
-    assert "! stale_risk: old" in text and "(+100 letters)" in text
+    assert "! stale risk: old" in text and "(+100 letters)" in text
     assert "nothing to read here" in (render_text(screen()) or "")
 
 
@@ -92,6 +92,28 @@ def test_known_routes_saved_flows_and_questions_stay_visible() -> None:
     text = render_text(screen(suggested_gotos=["goto harbour"], flows=["sail_home"],
                               ask={"id": "q1", "q": "What is this?", "how": "--answers"})) or ""
     assert "# goto: harbour" in text and "# flows: sail_home" in text and "# aua asks: What" in text
+
+
+def test_a_browser_shows_its_page_first_and_its_tabs_as_a_number() -> None:
+    text = render_text(screen(
+        el("aaaa1111", "RadioButton", (0, 0, 80, 20), "Boats", clickable=True, checkable=True, checked=True),
+        el("bbbb2222", "RadioButton", (80, 0, 160, 20), "Private tab", clickable=True, checkable=True, checked=False),
+        el("cccc3333", "Button", (0, 22, 30, 38), "Reload", clickable=True),
+        el("dddd4444", "WebArea", (0, 40, 400, 300), "Boats"),
+        el("eeee5555", "Button", (5, 50, 300, 120), "group", clickable=True),
+        el("ffff6666", "Link", (10, 60, 60, 80), "Kite", clickable=True),
+        el("99990000", "Image", (10, 60, 60, 80), "Kite"),
+    )) or ""
+    assert text.splitlines() == [
+        "# Boats · com.example.boats · 400x300", "[link] Kite el:ffff666", "-- browser --", "[button] Reload el:cccc333",
+        "2 tabs, this one: Boats",
+    ]
+
+
+def test_found_menu_commands_are_listed() -> None:
+    text = render_text({"ok": True, "action": "menu-find", "count": 2, "items": [
+        {"path": "File > New", "key": "cmd+n", "enabled": True}, {"path": "Edit > Cut", "enabled": False}]})
+    assert text == "ok menu-find 2 found\nFile > New  cmd+n\nEdit > Cut  (off now)"
 
 
 def test_rows_of_a_list_are_one_line_each() -> None:

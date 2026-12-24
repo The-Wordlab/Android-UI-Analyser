@@ -36,6 +36,8 @@ mac open-and-analyze tele                      # an app, by any part of its name
 mac open-and-analyze ~/Downloads               # a folder in Finder, or in an open file window
 mac open-and-analyze ~/Downloads/a.png         # shows the file in Finder, does not open it
 mac open-and-analyze example.com               # a web address in the browser
+mac open-and-analyze example.com --in "Work"   # in a new window of that browser profile
+mac do "open example.com in Work" "tap Sign in" "wait Welcome"   # several steps, one answer
 mac open-and-analyze settings:displays         # opens the pane, and AuA stops there
 mac menu-and-analyze "File > Export…"          # a menu command, by path or one unique name
 mac menu-and-analyze --find export             # search the menus and run nothing

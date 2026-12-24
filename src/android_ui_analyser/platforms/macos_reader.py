@@ -98,14 +98,14 @@ class WindowReader:
         budget = read_budget.current()
         most, seconds = (_ALL_NODES, _ALL_SECONDS) if every_row else (_MAX_NODES, _MAX_SECONDS)
         end = time.monotonic() + (min(seconds, budget.remaining()) if budget else seconds)
-        pending = [result.root]
+        pending = [(result.root, 0)]
         while pending:
             if budget:
                 budget.check()
             if len(result.nodes) >= most or time.monotonic() > end:
                 result.partial = True
                 return
-            element = pending.pop()
+            element, depth = pending.pop()
             try:
                 values = dict(zip(_READ, host.attrs(element, _READ), strict=True))
             except MacAccessError:
@@ -117,17 +117,22 @@ class WindowReader:
                 if shown:
                     header = host.get(element, "AXHeader")
                     children = [*([header] if header is not None else []), *shown]
-            pending.extend(reversed(list(children or ())))
-            if (node := self._node(element, values, len(result.nodes))) is not None:
+            pending.extend((child, depth + 1) for child in reversed(list(children or ())))
+            node = self._node(element, values, len(result.nodes), unplaced=every_row)
+            if node is not None:
+                node["depth"] = depth
                 result.nodes.append(node)
                 result.refs[node["id"]] = element
 
-    def _node(self, element: Any, values: dict[str, Any], index: int) -> dict[str, Any] | None:
+    def _node(
+        self, element: Any, values: dict[str, Any], index: int, *, unplaced: bool = False
+    ) -> dict[str, Any] | None:
         host = self._host
         role = str(values["AXRole"] or "")
         box = host.rect(values["AXPosition"], values["AXSize"])
-        if not role or box is None:
+        if not role or (box is None and not unplaced):
             return None
+        box = box or (0.0, 0.0, 0.0, 0.0)  # no size, so it has words and no place
         title, description = _words(values["AXTitle"]), _words(values["AXDescription"])
         kind, value = _words(values["AXRoleDescription"]), _words(values["AXValue"])
         subrole = str(values["AXSubrole"] or "")

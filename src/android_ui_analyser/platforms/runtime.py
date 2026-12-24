@@ -219,6 +219,10 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("mouse clicks are unsupported", code="unsupported_capability")
 
+    def open_link_in(self, uri: str, profile: str) -> Opened:
+        """Open a web address in a new window of the browser profile called *profile*."""
+        raise DeviceError("browser profiles are unsupported", code="unsupported_capability")
+
     def page_access_needed(self) -> dict[str, Any] | None:
         """What to record before a browser may show its page here, or None when nothing is due.
 

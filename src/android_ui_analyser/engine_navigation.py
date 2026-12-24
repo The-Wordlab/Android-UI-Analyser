@@ -48,6 +48,7 @@ from .memory import (
     step_display,
     target_arrival_evidence,
 )
+from .platforms.runtime import Opened
 from .platforms.runtime import TargetRuntime as Device
 from .providers.base import ScreenImage
 from .providers.registry import run_chain
@@ -2536,6 +2537,7 @@ def open_link(
     pin_package: bool = True,
     observe: bool = True,
     with_image: bool | str | None = None,
+    profile: str | None = None,
 ) -> ActionResult:
     """Open a deeplink URI (jump straight to a screen / trigger an app action).
 
@@ -2553,9 +2555,15 @@ def open_link(
 
         check_link(uri)
     step = self._step("open-link", arg=uri)
-    links = self.platform.runtime_capability("app.links", self.device)
-    with self._acting():
-        opened = links.open_link(uri, package=target_pkg if pin_package else None)
+    opened: Opened | None
+    if profile:
+        windows = self.platform.runtime_capability("app.link_window", self.device)
+        with self._acting():
+            opened = windows.open_link_in(uri, profile)
+    else:
+        links = self.platform.runtime_capability("app.links", self.device)
+        with self._acting():
+            opened = links.open_link(uri, package=target_pkg if pin_package else None)
     if opened is not None:
         # The runtime waited for the destination itself, and no app chooser is involved.
         self._record_action_safe(step)

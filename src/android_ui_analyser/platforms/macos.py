@@ -51,6 +51,7 @@ class MacPlatform(PlatformAdapter):
             "app.attach",
             "app.directory",
             "app.lifecycle",
+            "app.link_window",
             "app.links",
             "app.menu",
             "device.clipboard",

@@ -33,7 +33,11 @@ notes, so you can check for a newer version — and read what changed — withou
   MCP `do_and_analyze`. All steps are checked first, it stops at the first failure and says what is
   left, and typed text is never logged. Works on every platform.
 - Read the page in Chrome, Edge, Brave and other Chromium browsers on a Mac without the extension.
-  AuA asks the browser for it, and takes that back when the lease ends.
+  AuA asks the browser for it, and takes that back when the lease ends. Pages scroll in the
+  background, and `read-list` returns a whole page, also what is off screen.
+- Open a web address under a browser profile with `open-and-analyze example.com --in "Work"`, MCP
+  `profile`, or `aua do "open example.com in Work"`. AuA uses a new window of its own, so it never
+  shares tabs with you, and it waits while you are typing in that browser.
 
 ### Changed
 
@@ -49,6 +53,8 @@ notes, so you can check for a newer version — and read what changed — withou
 ### Fixed
 
 - `read-list` returns every row of a long Mac table, and says `partial: true` when it cannot.
+- Mac commands no longer fail at random with `internal_error: AXIsProcessTrusted` right after the
+  helper started.
 - A Mac app without a bundle id can be pinned with `PID:1234`.
 - `pick-file` can bring an app to the front again on recent macOS versions, for the moment its Go to
   Folder box needs.

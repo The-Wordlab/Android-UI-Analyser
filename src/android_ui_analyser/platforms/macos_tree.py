@@ -22,7 +22,10 @@ from .geometry import DisplayGeometry
 
 TREE_FORMAT = "aua-macos-ax/1"
 
-SCROLL_ROLES = frozenset({"AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser"})
+# A page in a browser scrolls as a whole. Its frame is the part you see.
+SCROLL_ROLES = frozenset(
+    {"AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser", "AXWebArea"}
+)
 _TOGGLE_ROLES = frozenset({"AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle"})
 # Window chrome whose only text is a number: rulers and scroll bar positions.
 CHROME_ROLES = frozenset(
@@ -285,6 +288,8 @@ def _element(
     actionable = bool(node.get("is_actionable"))
     scrollable = ax_role in SCROLL_ROLES
     text = label or (None if toggle else value)
+    if ax_role == "AXWebArea" and text is None:
+        text = "page"  # keeps the page's place known when it has no title
     if text is None and description is None and not actionable and not scrollable:
         return None
     if description is None and text is None and actionable:

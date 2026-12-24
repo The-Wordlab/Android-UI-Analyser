@@ -98,3 +98,26 @@ def test_a_field_named_after_its_kind_still_gives_its_value() -> None:
     nodes.append(node("col", "AXColumn", (12, 60, 290, 72), "column", role_description="column"))
     rows = macos_scroll.list_rows(area(nodes, "AXTable"), nodes)
     assert [row.text for row in rows] == ["Item 0", "Item 1", "Item 2"]
+
+
+def test_a_web_page_is_read_whole_in_its_own_order() -> None:
+    def part(ident: str, role: str, depth: int, text: str, y: float | None = None, x: float = 10) -> dict[str, Any]:
+        frame = (0, 0, 0, 0) if y is None else (x, y, 100, 20)
+        return {**node(ident, role, frame, text), "depth": depth}
+
+    web = {**node("w", "AXWebArea", (0, 40, 600, 380), "Boats"), "depth": 3}
+    nodes = [
+        part("tab", "AXRadioButton", 2, "Another tab", 5),
+        {**node("s", "AXScrollArea", (0, 40, 600, 380), "scroll area"), "depth": 2},
+        web,
+        part("h", "AXHeading", 4, "Paper boats", 50),
+        part("l", "AXLink", 4, "Fold", 80),
+        part("lt", "AXStaticText", 5, "Fold", 80),
+        part("r", "AXStaticText", 4, "Float", 81, 200),
+        part("far", "AXStaticText", 4, "The very end"),
+        part("bar", "AXButton", 2, "Reload", 5),
+    ]
+    panel = macos_scroll.panel_at(nodes, WINDOW, GEOMETRY, (0, 40, 600, 420))
+    assert panel is not None and panel.role == "AXWebArea"
+    rows = macos_scroll.list_rows(panel, nodes)
+    assert [row.text for row in rows] == ["Paper boats", "Fold  Float", "The very end"]

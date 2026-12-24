@@ -11,7 +11,7 @@ import pytest
 from android_ui_analyser import journal
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.engine_quick import QuickStep, parse_quick_step
-from android_ui_analyser.errors import ElementNotFoundError, UsageError
+from android_ui_analyser.errors import ElementNotFoundError, SelectorNotFoundError, UsageError
 from android_ui_analyser.schema import ActionResult, Element, HasResult
 from conftest import FakeDevice, make_config
 
@@ -29,6 +29,8 @@ from conftest import FakeDevice, make_config
     ("wait gone Loading", QuickStep("wait gone", "Loading")),
     ("scroll to Billing", QuickStep("scroll to", "Billing")),
     ("scroll bottom", QuickStep("scroll", "bottom")),
+    ("open example.com/a in Work", QuickStep("open", "example.com/a", "Work")),
+    ("open Notes in Colour", QuickStep("open", "Notes in Colour")),
     ("open settings:displays", QuickStep("open", "settings:displays")),
 ])
 def test_steps_read_like_words(line: str, step: QuickStep) -> None:
@@ -102,7 +104,8 @@ def test_it_stops_at_the_first_failure_and_never_repeats_typed_text(engine: Any,
     )
 
 
-def test_a_step_waits_for_what_the_step_before_brings_up(engine: Any, monkeypatch) -> None:
+@pytest.mark.parametrize("missing", [ElementNotFoundError, SelectorNotFoundError])
+def test_a_step_waits_for_what_the_step_before_brings_up(engine: Any, monkeypatch, missing: Any) -> None:
     from android_ui_analyser import engine_quick
 
     monkeypatch.setattr(engine_quick.time, "sleep", lambda seconds: None)
@@ -111,7 +114,7 @@ def test_a_step_waits_for_what_the_step_before_brings_up(engine: Any, monkeypatc
     def late(self: Engine, **kwargs: Any) -> ActionResult:
         tries.append(1)
         if len(tries) < 3:
-            raise ElementNotFoundError("not yet")
+            raise missing("not yet")
         return ActionResult(ok=True, action="tap")
 
     monkeypatch.setattr(type(engine), "tap", late)

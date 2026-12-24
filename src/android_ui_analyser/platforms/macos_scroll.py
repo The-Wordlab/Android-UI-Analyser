@@ -96,8 +96,9 @@ def panel_at(
 ) -> Panel | None:
     """The container published with these bounds. A scroll area and its list can share them."""
     matches = [p for p in panels(nodes, window) if canonical_bounds(p.node, geometry) == box]
+    pages = [p for p in matches if p.role == "AXWebArea"]
     areas = [p for p in matches if p.role == "AXScrollArea"]
-    for group in (areas, matches):
+    for group in (pages, areas, matches):
         if len(group) == 1:
             return group[0]
     return None
@@ -181,6 +182,8 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
     A row is what the app lists across the container's width. What it holds is told apart from
     a toolbar or text field drawn over the list by being the row's own part, not a control.
     """
+    if panel.role == "AXWebArea":
+        return _page_lines(panel, nodes)
     left, top, right, bottom = panel.frame
     width = right - left
     items: list[tuple[Rect, dict[str, Any]]] = []
@@ -257,6 +260,36 @@ def list_rows(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
         if text or fields:
             rows.append(ListRow(text, fields))
     return rows
+
+
+def _page_lines(panel: Panel, nodes: Sequence[dict[str, Any]]) -> list[ListRow]:
+    """The words of a page in the page's own order, whether or not they are on screen.
+
+    A browser gives far-away text no usable place, so the order of the tree counts here. What
+    stands side by side becomes one line, and a link and the words inside it are one entry.
+    """
+    start = next((at for at, node in enumerate(nodes) if node is panel.node), None)
+    depth = panel.node.get("depth")
+    if start is None or depth is None:
+        return []
+    lines: list[tuple[float | None, list[str]]] = []
+    said: list[str] = []
+    for node in nodes[start + 1 :]:
+        if node.get("depth", 0) <= depth:
+            break
+        text = " ".join(_spoken(node).split())
+        if not text or node.get("ax_role") in SCROLL_ROLES | CHROME_ROLES:
+            continue
+        if any(text.casefold() in other for other in said[-4:]):
+            continue
+        said.append(text.casefold())
+        rect = native_rect(node)
+        top = None if rect is None else rect[1]
+        if lines and top is not None and lines[-1][0] is not None and abs(lines[-1][0] - top) <= 6:
+            lines[-1][1].append(text)
+        else:
+            lines.append((top, [text]))
+    return [ListRow("  ".join(line)) for _, line in lines]
 
 
 def _spoken(node: dict[str, Any]) -> str:

@@ -3,7 +3,30 @@
 from __future__ import annotations
 
 import math
+import threading
 from typing import Any
+
+# pyobjc looks a name up when it is first used, and two threads that do so at once break it
+# ("KeyError: 'AXIsProcessTrusted'"). So every name AuA needs is looked up here, one at a time.
+_LOADING = threading.Lock()
+_AX_NAMES = (
+    "AXIsProcessTrusted", "AXUIElementCopyActionNames", "AXUIElementCopyAttributeValue",
+    "AXUIElementCopyMultipleAttributeValues", "AXUIElementCreateApplication",
+    "AXUIElementGetPid", "AXUIElementPerformAction", "AXUIElementSetAttributeValue",
+    "AXUIElementSetMessagingTimeout", "AXValueGetType", "AXValueGetTypeID", "AXValueGetValue",
+    "CFEqual", "CFGetTypeID", "kAXPressAction", "kAXValueAXErrorType", "kAXValueCGPointType",
+    "kAXValueCGSizeType",
+)
+_APPKIT_NAMES = (
+    "NSApplicationActivateIgnoringOtherApps", "NSFileManager", "NSRunningApplication", "NSURL",
+    "NSWorkspace",
+)
+
+
+def load_names(module: Any, names: tuple[str, ...]) -> None:
+    with _LOADING:
+        for name in names:
+            getattr(module, name, None)
 
 
 class MacAccessError(Exception):
@@ -18,6 +41,8 @@ class Accessibility:
         import ApplicationServices as ax
         import objc
 
+        load_names(ax, _AX_NAMES)
+        load_names(AppKit, _APPKIT_NAMES)
         self.appkit = AppKit
         self.ax = ax
         self.pool = objc.autorelease_pool

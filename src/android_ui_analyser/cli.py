@@ -3912,7 +3912,12 @@ def read_list(
             pages=pages,
             **_scroll_anchor(from_id, in_rid),
         )
-        _echo_json(result, fmt)
+        from .screen_text import render_text
+
+        if fmt is OutputFormat.text and isinstance(result, dict):
+            typer.echo(render_text(result) or "")
+        else:
+            _echo_json(result, fmt)
         if not result.get("ok"):
             raise typer.Exit(int(ExitCode.NOT_FOUND))
 
@@ -4368,6 +4373,10 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
         "--app",
         help="Pin the VIEW intent to this package (default: foreground app). Skips 'Open with…'.",
     ),
+    profile: str | None = typer.Option(
+        None, "--in", metavar="PROFILE",
+        help="On a Mac: open a web address in a new window of this browser profile.",
+    ),
     prefer: str | None = typer.Option(
         None,
         "--prefer",
@@ -4446,6 +4455,7 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
                 pin_package=pin_package,
                 observe=observe,
                 with_image=_annotate_arg(with_image),
+                **({"profile": profile} if profile else {}),
             ),
             fmt,
         )

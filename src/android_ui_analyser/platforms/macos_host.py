@@ -20,11 +20,18 @@ from xml.parsers.expat import ExpatError
 
 from ..errors import DeviceError
 from .macos_access import require_local
-from .macos_ax import Accessibility
+from .macos_ax import Accessibility, load_names
 from .macos_tools import ACCESS_HINT
 
 Rect = tuple[float, float, float, float]
 _T = TypeVar("_T")
+_QUARTZ_NAMES = (
+    "CGEventCreateKeyboardEvent", "CGEventPostToPid", "CGEventSetFlags",
+    "CGEventSourceSecondsSinceLastEventType", "CGWindowListCopyWindowInfo",
+    "kCGAnyInputEventType", "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
+    "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",
+    "kCGWindowListExcludeDesktopElements", "kCGWindowListOptionOnScreenOnly",
+)
 
 
 def until(check: Callable[[], _T], seconds: float) -> _T:
@@ -84,6 +91,7 @@ class MacHost(Accessibility):
                 "Missing Mac Accessibility support.", code="macos_accessibility_missing",
                 hint="Install android-ui-analyser[apple] on this Mac.",
             ) from None
+        load_names(Quartz, _QUARTZ_NAMES)
         if not self.trusted():
             raise DeviceError("Mac access is required.", code="macos_access_required", hint=ACCESS_HINT)
         self._quartz = Quartz

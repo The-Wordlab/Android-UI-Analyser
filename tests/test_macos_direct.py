@@ -796,3 +796,81 @@ def test_mcp_answers_in_plain_text_and_does_several_steps(engine, host) -> None:
     assert "hunter2" not in seen
     assert done.startswith("ok do 2 of 2 steps done") and host.go.presses == 1
     assert json.loads(plain)["elements"]
+
+
+def _chrome(host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Two windows of one browser under two profiles; New Window and Profiles open a third."""
+    from android_ui_analyser.platforms import macos_browser
+
+    monkeypatch.setattr(macos_browser, "until", lambda check, seconds: check())
+    host.bundles[PID] = "com.google.Chrome"
+    host.window.values["AXTitle"] = "Mail - Browser - Work"
+    host.other.values["AXTitle"] = "News - Browser - Home"
+    bar = Node("AXTextField", box=(100, 10, 200, 20), AXDescription="Address and search bar", AXEnabled=True)
+    typed = Node("AXTextField", box=(100, 80, 200, 20), AXDescription="Address of the sender", AXEnabled=True)
+    page = Node("AXWebArea", typed, box=(0, 40, 400, 260), AXTitle="New Tab")
+    fresh = Node("AXWindow", bar, page, box=(0, 0, 400, 300), AXSubrole="AXStandardWindow")
+    state: dict[str, Any] = {"bar": bar, "typed": typed, "fresh": fresh, "keys": [], "from": None, "focus": True}
+
+    def appear(profile: str) -> Any:
+        def act() -> None:
+            state["from"] = profile
+            fresh.values["AXTitle"] = f"New Tab - Browser - {profile}"
+            host.windows[PID].append(fresh)
+        return act
+
+    window_item = _item("New Window", key="n")
+    window_item.then = lambda: appear(host.main[PID].values["AXTitle"].rsplit(" - ", 1)[-1])()
+    club = _item("Rowing Club")
+    club.then = appear("Rowing Club")
+    host.bar = Node("AXMenuBar", _item("Apple"), _item("Browser"), _item("File", window_item),
+                    _item("Profiles", _item("Work"), _item("Home"), club, _item("Add Profile…")))
+    plain = host.application
+
+    def application(pid: int) -> Node:
+        node = plain(pid)
+        if state["focus"]:
+            node.values["AXFocusedUIElement"] = bar
+        node.values["AXFocusedWindow"] = fresh
+        return node
+
+    def key(pid: int, code: int, **more: Any) -> None:
+        state["keys"].append((pid, code))
+        fresh.values["AXTitle"] = "Boats - Browser - x"
+
+    monkeypatch.setattr(host, "application", application)
+    monkeypatch.setattr(host, "key", key)
+    return state
+
+
+def test_an_address_opens_in_a_new_window_of_the_named_profile(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    opened = browsing.device.open_link_in("example.com/boats", "home")
+    assert state["from"] == "Home" and opened.detail == "https://example.com/boats in a new window of Home"
+    assert state["bar"].values["AXValue"] == "https://example.com/boats"
+    assert "AXValue" not in state["typed"].values and state["keys"] == [(PID, 36)]
+    assert browsing.device._window is state["fresh"] and host.front_pid == USER_APP
+
+
+def test_a_profile_without_a_window_is_opened_from_the_browsers_own_menu(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    browsing.device.open_link_in("https://example.com", "rowing")
+    assert state["from"] == "Rowing Club"
+    with pytest.raises(UsageError) as caught:
+        browsing.device.open_link_in("https://example.com", "nobody")
+    assert caught.value.code == "macos_profile_missing" and "Rowing Club" in str(caught.value.hint)
+
+
+def test_an_address_is_never_sent_to_another_field_or_a_browser_in_use(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    state["focus"] = False
+    with pytest.raises(DeviceError) as caught:
+        browsing.device.open_link_in("example.com", "Home")
+    assert caught.value.code == "open_link_failed" and state["keys"] == []
+    host.front_pid, host.idle = PID, 0.5
+    with pytest.raises(DeviceError) as caught:
+        browsing.device.open_link_in("example.com", "Home")
+    assert caught.value.code == "macos_user_busy"
+    for address in ("javascript:alert(1)", "file:///etc/hosts", "two words"):
+        with pytest.raises(UsageError):
+            browsing.device.open_link_in(address, "Home")

@@ -2342,6 +2342,11 @@ def _tool_definitions() -> list[types.Tool]:
                         "default": True,
                         "description": "Pin to foreground/package (false = allow chooser).",
                     },
+                    "profile": {
+                        "type": "string",
+                        "description": "On a Mac: open a web address in a new window of this "
+                        "browser profile, by loose name.",
+                    },
                     "observe": _OBSERVE_PROP,
                     "with_image": _WITH_IMAGE_PROP,
                 },
@@ -4928,6 +4933,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 pin_package=args.get("pin_package", True),
                 observe=args.get("observe", True),
                 with_image=img,
+                **({"profile": args["profile"]} if args.get("profile") else {}),
             )
         )
     if name == "clipboard_set":

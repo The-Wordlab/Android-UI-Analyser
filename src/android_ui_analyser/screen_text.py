@@ -23,6 +23,7 @@ _KINDS = (
     ("row", "row"), ("image", "image"), ("slider", "slider"),
     ("button", "button"),  # also when it is disabled and cannot be pressed
 )
+_NAMELESS = frozenset({"", "group", "button", "image", "generic", "cell", "row"})
 Box = tuple[int, int, int, int]
 
 
@@ -36,7 +37,7 @@ def _kind(el: dict[str, Any]) -> str | None:
     if el.get("password"):
         return "password"
     if el.get("scrollable"):
-        return "list"
+        return "page" if _is_page(el) else "list"
     for part, kind in _KINDS:
         whole = kind in {"heading", "image", "tab", "row"}  # these words hide in other names
         if (name == part if whole else part in name) and not (kind == "image" and el.get("clickable")):
@@ -103,8 +104,15 @@ def _short_ids(elements: Sequence[dict[str, Any]]) -> dict[int, str]:
     return found
 
 
+def _once(text: str) -> str:
+    """An icon and its caption often say the same word twice: "Home Home"."""
+    words = text.split(" ")
+    half = len(words) // 2
+    return " ".join(words[:half]) if len(words) % 2 == 0 and words[:half] == words[half:] else text
+
+
 def _spoken(el: dict[str, Any]) -> str:
-    text, desc = _said(el.get("text")), _said(el.get("content_desc"))
+    text, desc = _once(_said(el.get("text"))), _once(_said(el.get("content_desc")))
     if desc and desc.casefold() not in text.casefold():
         text = f"{text} ({desc})" if text else desc
     if len(text) > _LONG:
@@ -125,11 +133,28 @@ def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any]
         and not el.get("scrollable")
     ]
     kept = []
+    seen: list[tuple[str, Box]] = []
     for index, el, text, kind in rows:
+        box = _box(el)
+        if kind in {"button", "row"} and text.casefold() in _NAMELESS and any(
+            _inside(other, box) and other != box for _, other in controls
+        ):
+            continue  # a wrapper around controls that are listed themselves
+        if kind in {"image", "link", "button"} and text:
+            # A picture, its link and its frame often say the same three times in one place.
+            if any(text.casefold() == said and (_inside(box, outer) or _inside(outer, box))
+                   for said, outer in seen):
+                continue
+            if kind == "image" and any(
+                text.casefold() in said and _inside(box, outer) for said, outer in controls
+            ):
+                continue
+            seen.append((text.casefold(), box))
+        if _is_page(el):
+            continue
         if kind is None:
             if not text:
                 continue
-            box = _box(el)
             words = text.casefold()
             if any(words in said and _inside(box, outer) for said, outer in controls):
                 continue
@@ -198,21 +223,53 @@ def screen_lines(payload: dict[str, Any], told: Sequence[str] = ()) -> list[str]
     """One observation: a title line, what to know about it, then the screen."""
     screen, meta = payload.get("screen") or {}, payload.get("meta") or {}
     elements = [el for el in payload.get("elements") or [] if isinstance(el, dict)]
-    head = [_said(meta.get("known_screen")), _said(screen.get("package"))]
+    title = next((_said(el.get("text")) for el in elements if _is_page(el)), "")
+    head = [_said(meta.get("known_screen")), "" if title == "page" else title, _said(screen.get("package"))]
     size = f"{screen.get('width')}x{screen.get('height')}" if screen.get("width") else ""
     out = ["# " + " · ".join(part for part in (*head, size) if part)]
     for key in ("stale_risk", "screen_moved", "arrival_state"):
         value = meta.get(key)
         if value and not isinstance(value, (dict, list)) and key not in told:
-            out.append(f"! {key}: {_said(value)}")
+            out.append(f"! {key.replace('_', ' ')}: {_said(value).split('. ')[0]}")
     from .projection import offers
 
     out += offers(meta)
     ids = _short_ids(elements)
-    lines = _lines(_shown(elements))
+    shown = _shown(elements)
+    page, frame = _page(elements), []
+    if page is not None:
+        frame = [item for item in shown if not _inside(_box(item[1]), page)]
+        shown = [item for item in shown if _inside(_box(item[1]), page)]
+    lines = _lines(shown)
     out += ["  ".join(_phrase(item, ids) for item in line) for line in lines]
+    if frame:
+        out += _browser_lines(frame, ids)
     if not lines:
         out.append("(nothing to read here)")
+    return out
+
+
+def _is_page(el: dict[str, Any]) -> bool:
+    return str(el.get("type") or "").casefold() == "webarea"
+
+
+def _page(elements: Sequence[dict[str, Any]]) -> Box | None:
+    """Where a browser window shows its page, when the page is part of the tree."""
+    boxes = [_box(el) for el in elements if _is_page(el)]
+    return max(boxes, key=lambda box: (box[2] - box[0]) * (box[3] - box[1]), default=None)
+
+
+def _browser_lines(
+    frame: Sequence[tuple[int, dict[str, Any], str, str | None]], ids: dict[int, str]
+) -> list[str]:
+    """The browser around the page: its controls in brief, and its tabs as a number."""
+    tabs = [item for item in frame if item[3] in {"option", "tab"}]
+    rest = [item for item in frame if item[3] in {"button", "field", "choice"} and item[2]
+            and not any(_inside(_box(item[1]), _box(tab[1])) for tab in tabs)]
+    out = ["-- browser --", "  ".join(_phrase(item, ids) for line in _lines(rest) for item in line)]
+    if tabs:
+        current = [text for _, el, text, _ in tabs if el.get("selected") or el.get("checked")]
+        out.append(f"{len(tabs)} tabs" + (f", this one: {current[0]}" if current else ""))
     return out
 
 
@@ -229,10 +286,13 @@ def _verdict(data: dict[str, Any]) -> list[str]:
     change = data.get("change")
     if isinstance(change, dict):
         parts = []
-        if change.get("text_added"):
-            parts.append(f"new {_quoted(change['text_added'], 10)}")
-        if change.get("text_removed"):
-            parts.append(f"gone {_quoted(change['text_removed'], 4)}")
+        new, gone = (
+            [_once(_said(word)) for word in change.get(key) or ()] for key in ("text_added", "text_removed")
+        )
+        if fresh := [word for word in new if word not in gone]:
+            parts.append(f"new {_quoted(fresh, 10)}")
+        if lost := [word for word in gone if word not in new]:
+            parts.append(f"gone {_quoted(lost, 4)}")
         if parts:
             out.append("changed: " + "; ".join(parts))
         elif change.get("changed") is False and data.get("action") != "do":
@@ -246,7 +306,8 @@ def _verdict(data: dict[str, Any]) -> list[str]:
         if isinstance(value, (list, tuple)):
             value = "; ".join(_said(entry) for entry in value)
         if value and not isinstance(value, dict):
-            out.append(f"{key.replace('_', ' ')}: {_said(value)}")
+            words = _said(value)
+            out.append(f"{key.replace('_', ' ')}: {words.split('. ')[0] if key == 'stale_risk' else words}")
     for warning in data.get("annotation_warnings") or ():
         out.append(f"warning: {_said(warning.get('message') if isinstance(warning, dict) else warning)}")
     logs = data.get("app_logs")
@@ -272,6 +333,11 @@ def render_text(data: dict[str, Any]) -> str | None:
     if "action" not in data or "ok" not in data:
         return None
     lines = _verdict(data)
+    if isinstance(data.get("items"), list):
+        for item in data["items"]:
+            key = f"  {item['key']}" if item.get("key") else ""
+            lines.append(f"{_said(item.get('path'))}{key}{'' if item.get('enabled', True) else '  (off now)'}")
+        lines[0] += f" {data.get('count', len(data['items']))} found"
     if _is_screen(data.get("observation")):
         told = ("stale_risk", "arrival_state") if data.get("stale_risk") else ()
         lines += screen_lines(data["observation"], told)

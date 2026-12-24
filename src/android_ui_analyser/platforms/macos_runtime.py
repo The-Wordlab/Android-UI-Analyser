@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import logging
 import math
 import os
@@ -31,6 +32,7 @@ from .geometry import DisplayGeometry
 from .ios_tools import png_size
 from .macos_apps import App, Apps, settings_pane
 from .macos_ax import MacAccessError
+from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential
 from .macos_panel import FilePanel
@@ -1106,6 +1108,11 @@ class MacRuntime(TargetRuntime):
         host, pid = self._host(), int(access["process"])
         self._acted()
         host.set(host.application(pid), _PAGE_ACCESS, True)
+        return self._await_page(pid)
+
+    def _await_page(self, pid: int, *, words: int = 0) -> bool:
+        """Wait until the browser shows a page, with at least that many texts on it."""
+        host = self._host()
         reader = WindowReader(host)
 
         def page() -> bool:
@@ -1114,7 +1121,11 @@ class MacRuntime(TargetRuntime):
                     nodes = reader.read(pid, self._window).nodes
             except DeviceError:
                 return True  # No window, so there is no page to wait for.
-            return any(node["ax_role"] == "AXWebArea" for node in nodes)
+            at = next((i for i, node in enumerate(nodes) if node["ax_role"] == "AXWebArea"), None)
+            if at is None:
+                return False
+            inside = itertools.takewhile(lambda node: node["depth"] > nodes[at]["depth"], nodes[at + 1 :])
+            return sum(node["ax_role"] == "AXStaticText" for node in inside) >= words
 
         return until(page, _PAGE_WAIT_S)
 
@@ -1196,7 +1207,9 @@ class MacRuntime(TargetRuntime):
                 if step.moved:
                     self._scroll_routes[site] = way
                     return replace(step, via=way)
-                accepted = accepted or way == known or way in ("accessibility", "scroll-bar")
+                accepted = accepted or way == known or way in ("accessibility", "scroll-bar") or (
+                    way == "wheel" and panel.role == "AXWebArea"  # browsers do take the wheel
+                )
                 grown = abs(_area(now.frame) - _area(panel.frame)) > 1.0
                 panel = now
                 if grown:
@@ -1737,6 +1750,36 @@ class MacRuntime(TargetRuntime):
             "" if not web or _shows_pages_on_request(app.bundle_id) else
             ". Fill in forms with `aua --platform web` or `--platform chrome`"
         ))
+
+    def open_link_in(self, uri: str, profile: str) -> Opened:
+        host, target = self._host(), uri.strip()
+        if _WEB_ADDRESS.fullmatch(target):
+            target = f"https://{target}"
+        if not re.match(r"https?://[^\s]+$", target, re.IGNORECASE):
+            raise UsageError("only a web address can be opened under a browser profile")
+        bound = self._app_id(self._app) if self._app else ""
+        if self._app and _shows_pages_on_request(bound):
+            pid = self._pid(self._app)
+        else:
+            browsers = [a for a in self._apps().openers("https://example.com")
+                        if _shows_pages_on_request(a.bundle_id)]
+            if not browsers:
+                raise UsageError("no Chromium browser is installed", code="macos_app_missing")
+            app = browsers[0]
+            copies = next((a.pids for a in self._apps().running() if a.app_id == app.app_id), ())
+            if not copies:
+                raise DeviceError(
+                    f"{app.name} is not running.", code="no_target",
+                    hint=f"Open it first: `aua --platform macos open-and-analyze \"{app.name}\"`.",
+                )
+            pid = copies[0] if len(copies) == 1 else self._tools.own_process(app.app_id)
+        front = host.front()
+        window, name = BrowserWindows(host, pid).open(target, profile)
+        self._bind(f"PID:{pid}", window)
+        if host.get(host.application(pid), _PAGE_ACCESS):
+            self._await_page(pid, words=3)
+        self._give_back(front)
+        return Opened(f"{target} in a new window of {name}")
 
     def _give_back(self, front: int | None) -> None:
         """Some apps come forward by themselves. Return the front to the app that had it."""

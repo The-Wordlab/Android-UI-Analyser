@@ -12,7 +12,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .errors import AuaError, ElementNotFoundError, InterruptedInputError, UsageError
+from .errors import (
+    AuaError,
+    ElementNotFoundError,
+    InterruptedInputError,
+    SelectorNotFoundError,
+    UsageError,
+)
 from .memory import RouteStep, is_destructive_step
 from .schema import ActionResult, Element
 from .selectors import match_selector
@@ -24,7 +30,7 @@ _APPEAR_S = 5.0  # a step may name what the step before it is still bringing up
 _WAIT_MS = 15_000
 _MOST = 25
 _HELP = (
-    "Steps: open X · tap X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
+    "Steps: open X [in PROFILE] · tap X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
     "menu A > B · window T · wait X · wait gone X · see X · scroll up|down|top|bottom · "
     "scroll to X. X is a label, rid:ID or an el: id."
 )
@@ -65,6 +71,8 @@ def parse_quick_step(line: str) -> QuickStep:
             return QuickStep("type", quoted[2], _plain(quoted[3] or ""))
         text, found, field = rest.rpartition(" into ")
         return QuickStep("type", text, _plain(field)) if found and text else QuickStep("type", rest)
+    if verb == "open" and (inside := re.fullmatch(r"(\S+[.:/]\S+)\s+in\s+(.+)", rest)):
+        return QuickStep("open", inside[1], _plain(inside[2]))
     if verb == "wait" and rest.casefold().startswith("gone "):
         return QuickStep("wait gone", _plain(rest[5:]))
     if verb == "scroll":
@@ -93,7 +101,7 @@ def _until_found(act: Callable[[], Any]) -> Any:
             return act()
         except InterruptedInputError:
             raise
-        except ElementNotFoundError:
+        except (ElementNotFoundError, SelectorNotFoundError):
             if time.monotonic() >= end:
                 raise
             time.sleep(0.15)
@@ -140,7 +148,8 @@ def _wait_gone(self: Engine, what: str) -> None:
 def _run(self: Engine, step: QuickStep, *, allow_destructive: bool) -> None:
     verb, what = step.verb, step.what
     if verb == "open":
-        self.open_link(what, observe=False)
+        where: dict[str, Any] = {"profile": step.into} if step.into else {}
+        self.open_link(what, observe=False, **where)
     elif verb == "tap":
         _until_found(lambda: self.tap(**_named(what), observe=False))
     elif verb == "hold":

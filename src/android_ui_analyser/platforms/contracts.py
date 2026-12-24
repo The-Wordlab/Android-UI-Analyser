@@ -56,6 +56,7 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.files": _spec("ui.files", CapabilityScope.RUNTIME, "set_files"),
     "ui.mouse_click": _spec("ui.mouse_click", CapabilityScope.RUNTIME, "mouse_click"),
     "ui.save_file": _spec("ui.save_file", CapabilityScope.RUNTIME, "save_file"),
+    "app.link_window": _spec("app.link_window", CapabilityScope.RUNTIME, "open_link_in"),
     "ui.page_access": _spec(
         "ui.page_access", CapabilityScope.RUNTIME,
         "page_access_needed", "open_page_access", "close_page_access",
