@@ -2578,6 +2578,7 @@ class Engine:
     _spend_stable_delay = engine_observation._spend_stable_delay
     _note_empty_observation = engine_observation._note_empty_observation
     _await_post_action_ready = engine_observation._await_post_action_ready
+    _await_tree_settled = engine_observation._await_tree_settled
     _observation_is_loading = engine_observation._observation_is_loading
     _app_left_foreground = engine_observation._app_left_foreground
     _crash_evidence = engine_observation._crash_evidence

@@ -218,6 +218,7 @@ class MacRuntime(TargetRuntime):
         self._direct: MacHost | bool | None = None
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
+        self._follow = False  # An action just ran, so a new main window is its result.
 
     # -- direct access ----------------------------------------------------------------------
 
@@ -401,9 +402,14 @@ class MacRuntime(TargetRuntime):
     def _read(self, host: MacHost, app: str) -> WindowRead:
         reader, pid = WindowReader(host), self._pid(app)
         if self._window is not None:
-            if host.owner(self._window) == pid and host.get(self._window, "AXRole") == "AXWindow":
+            alive = host.owner(self._window) == pid and host.get(self._window, "AXRole") == "AXWindow"
+            main = host.get(host.application(pid), "AXMainWindow") if self._follow else None
+            if alive and (main is None or host.same(main, self._window)):
+                self._follow = False
                 return reader.read(pid, self._window)
-            self._window = None  # That window has closed.
+            # That window has closed, or AuA's own command brought up another one.
+            self._window = None
+        self._follow = False
         return reader.read(pid)
 
     @staticmethod
@@ -793,6 +799,9 @@ class MacRuntime(TargetRuntime):
             return bool(until(lambda: host.get(ref, wanted), 0.4))
         if "AXPress" not in host.actions(ref):
             return False
+        if self._window is not None:
+            host.set(self._window, "AXMain", True)
+            self._follow = True
         self._acted()
         app = host.application(read.pid)
 
@@ -987,13 +996,16 @@ class MacRuntime(TargetRuntime):
             )
         window = observed.direct.window if observed.direct is not None else None
         self._acted()
+        self._follow = True
         seconds = self._menu_bar().press(item, window)
         note = item.name + (f" ({item.key})" if item.key else "")
         return note + self._front_note(seconds)
 
     @staticmethod
     def _front_note(seconds: float) -> str:
-        return f". The app was in front for {seconds:.1f} s and gave the front back" if seconds else ""
+        if not seconds:
+            return ""
+        return f". The app was in front for {max(seconds, 0.1):.1f} s and gave the front back"
 
     # -- apps ---------------------------------------------------------------------------------
 
@@ -1119,8 +1131,9 @@ class MacRuntime(TargetRuntime):
         if self._panel_showing():
             note = FilePanel(host, self._pid(self._target_app())).go(path)
             self._acted()
-            return Opened(note)
+            return Opened(note, settled=True)
         folder = path if os.path.isdir(path) else os.path.dirname(path)
+        front = host.front()
         self._open("-g", *([] if folder == path else ["-R"]), path)
         self._bind(FINDER)
         pid, title = self._pid(FINDER), host.display_name(folder)
@@ -1132,6 +1145,7 @@ class MacRuntime(TargetRuntime):
             )
 
         self._window = until(showing, 3.0)
+        self._give_back(front)
         return Opened(f"{title} in Finder" + ("" if folder == path else f", at {os.path.basename(path)}"))
 
     def _panel_showing(self) -> bool:
@@ -1160,12 +1174,27 @@ class MacRuntime(TargetRuntime):
                 code="macos_app_ambiguous",
                 hint="Open a new tab in the right copy and type the address: `key-and-analyze new-tab`.",
             )
+        front = self._host().front()
         self._open("-g", *(["-a", app.path] if app is not None else []), url)
         if app is None:
             return Opened(url, observe=bool(self._app))
         self._bind(app.app_id)
         self._await_window()
-        return Opened(f"{url} in {app.name}")
+        self._give_back(front)
+        return Opened(f"{url} in {app.name}" + (
+            ". AuA sees the browser's own controls here, not the page. To read or fill the page "
+            "use `aua --platform chrome`" if web else ""
+        ))
+
+    def _give_back(self, front: int | None) -> None:
+        """Some apps come forward by themselves. Return the front to the app that had it."""
+        host = self._host()
+        try:
+            pid = self._pid(self._target_app())
+        except DeviceError:
+            return
+        if front is not None and front != pid and until(lambda: host.front() == pid, 0.3):
+            host.activate(front)
 
     def _open_app(self, app: App) -> Opened:
         self._refuse_denied(app)
@@ -1174,11 +1203,16 @@ class MacRuntime(TargetRuntime):
             self._bind(f"PID:{self._tools.own_process(app.app_id)}")
         else:
             self._bind(app.app_id)
-        if not running or not self._await_window(0.0):
+        ready = running and self._await_window(0.0)
+        if not ready:
             # Opening a running app again asks it for a window without taking the front.
+            front = self._host().front()
             self._open("-g", "-a", app.path)
             self._await_window()
-        return Opened(f"{app.name} was already open" if running else f"{app.name} is open")
+            self._give_back(front)
+        return Opened(
+            f"{app.name} was already open" if running else f"{app.name} is open", settled=ready
+        )
 
     def _await_window(self, seconds: float = 12.0) -> bool:
         host, reader = self._host(), WindowReader(self._host())

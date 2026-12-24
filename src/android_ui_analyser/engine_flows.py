@@ -41,7 +41,17 @@ from .memory import (
     route_step_risks,
     step_display,
 )
-from .schema import ActionResult, AnalyzeResult, MatchMode, Source
+from .schema import (
+    ActionResult,
+    AnalyzeResult,
+    MatchMode,
+    Meta,
+    PathKind,
+    Screen,
+    ScreenSource,
+    Source,
+    Tier,
+)
 from .selectors import _match_step
 
 if TYPE_CHECKING:
@@ -965,7 +975,12 @@ def _run_steps(
         elif kind == "key":
             if not s.arg:
                 return StepFailure("unsupported_action", i, s), res
-            self.key(s.arg, observe=False)
+            try:
+                self.key(s.arg, observe=False)
+            except UsageError as exc:
+                if not self.platform.supports("app.menu"):
+                    raise
+                return StepFailure("unsupported_action", i, s, exc.message), res
         elif kind == "swipe":
             if s.arg not in ("up", "down", "left", "right"):
                 return StepFailure("unsupported_action", i, s), res
@@ -1006,6 +1021,20 @@ def _run_steps(
             if not s.arg:
                 return StepFailure("unsupported_action", i, s), res
             self.open_link(s.arg, observe=False)
+        elif kind in ("menu", "app-window"):
+            if not s.arg:
+                return StepFailure("unsupported_action", i, s), res
+            try:
+                if kind == "menu":
+                    # A consequential command needs its own approval, whatever the flow may do.
+                    self.menu(s.arg, observe=False)
+                else:
+                    self.app_window(s.arg, observe=False)
+            except UsageError as exc:
+                code = "destructive_step" if exc.code == "destructive_step_refused" else (
+                    "element_not_found"
+                )
+                return StepFailure(code, i, s, f"{exc.message}. {exc.hint or ''}".strip()), res
         elif kind == "wait-for":
             if not s.arg:
                 return StepFailure("unsupported_action", i, s), res
@@ -1331,7 +1360,10 @@ def _run_steps(
         if reanalyze:
             if settle:
                 nxt = steps[i + 1] if i + 1 < len(steps) else None
-                if not self._settle_for_next_step(nxt):
+                if self.platform.settles_by_tree():
+                    self._spend_stable_delay()
+                    self._await_tree_settled(None, 0.06, 2.0)
+                elif not self._settle_for_next_step(nxt):
                     with contextlib.suppress(StabilityTimeout):
                         self.wait_stable(settle_ms=500, timeout_ms=8000)
             res = self._analyze_route_step(
@@ -2015,6 +2047,20 @@ def _settle_for_next_step(self: Engine, nxt: RouteStep | None) -> bool:
     return False
 
 
+def _entry_screen(self: Engine, steps: Sequence[RouteStep]) -> AnalyzeResult:
+    """The screen a flow starts from, or a blank one when its first step chooses the app."""
+    try:
+        return self.analyze(source="hierarchy", with_ocr=False)
+    except DeviceError as exc:
+        opens = steps and steps[0].kind in {"open-link", "app-window", "launch-app"}
+        if exc.code != "no_target" or not opens or not self.platform.supports("app.directory"):
+            raise
+        return AnalyzeResult(
+            screen=Screen(width=1, height=1, source=ScreenSource.hierarchy), elements=[],
+            meta=Meta(duration_ms=0, tier_used=Tier.hierarchy, path=PathKind.hierarchy),
+        )
+
+
 def flow_run(
     self: Engine,
     name: str | None = None,
@@ -2253,7 +2299,7 @@ def flow_run(
 
     # Execution always begins from a current foreground observation. ``reach`` hands its
     # just-captured frame through the private seam; direct flow_run pays for exactly one.
-    res = _observation or self.analyze(source="hierarchy", with_ocr=False)
+    res = _observation or _entry_screen(self, steps_slice)
     active_context, entry_mismatch = self._flow_runtime_state(
         flow,
         res,

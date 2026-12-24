@@ -1,0 +1,489 @@
+"""The Mac read and driven in process: exact controls, menus, windows, and a borrowed front."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from android_ui_analyser import flows
+from android_ui_analyser.engine import Engine
+from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
+from android_ui_analyser.platforms import macos_apps, macos_host, macos_menu
+from android_ui_analyser.platforms.macos_apps import App, Apps
+from android_ui_analyser.platforms.macos_ax import MacAccessError
+from android_ui_analyser.platforms.macos_host import MacHost, ScreenWindow, matches
+from android_ui_analyser.platforms.macos_menu import COMMANDS, MenuBar, consequential, shortcut
+from android_ui_analyser.platforms.macos_runtime import MacRuntime
+from test_macos_platform import APP_ID, PID, FakeMac, _adapter, _config, mac  # noqa: F401
+
+USER_APP, FINDER_PID, TERMINAL_PID = 77, 60, 33
+CANNOT_COMPLETE = -25204
+
+
+class Node:
+    def __init__(self, role: str, *children: Node, box: Any = None, actions: Any = (), **values: Any):
+        self.values = {"AXRole": role, **values}
+        self.kids = list(children)
+        self.box = box
+        self.actions = actions
+        self.presses = 0
+        self.error = 0
+        self.needs_front = False
+        self.then: Any = None
+
+
+def _item(title: str, *children: Node, key: str = "", mods: int = 0, front: bool = False,
+          selector: str = "") -> Node:
+    node = Node("AXMenuItem", *([Node("AXMenu", *children)] if children else []), AXTitle=title,
+                AXEnabled=True, AXIdentifier=selector, AXMenuItemCmdChar=key.upper() or None,
+                AXMenuItemCmdModifiers=mods)
+    node.needs_front = front
+    return node
+
+
+class FakeHost(MacHost):
+    """A pretend Mac with one app under test, Finder and a terminal."""
+
+    def __init__(self) -> None:
+        button = {"actions": ("AXPress",), "AXEnabled": True}
+        self.go = Node("AXButton", box=(20, 20, 80, 30), AXTitle="Continue", AXIdentifier="continue", **button)
+        self.off = Node("AXButton", box=(20, 60, 80, 30), AXTitle="Send", **{**button, "AXEnabled": False})
+        self.email = Node("AXTextField", box=(20, 100, 200, 24), AXDescription="Email", AXValue="a@b.test",
+                          AXEnabled=True)
+        self.secret = Node("AXTextField", box=(20, 130, 200, 24), AXSubrole="AXSecureTextField",
+                           AXValue="hunter2", AXEnabled=True)
+        self.row = Node("AXRow", Node("AXCell", Node("AXStaticText", box=(30, 172, 60, 16), AXValue="Inbox")),
+                        box=(20, 170, 200, 20), AXSelected=False)
+        table = Node("AXOutline", self.row, box=(20, 170, 200, 100))
+        self.window = Node("AXWindow", self.go, self.off, self.email, self.secret, table,
+                           box=(0, 0, 400, 300), AXTitle="Budget – Notes", AXSubrole="AXStandardWindow")
+        self.other = Node("AXWindow", Node("AXStaticText", box=(5, 5, 50, 20), AXValue="Second"),
+                          box=(0, 0, 300, 200), AXTitle="Ideas", AXSubrole="AXStandardWindow")
+        self.new = _item("New Note", key="n", selector="newDocument:")
+        self.save = _item("Save", key="s", front=True, selector="saveDocument:")
+        self.quit = _item("Quit Notes", key="q", selector="terminate:")
+        self.fonts = _item("Show Fonts", key="t")
+        self.export = _item("Export…", _item("PDF…"), _item("Plain Text…"))
+        self.bar = Node(
+            "AXMenuBar", _item("Apple", _item("Shut Down…"), _item("System Settings…")),
+            _item("Notes", self.quit),
+            _item("File", self.new, self.save, self.export, _item("Export As…")),
+            _item("Edit", _item("Select All", key="a", front=True), _item("Delete Note")),
+            _item("Format", _item("Font", self.fonts)),
+        )
+        self.finder_bar = Node("AXMenuBar", _item("Apple"), _item("Edit", _item("Undo Move of 2 Items", key="z")))
+        self.finder_window = Node(
+            "AXWindow", Node("AXGroup", box=(0, 0, 5, 5)), box=(0, 0, 300, 200), AXTitle="Projects"
+        )
+        self.windows = {PID: [self.window, self.other], FINDER_PID: [self.finder_window], TERMINAL_PID: []}
+        self.main = {PID: self.window, FINDER_PID: self.finder_window}
+        self.bundles = {PID: APP_ID, FINDER_PID: "com.apple.finder", TERMINAL_PID: "com.apple.Terminal"}
+        self.front_pid, self.idle, self.log = USER_APP, 60.0, []
+        self.pool = contextlib.nullcontext
+        self.prompts: list[ScreenWindow] = []
+
+    # Accessibility.
+    def application(self, pid: int) -> Node:
+        return Node("AXApplication", AXWindows=self.windows[pid], AXMainWindow=self.main.get(pid),
+                    AXFocusedWindow=self.main.get(pid),
+                    AXMenuBar=self.finder_bar if pid == FINDER_PID else self.bar)
+
+    def children(self, node: Node) -> list[Node]:
+        return list(node.kids)
+
+    def get(self, node: Node, name: str) -> Any:
+        if name == "AXChildren":
+            return node.kids
+        if name == "AXEnabled" and node.needs_front:
+            return self.front_pid == PID and node.values["AXEnabled"]
+        return node.values.get(name)
+
+    def attrs(self, node: Node, names: tuple[str, ...]) -> tuple[Any, ...]:
+        if node.values.get("gone"):
+            raise MacAccessError
+        return tuple(
+            node.box if name == "AXPosition" and node.box else self.get(node, name) for name in names
+        )
+
+    def rect(self, position: Any, size: Any) -> Any:
+        return None if position is None else tuple(map(float, position))
+
+    def box(self, node: Node) -> Any:
+        return None if node.box is None else tuple(map(float, node.box))
+
+    def same(self, a: Any, b: Any) -> bool:
+        return a is b
+
+    def actions(self, node: Node) -> tuple[str, ...]:
+        return tuple(node.actions)
+
+    def owner(self, node: Node) -> int:
+        return next((pid for pid, found in self.windows.items() if node in found), PID)
+
+    def set(self, node: Node, name: str, value: Any) -> None:
+        node.values[name] = value
+        if name == "AXMain":
+            self.main[self.owner(node)] = node
+
+    def perform(self, node: Node, action: str) -> int:
+        if action == "AXPress":
+            node.presses += 1
+            self.log.append(f"press {node.values.get('AXTitle')} front={self.front_pid}")
+            if node.then:
+                node.then()
+        return node.error
+
+    def window_id(self, window: Node) -> int:
+        known = [w for found in self.windows.values() for w in found]
+        return 90 + known.index(window) if window in known else 99
+
+    # The screen.
+    def bundle_id(self, pid: int) -> str:
+        return self.bundles.get(pid, "")
+
+    def screen_windows(self) -> list[ScreenWindow]:
+        return self.prompts
+
+    def front(self) -> int:
+        return self.front_pid
+
+    def activate(self, pid: int) -> None:
+        self.log.append(f"front {pid}")
+        self.front_pid = pid
+
+    def idle_seconds(self) -> float:
+        return self.idle
+
+    def display_name(self, path: str) -> str:
+        return Path(path).name
+
+
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch) -> FakeHost:
+    fake = FakeHost()
+    monkeypatch.setattr(MacRuntime, "_host", lambda self: fake)
+    monkeypatch.setattr(MacRuntime, "_maybe_host", lambda self: fake)
+    names = {PID: "Notes", FINDER_PID: "Finder", TERMINAL_PID: "Terminal"}
+    monkeypatch.setattr(Apps, "running", lambda self: [
+        App(names[pid], bundle, f"/Applications/{names[pid]}.app", (pid,))
+        for pid, bundle in fake.bundles.items()
+    ])
+    monkeypatch.setattr(Apps, "installed", lambda self: [
+        App("Visual Studio Code", "com.example.code", "/Applications/Visual Studio Code.app"),
+        App("Photos", "com.example.photos", "/Applications/Photos.app"),
+    ])
+    monkeypatch.setattr(macos_menu, "until", lambda check, seconds: check())
+    monkeypatch.setattr(macos_host, "until", lambda check, seconds: check())
+    return fake
+
+
+@pytest.fixture
+def runtime(host: FakeHost, mac: FakeMac, tmp_path: Path) -> MacRuntime:  # noqa: F811
+    found = _adapter(tmp_path, mac).connect("mac")
+    assert isinstance(found, MacRuntime)
+    return found
+
+
+def _elements(runtime: MacRuntime, tmp_path: Path, mac: FakeMac) -> list[Any]:  # noqa: F811
+    adapter = _adapter(tmp_path, mac)
+    return adapter.normalize_tree(
+        runtime.dump_hierarchy(), runtime.window_size(), geometry=runtime.display_geometry(),
+    ).elements
+
+
+# -- reading and pressing ------------------------------------------------------------------
+
+
+def test_a_read_starts_no_helper_and_takes_no_picture(runtime, tmp_path, mac) -> None:  # noqa: F811
+    elements = _elements(runtime, tmp_path, mac)
+    assert mac.calls == []
+    by_text = {el.text: el for el in elements if el.text}
+    assert by_text["Continue"].resource_id == "continue" and by_text["Continue"].clickable
+    assert not by_text["Send"].enabled
+    assert next(el for el in elements if el.type == "Row").text == "Inbox"
+    secret = next(el for el in elements if el.password)
+    assert not secret.clickable and "hunter2" not in runtime.dump_hierarchy()
+
+
+def test_a_tap_presses_the_observed_element_itself(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    runtime.click_element(button, *button.center)
+    assert host.go.presses == 1 and mac.calls == [] and host.front_pid == USER_APP
+    row = next(el for el in _elements(runtime, tmp_path, mac) if el.type == "Row")
+    runtime.click_element(row, *row.center)
+    assert host.row.values["AXSelected"] is True
+
+
+@pytest.mark.parametrize("change", [
+    lambda host: setattr(host.go, "box", (20, 25, 80, 30)),
+    lambda host: host.go.values.update(AXEnabled=False),
+    lambda host: host.go.values.update(AXRole="AXCheckBox"),
+])
+def test_a_control_that_changed_since_the_read_is_not_pressed(runtime, host, tmp_path, mac, change) -> None:  # noqa: F811
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    change(host)
+    with pytest.raises(UsageError) as caught:
+        runtime.click_element(button, *button.center)
+    assert caught.value.code == "unsafe_action_target" and host.go.presses == 0
+
+
+@pytest.mark.parametrize("opens", [True, False])
+def test_an_unanswered_press_is_uncertain_unless_something_opened(runtime, host, tmp_path, mac, opens) -> None:  # noqa: F811
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    host.go.error = CANNOT_COMPLETE
+    host.go.then = (lambda: host.window.kids.append(Node("AXSheet", box=(0, 0, 9, 9)))) if opens else None
+    if opens:
+        runtime.click_element(button, *button.center)
+    else:
+        with pytest.raises(InterruptedInputError):
+            runtime.click_element(button, *button.center)
+    assert host.go.presses == 1
+
+
+def test_typing_is_pinned_to_the_window_that_was_read(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    _elements(runtime, tmp_path, mac)
+    runtime.send_text("hello", clear=False)
+    see = mac.argv_of("peekaboo", "see")[0]
+    assert see[2:4] == ("--window-id", str(host.window_id(host.window)))
+    assert mac.argv_of("peekaboo", "type")
+
+
+def test_a_macos_prompt_still_goes_through_the_guarded_reader(runtime, host, mac) -> None:  # noqa: F811
+    host.bundles[900] = "com.apple.UserNotificationCenter"
+    host.prompts = [ScreenWindow(1, 900, "UserNotificationCenter", "", 8, (0, 0, 260, 200))]
+    runtime.dump_hierarchy()
+    assert mac.argv_of("peekaboo", "dialog", "list")
+
+
+# -- menus and shortcuts -------------------------------------------------------------------
+
+
+def test_menu_paths_are_loose_but_never_guess(host) -> None:
+    bar = MenuBar(host, PID)
+    assert bar.find("file > new").name == "File > New Note"
+    assert bar.find("Format>Font>show fonts").name == "Format > Font > Show Fonts"
+    assert bar.find("plain text").name == "File > Export… > Plain Text…"
+    with pytest.raises(UsageError, match="submenu"):
+        bar.find("File > Export")
+    with pytest.raises(UsageError) as caught:
+        bar.find("File > Exp")
+    assert caught.value.code == "selector_ambiguous"
+    # The Apple menu can shut the Mac down. It is not searched at all.
+    assert not bar.search("shut down")
+    with pytest.raises(UsageError):
+        bar.find("Apple > Shut Down")
+
+
+def test_an_available_command_runs_without_the_front(runtime, host) -> None:
+    assert runtime.run_menu("File > New Note") == "File > New Note (cmd+n)"
+    assert host.log == [f"press New Note front={USER_APP}"]
+
+
+def test_a_switched_off_command_borrows_the_front_and_gives_it_back(runtime, host) -> None:
+    note = runtime.press("save")
+    assert "The app was in front for" in note
+    assert host.log == [f"front {PID}", f"press Save front={PID}", f"front {USER_APP}"]
+
+
+def test_nothing_is_pressed_when_the_command_stays_off_or_the_user_is_busy(runtime, host) -> None:
+    host.save.values["AXEnabled"] = False
+    with pytest.raises(DeviceError) as caught:
+        runtime.press("save")
+    assert caught.value.code == "macos_menu_disabled" and host.front_pid == USER_APP
+    host.save.values["AXEnabled"], host.idle = True, 0.1
+    with pytest.raises(DeviceError) as caught:
+        runtime.press("save")
+    assert caught.value.code == "macos_user_busy"
+    assert host.save.presses == 0
+
+
+def test_shortcuts_follow_meaning_not_a_fixed_key(host, monkeypatch) -> None:
+    bar = MenuBar(host, PID)
+    # cmd+t opens fonts here, so it must never stand in for a new tab.
+    with pytest.raises(UsageError) as caught:
+        bar.command("new-tab")
+    assert caught.value.code == "macos_menu_missing"
+    assert bar.command("new-window").name == "File > New Note"
+    monkeypatch.setattr(macos_menu, "_translations", lambda: {"new tab": frozenset({"neuer tab"})})
+    host.bar.kids[2].kids[0].kids.append(_item("Neuer Tab", key="t"))
+    assert bar.command("new-tab").name == "File > Neuer Tab"
+
+
+def test_ending_deleting_and_finder_undo_need_explicit_permission(runtime, host) -> None:
+    for attempt in (
+        lambda: runtime.run_menu("Notes > Quit"), lambda: runtime.press("cmd+q"),
+        lambda: runtime.run_menu("Edit > Delete Note"),
+    ):
+        with pytest.raises(UsageError) as caught:
+            attempt()
+        assert caught.value.code == "destructive_step_refused"
+    assert host.log == []
+    runtime.run_menu("Notes > Quit Notes", allow_destructive=True)
+    assert host.quit.presses == 1
+    runtime.attach_app("com.apple.finder")
+    with pytest.raises(UsageError) as caught:
+        runtime.press("undo")  # In Finder this moves or deletes files again.
+    assert caught.value.code == "destructive_step_refused"
+
+
+def test_a_key_for_a_file_window_never_reaches_the_page_behind_it(runtime, host) -> None:
+    host.window.kids.append(Node(
+        "AXSheet", Node("AXButton", box=(5, 5, 20, 10), AXIdentifier="OKButton", AXTitle="Open"),
+        box=(10, 10, 300, 200), AXIdentifier="open-panel",
+    ))
+    with pytest.raises(UsageError, match="page behind it"):
+        runtime.press("cmd+n")
+    assert host.log == []
+
+
+def test_keys_are_read_as_the_app_states_them() -> None:
+    assert shortcut("N", 1, None) == "cmd+shift+n"
+    assert shortcut("\t", 12, 48) == "ctrl+tab"
+    assert shortcut(None, 0, None) is None
+    assert shortcut("", 2, 123) == "cmd+opt+left"
+    assert consequential(MenuBar.__new__(MenuBar) and macos_menu.MenuItem(
+        ("Finder", "Empty Trash…"), None, True, None, "", False, False))
+
+
+# -- apps, windows and places --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("query,found", [
+    ("notes", True), ("note", True), ("nts", False), ("com.example.notes", True), ("", False),
+])
+def test_loose_names(query: str, found: bool) -> None:
+    assert bool(matches(query, ["Notes", "com.example.notes"])) is found
+
+
+@pytest.mark.parametrize("query,name", [
+    ("vs code", "Visual Studio Code"), ("vscode", "Visual Studio Code"), ("photo", "Photos"),
+    ("find", "Finder"),
+])
+def test_apps_are_found_the_way_people_say_them(host, query, name) -> None:
+    assert Apps(host).find(query).name == name
+
+
+def test_going_to_an_app_works_in_the_background(runtime, host, mac) -> None:  # noqa: F811
+    opened = runtime.open_link("find")
+    assert opened.detail == "Finder was already open" and opened.settled
+    assert runtime.current_app().app_id == "com.apple.finder"
+    assert mac.calls == [] and host.log == []
+    for denied in ("terminal", "System Settings"):
+        with pytest.raises((DeviceError, UsageError)):
+            runtime.open_link(denied)
+
+
+def test_places_open_without_taking_the_front(runtime, host, mac, tmp_path, monkeypatch) -> None:  # noqa: F811
+    folder = tmp_path / "Projects"
+    folder.mkdir()
+    (folder / "plan.txt").write_text("x")
+    assert runtime.open_link(str(folder)).detail == "Projects in Finder"
+    assert runtime._window is host.finder_window
+    assert runtime.open_link(str(folder / "plan.txt")).detail == "Projects in Finder, at plan.txt"
+    monkeypatch.setattr(macos_apps, "_panes", lambda: {"displays": "x-apple.systempreferences:d"})
+    settings = runtime.open_link("settings:displays")
+    assert settings.observe is False and "neither reads nor changes" in settings.detail
+    opens = mac.argv_of("open")
+    assert len(opens) == 3 and all("-g" in call for call in opens)
+    assert "-R" in opens[1]
+    with pytest.raises(UsageError, match="does not exist"):
+        runtime.open_link(str(folder / "missing"))
+
+
+def test_a_web_address_goes_to_one_browser_and_says_what_auaa_sees(runtime, host, mac, monkeypatch) -> None:  # noqa: F811
+    browser = App("Notes", APP_ID, "/Applications/Notes.app", (PID,))
+    monkeypatch.setattr(Apps, "openers", lambda self, url: [browser])
+    opened = runtime.open_link("example.com/a")
+    assert opened.detail.startswith("https://example.com/a in Notes") and "--platform chrome" in opened.detail
+    assert mac.argv_of("open")[0][1:] == ("-g", "-a", "/Applications/Notes.app", "https://example.com/a")
+    monkeypatch.setattr(Apps, "running", lambda self: [App("Notes", APP_ID, browser.path, (PID, 900))])
+    with pytest.raises(DeviceError) as caught:
+        runtime.open_link("https://example.com")
+    assert caught.value.code == "macos_app_ambiguous"
+
+
+def test_an_app_that_comes_forward_by_itself_gives_the_front_back(runtime, host, mac, monkeypatch) -> None:  # noqa: F811
+    host.windows[FINDER_PID], host.main[FINDER_PID] = [], None
+
+    def opens(*arguments: str) -> None:
+        host.windows[FINDER_PID] = [host.finder_window]
+        host.main[FINDER_PID], host.front_pid = host.finder_window, FINDER_PID
+
+    monkeypatch.setattr(runtime, "_open", opens)
+    runtime.open_link("finder")
+    assert host.front_pid == USER_APP
+
+
+def test_windows_are_chosen_by_title_and_new_ones_are_followed(runtime, host) -> None:
+    assert runtime.select_window("ideas") == "Ideas in Notes"
+    assert "Second" in runtime.dump_hierarchy()
+    with pytest.raises(UsageError) as caught:
+        runtime.select_window("nothing like it")
+    assert caught.value.code == "macos_no_window"
+    fresh = Node("AXWindow", Node("AXStaticText", box=(1, 1, 9, 9), AXValue="Fresh"), box=(0, 0, 90, 90),
+                 AXTitle="New Note")
+
+    def opened() -> None:
+        host.windows[PID].append(fresh)
+        host.main[PID] = fresh
+
+    host.new.then = opened
+    runtime.press("new-window")
+    assert "Fresh" in runtime.dump_hierarchy()
+    # A window the user brings up later does not pull AuA away from its own.
+    runtime.select_window("ideas")
+    runtime.dump_hierarchy()
+    host.main[PID] = fresh
+    assert "Second" in runtime.dump_hierarchy()
+    assert runtime.select_window("projects") == "Projects in Finder"
+
+
+def test_app_lists_mark_what_agents_may_not_drive(runtime) -> None:
+    rows = {row["name"]: row for row in runtime.list_apps()["apps"]}
+    assert rows["Notes"]["windows"] == ["Budget – Notes", "Ideas"]
+    assert rows["Terminal"] == {
+        "name": "Terminal", "app": "com.apple.Terminal", "running": True, "allowed": False,
+    }
+
+
+# -- through the engine --------------------------------------------------------------------
+
+
+@pytest.fixture
+def engine(host, mac, tmp_path, monkeypatch):  # noqa: F811
+    config = _config(tmp_path, app=APP_ID)
+    adapter = _adapter(tmp_path, mac)
+    monkeypatch.setattr(adapter, "_reads_directly", True)
+    engine = Engine(config, platform=adapter)
+    yield engine
+    engine.close()
+
+
+def test_a_menu_command_returns_the_settled_screen_without_a_picture(engine, host, mac) -> None:  # noqa: F811
+    host.new.then = lambda: host.go.values.update(AXTitle="Changed")
+    result = engine.menu("File > New Note")
+    assert result.ok and result.detail == "File > New Note (cmd+n)"
+    assert any(el.text == "Changed" for el in result.observation.elements)
+    assert result.observation.meta.raw_image is None
+    assert not mac.argv_of("screencapture") and not mac.argv_of("peekaboo", "see")
+    assert host.new.presses == 1
+
+
+def test_steps_run_in_one_call_and_stop_where_one_fails(engine, host) -> None:
+    steps = "\n".join([
+        "name: demo", "steps:", "  - open_link: notes", "  - menu: File > New Note",
+        "  - key: save", "  - window: ideas", "  - assert_visible: Second",
+        "  - menu: Notes > Quit Notes", "  - key: undo",
+    ])
+    result = engine.flow_run(yaml=steps)
+    assert result["ok"] is False and result["step_index"] == 5
+    assert result["code"] == "destructive_step"
+    assert [step["index"] for step in result["steps_run"]] == [0, 1, 2, 3, 4]
+    assert host.quit.presses == 0
+
+
+def test_flow_keys_name_every_shared_command() -> None:
+    assert set(COMMANDS) - {"quit"} == flows._DESKTOP_FLOW_KEY_NAMES

@@ -639,7 +639,7 @@ def step_display(step: RouteStep) -> str:
         return f"{kind} [unlabeled]"
     if kind == "input":
         return "input '<filled>'" + (" + send" if step.submit else "")
-    if kind in ("key", "scroll-to", "wait-for", "assert-visible", "screenshot"):
+    if kind in ("key", "scroll-to", "wait-for", "assert-visible", "screenshot", "menu", "app-window"):
         return f"{kind} '{step.arg}'"
     if kind == "assert":
         selector = (

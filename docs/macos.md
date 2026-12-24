@@ -1,7 +1,8 @@
 # Mac apps (`--platform macos`)
 
-AuA uses [Peekaboo](https://github.com/openclaw/Peekaboo) locally to read a window through
-macOS Accessibility. Named taps use an exact control and a fresh window snapshot. AuA
+AuA reads windows, presses controls and runs menu commands through macOS Accessibility. It uses
+[Peekaboo](https://github.com/openclaw/Peekaboo) locally for typed text, raw keys and scrolling.
+Named taps use an exact control and a fresh window snapshot. AuA
 stops on missing, ambiguous or disabled controls and does not replay uncertain input.
 
 ## Set up
@@ -26,21 +27,79 @@ AuA HTTP clients cannot inspect permissions or operate the server desktop.
 
 ## Use
 
-There is one target, `mac`. Pin an approved app by bundle ID. To attach without launching or
-activating it, use `session_start(platform="macos", package="com.apple.TextEdit", launch_app=false, goal="Check the document window")`
-in a local MCP session. A missing target fails before reading the frontmost app.
-For separate CLI calls, set the app once in your shell or configuration.
+One short command per intent. AuA picks the way, checks the result and returns the settled
+screen in the same call.
 
 ```bash
-export AUA_PLATFORMS__MACOS__APP=com.apple.TextEdit
-aua --platform macos app launch com.apple.TextEdit     # only if you intend to launch the app
-aua --platform macos analyze
-aua --platform macos tap-and-analyze --rid NewDocumentButton
-aua --platform macos input-and-analyze --rid "First Text View" "Hello"
-aua --platform macos key-and-analyze cmd+o
-aua --platform macos scroll-and-analyze up             # directions follow the finger
-aua --platform macos app stop com.apple.TextEdit
+alias mac='aua --platform macos'
+mac open-and-analyze tele                      # an app, by any part of its name
+mac open-and-analyze ~/Downloads               # a folder in Finder, or in an open file window
+mac open-and-analyze ~/Downloads/a.png         # shows the file in Finder, does not open it
+mac open-and-analyze example.com               # a web address in the browser
+mac open-and-analyze settings:displays         # opens the pane, and AuA stops there
+mac menu-and-analyze "File > Export…"          # a menu command, by path or one unique name
+mac menu-and-analyze --find export             # search the menus and run nothing
+mac key-and-analyze new-tab                    # a shortcut by meaning
+mac app list                                   # running apps and their windows
+mac app window "Budget"                        # work in that window from now on
+mac tap-and-analyze --text Continue
+mac input-and-analyze --rid "First Text View" "Hello"
 ```
+
+MCP has the same as `open_link_and_analyze`, `menu_and_analyze`, `menu_find`, `key_and_analyze`,
+`app_list` and `app_window_and_analyze`.
+
+The app you open stays the target while the warm helper runs. To pin one for every call, set
+`AUA_PLATFORMS__MACOS__APP` or the configuration below, or attach with
+`session_start(platform="macos", package="com.apple.TextEdit", launch_app=false, goal="Check the document window")`.
+AuA never follows whichever app is in front.
+
+### Shortcuts by meaning
+
+`copy`, `cut`, `paste`, `select-all`, `undo`, `redo`, `find`, `find-next`, `new-tab`, `close-tab`,
+`next-tab`, `previous-tab`, `reopen-tab`, `new-window`, `close-window`, `minimize`, `full-screen`,
+`open`, `save`, `print`, `settings`, `go-back`, `go-forward`, `reload`, `zoom-in`, `zoom-out`.
+
+AuA finds the command in the app's own menus, using the names macOS ships in every language, and
+runs that item. It does not send a fixed key: in TextEdit, Cmd+T opens the fonts window, so
+`new-tab` says that the app has no such command. A chord such as `cmd+shift+n` runs the menu item
+that owns it. `back` goes back where the app has a Back command, and presses Escape elsewhere.
+
+### Several steps in one call
+
+```bash
+aua --platform macos flow run --yaml '
+name: new note
+steps:
+  - open_link: textedit
+  - menu: File > New
+  - key: select-all
+  - window: Untitled
+  - assert_visible: Untitled'
+```
+
+The flow stops at the first step that fails, names it and lists what is left.
+
+### Background, front and uncertainty
+
+Presses, menu commands and window changes go through Accessibility and leave the front app alone.
+An app switches off commands that act on its text or window while it is in the background. For
+those AuA waits until nobody has typed or moved the mouse for a second, brings the app forward
+for about a tenth of a second, checks that the right window is active, runs the command and gives
+the front back. The result says so. If the user keeps working, AuA stops with `macos_user_busy`.
+
+Quitting, deleting, sending, paying, emptying the trash and undo in Finder return
+`destructive_step_refused` until you pass `--allow-destructive` (MCP `allow_destructive`). The
+Apple menu is off limits. If an app does not confirm a press, AuA reports `input_unconfirmed`
+and does not repeat it. While a file window is open, shortcuts that would reach the page behind
+it are refused.
+
+### Speed
+
+Reads and presses run inside the warm helper. A read takes about 25 ms there and a tap or menu
+command about a third of a second with its check. Each CLI call adds about 0.3 s to start.
+MCP does not. Reads take no picture unless you pass `--with-image`. Without the `apple` or `web`
+extra, AuA falls back to Peekaboo for everything, which is several times slower.
 
 ```yaml
 # ~/.config/android-ui-analyser/config.yaml
@@ -126,7 +185,9 @@ AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
 | --- | --- |
 | Tree, screenshot, taps, typing, keys, scrolling, clipboard, links | yes |
 | Pick files in an Open window | yes |
-| Launch and quit apps | yes |
+| Find, open, launch and quit apps, choose windows | yes |
+| Menu commands and shortcuts by meaning | yes |
+| Save windows, page text in a browser without the extension | not yet |
 | Install apps, clear app data, grant privacy permissions | no: macOS allows none of these from a script |
 | Logs, screen recording, network control, location, virtual targets | no |
 
@@ -134,7 +195,9 @@ Known limits:
 
 - One scroll step moves the app's own scroll unit: a page in some apps, a tenth of the list in
   others. Check what arrived rather than counting steps.
-- Some apps ignore keyboard shortcuts while they are in the background (TextEdit ignores `cmd+w`).
-  Press the on-screen control instead, such as the window's close button.
+- A browser hides the text of its page from Accessibility. AuA sees tabs, the address and the
+  buttons of the window. Read and fill pages with `--platform chrome` or `--platform web`.
+- With two copies of one browser running, AuA does not open an address, because macOS would pick
+  the copy.
 - Agents never drive terminals or agent apps: Claude, Codex, ChatGPT, Terminal, iTerm, Ghostty,
   cmux and Warp.

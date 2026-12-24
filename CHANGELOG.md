@@ -23,6 +23,21 @@ notes, so you can check for a newer version — and read what changed — withou
   AuA selects them in the background when it can and presses Open only for exactly
   those files.
 - Pin one process of a Mac app with `platforms.macos.app: "PID:1234"`.
+- Go anywhere on a Mac with one command: `aua --platform macos open-and-analyze` takes an
+  app by loose name, a file or folder, a web address or `settings:displays`, and stays in the
+  background.
+- Run Mac menu commands with `menu-and-analyze "File > Export…"`, search them with `--find`,
+  and use shortcuts by meaning with `key-and-analyze new-tab`. AuA reads the real command from
+  the app's own menus, in any language. Quitting, deleting, sending and paying need
+  `--allow-destructive`.
+- List Mac apps and windows with `app list` and work in one window with `app window TITLE`.
+- Flows accept `menu` and `window` steps, and can start by opening their app.
+
+### Changed
+
+- Mac reads and presses now run inside AuA instead of starting a helper each time. A warm read
+  fell from about 1.2 s to 0.4 s and a tap from about 3.4 s to 0.8 s, including the CLI's
+  own start. Reads no longer save a picture unless you pass `--with-image`.
 
 ### Fixed
 

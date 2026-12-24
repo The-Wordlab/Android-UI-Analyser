@@ -578,7 +578,10 @@ def _observe(
             # gesture settled. A second text/pixel wait can see identical rows
             # and incorrectly tell the agent it is looking at the old screen.
             measured = result.ok and scroll_evidence in ("scroll-offset", "scroll-edge")
-            spent_delay = self._spend_stable_delay() if budget is None and not measured else 0
+            pause = budget is None and not measured
+            if not settle and self.platform.settles_by_tree():
+                pause = False  # The caller proved the destination, and a read here is live.
+            spent_delay = self._spend_stable_delay() if pause else 0
             if spent_delay:
                 result.stable_delay_ms = spent_delay
             if measured:
@@ -1273,11 +1276,11 @@ def _confirmed_tree_change(
 
 
 def _await_tree_settled(
-    engine: Engine, before: tuple[str, ...] | None, quiet_s: float, total_s: float,
+    self: Engine, before: tuple[str, ...] | None, quiet_s: float, total_s: float,
 ) -> dict[str, Any]:
     """Settle on the hierarchy alone, where one read costs milliseconds and a picture does not."""
-    runtime = engine.platform.runtime_capability("ui.tree", engine.device)
-    compact = bool(engine.config.device.compressed_hierarchy)
+    runtime = self.platform.runtime_capability("ui.tree", self.device)
+    compact = bool(self.config.device.compressed_hierarchy)
     started = same_since = time.monotonic()
     first: str | None = None
     previous: str | None = None
@@ -1289,9 +1292,9 @@ def _await_tree_settled(
         }
 
     while True:
-        width, height = engine.platform.begin_observation(runtime)
-        raw = engine.platform.dump_tree(runtime, compact=compact)
-        nodes = engine.platform.normalize_tree(
+        width, height = self.platform.begin_observation(runtime)
+        raw = self.platform.dump_tree(runtime, compact=compact)
+        nodes = self.platform.normalize_tree(
             raw, (width, height), geometry=runtime.display_geometry(),
         ).elements
         now = time.monotonic()
@@ -1310,7 +1313,7 @@ def _await_tree_settled(
                 return ready(False, "hierarchy-same")
         if now - started >= total_s:
             return ready(changed, "tree", added=added, timeout=True)
-        engine._job_sleep(0.03)
+        self._job_sleep(0.03)
 
 
 def _await_post_action_ready(

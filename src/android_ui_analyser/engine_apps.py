@@ -1139,7 +1139,7 @@ def app_window(
     with self._acting():
         chosen = directory.select_window(title)
     return self._observe(
-        ActionResult(ok=True, action="app-window", detail=chosen), observe, with_image
+        ActionResult(ok=True, action="app-window", detail=chosen), observe, with_image, settle=False,
     )
 
 

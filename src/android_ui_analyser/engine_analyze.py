@@ -718,7 +718,12 @@ def _attach_visual_identity(
     """
     from .identity import attach_visual_stable_keys, needs_visual_stable_key
 
-    needed = any(needs_visual_stable_key(element) for element in elements)
+    # Where a picture costs more than the whole read, a plain scroll area is not worth one.
+    trees_only = self.platform.settles_by_tree()
+    needed = any(
+        needs_visual_stable_key(element) and (element.clickable or not trees_only)
+        for element in elements
+    )
     if not needed:
         return elements, image, False
     if image is None:
