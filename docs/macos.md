@@ -1,8 +1,8 @@
 # Mac apps (`--platform macos`)
 
-AuA reads windows, presses controls and runs menu commands through macOS Accessibility. It uses
-[Peekaboo](https://github.com/openclaw/Peekaboo) locally for typed text, raw keys and scrolling.
-Named taps use an exact control and a fresh window snapshot. AuA
+AuA reads windows, presses controls, types and runs menu commands through macOS Accessibility. It
+uses [Peekaboo](https://github.com/openclaw/Peekaboo) locally for permission prompts, for some keys
+and wherever the direct way is missing. Named taps use an exact control and a fresh window snapshot. AuA
 stops on missing, ambiguous or disabled controls and does not replay uncertain input.
 
 ## Set up
@@ -31,7 +31,7 @@ One short command per intent. AuA picks the way, checks the result and returns t
 screen in the same call.
 
 ```bash
-alias mac='aua --platform macos'
+alias mac='aua --platform macos --format text'   # the screen as text, no screenshot needed
 mac open-and-analyze tele                      # an app, by any part of its name
 mac open-and-analyze ~/Downloads               # a folder in Finder, or in an open file window
 mac open-and-analyze ~/Downloads/a.png         # shows the file in Finder, does not open it
@@ -50,7 +50,7 @@ mac scroll-and-analyze page-down               # or page-up for earlier rows
 mac read-list --pages 5                        # the text of a long list, no OCR
 ```
 
-MCP has the same as `open_link_and_analyze`, `menu_and_analyze`, `menu_find`, `key_and_analyze`,
+MCP has the same as `do_and_analyze`, `open_link_and_analyze`, `menu_and_analyze`, `menu_find`, `key_and_analyze`,
 `app_list` and `app_window_and_analyze`.
 
 The app you open stays the target while the warm helper runs. To pin one for every call, set
@@ -71,6 +71,30 @@ that owns it. `back` goes back where the app has a Back command, and presses Esc
 
 ### Several steps in one call
 
+`do` takes the steps you already know, in plain words, and returns the last screen:
+
+```bash
+mac do "open calculator" "tap 7" "tap Multiply" "tap 6" "tap Equals" "see 42"
+mac do "type Ada into Name" "turn on Loud" "pick Green in Color" "set Level to 7" "tap Save" "wait Saved"
+```
+
+| Step | What it does |
+| --- | --- |
+| `open X`, `open ADDRESS in PROFILE` | an app, file, folder, address or settings pane |
+| `tap X`, `double-click X`, `right-click X`, `hold X` | press an item; `right-click` leaves its menu open |
+| `type TEXT into FIELD`, `clear FIELD` | replace or empty what is in a field |
+| `turn on X`, `turn off X` | press a switch only if it stands the other way |
+| `pick CHOICE in X`, `set X to VALUE` | a menu of choices; a slider, stepper or field |
+| `menu A > B`, `key K`, `back`, `window T` | menu commands, shortcuts and windows |
+| `wait X`, `wait gone X`, `see X` | up to 15 s for X, or a quick check |
+| `scroll up`, `down`, `top`, `bottom`, `scroll to X` | the largest list or page |
+
+X is a label, `rid:ID` or an `el:` id. All steps are read before the first one runs, and steps that
+delete, send or pay need `--allow-destructive`. It stops at the first step that fails, says why and
+names what was not run.
+
+A saved or longer journey is a flow:
+
 ```bash
 aua --platform macos flow run --yaml '
 name: new note
@@ -90,7 +114,12 @@ Presses, menu commands and window changes go through Accessibility and leave the
 An app switches off commands that act on its text or window while it is in the background. For
 those AuA waits until nobody has typed or moved the mouse for three seconds, brings the app forward
 for about a tenth of a second, checks that the right window is active, runs the command and gives
-the front back. The result says so. If the user keeps working, AuA stops with `macos_user_busy`.
+the front back. The result says so. If the user keeps working, or starts to type or moves the mouse
+during that moment, AuA gives the front back at once and stops with `macos_user_busy`.
+
+Text goes only into the field that was clicked: the cursor must be there, and the text is read back
+afterwards. AuA never types into a password field and never sends a line break as a key, because
+that can send a message.
 
 Quitting, deleting, sending, paying, emptying the trash and undo in Finder return
 `destructive_step_refused` until you pass `--allow-destructive` (MCP `allow_destructive`). The
@@ -100,8 +129,10 @@ it are refused.
 
 ### Speed
 
-Reads and presses run inside the warm helper. A read takes about 25 ms there and a tap or menu
-command about a third of a second with its check. Each CLI call adds about 0.3 s to start.
+Reads, presses and typing run inside the warm helper. A read takes about 20 ms there, typing about
+35 ms, and a tap or menu command about a third of a second with its check. Each CLI call adds about
+0.2 s to start. A picture and text recognition are used only when a large part of the window is not
+explained by its tree, as in a drawing or a map. Ask for them with `analyze --with-ocr`.
 MCP does not, and neither does the native client: `aua-fast open textedit`, `aua-fast menu
 "File > New"` and `aua-fast window "Budget"` talk to the warm helper directly. Reads take no picture unless you pass `--with-image`. Without the `apple` or `web`
 extra, AuA falls back to Peekaboo for everything, which is several times slower.
@@ -142,7 +173,8 @@ off limits by process too.
 stay as they are. Apps differ in what they accept, so AuA tries these in order and remembers
 what worked for each list:
 
-1. the list's own accessibility scrolling, then its scroll bar;
+1. the list's scroll bar, set to an exact place so that no row is skipped, then its own
+   accessibility scrolling;
 2. a wheel gesture addressed to that window of that process, on a spot without a slider, menu or
    other control a wheel could change;
 3. Page Up or Page Down, only when the keyboard focus is in the list or in a text field in its
@@ -166,7 +198,8 @@ so it is still right when older rows load meanwhile.
 tree only, off-screen rows included, so one read is often many screens of a chat. `--pages N`
 also scrolls N screenfuls and joins the rows without repeats. Rows carry the parts the app names,
 such as `sender` and `message`, or else `text`. `breaks` counts places where two pages shared no
-row, so something may be missing between them. MCP has the same tool as `read_list`.
+row, so something may be missing between them. MCP has the same tool as `read_list`. Given the id of
+a browser page, it returns the words of the whole page.
 
 ## Navigation keys
 
@@ -234,7 +267,7 @@ MCP `upload_and_analyze` with `files` does the same. `pick-file` is another name
 - AuA selects the folder and files through Accessibility, in list or column view. The app
   stays in the background.
 - If the window cannot be taken there that way, such as for a hidden folder or in icon view,
-  AuA waits until the user has not typed or moved the mouse for a second. It then brings the
+  AuA waits until the user has not typed or moved the mouse for three seconds. It then brings the
   app to the front for about a second, enters the path in **Go to Folder** and gives the
   front back. The result says so and for how long.
 - AuA compares the selection with the requested files by full path. It presses Open only when
@@ -257,8 +290,8 @@ Then it checks the file on disk. The result says so if the app picked another na
 by adding its own extension.
 
 - An existing file is refused before the window is touched. With the user's approval pass
-  `--allow-destructive`. AuA then confirms "Replace" only for that exact file, and only when the
-  Save window shows the folder's files. Expand a small Save window with the arrow beside the name.
+  `--allow-destructive`. AuA then confirms "Replace" only for that exact file, after it has seen the
+  folder's real path. It unfolds a small Save window for that and folds it again.
 - Any other question from the app returns `macos_save_question` with the screen. Answer it with
   one tap. Nothing is saved until then.
 - `macos_save_unproven` means that AuA could not confirm the folder and did not save.
@@ -321,7 +354,8 @@ Known limits:
 - Chromium browsers show their page to Accessibility only on request. AuA asks when it first reads
   one, and undoes that when the lease ends. A browser that a screen reader has asked already is
   left as it is. For long forms `--platform chrome` or `--platform web` is still the better tool.
-- With two copies of one browser running, AuA does not open an address, because macOS would pick
-  the copy.
+- With two copies of one browser running, a plain `open-and-analyze ADDRESS` stops, because macOS
+  would pick the copy. `--in PROFILE` works: it uses the copy that a person started.
+- An address under a profile opens in a new window of AuA's own, never in one of the user's tabs.
 - Agents never drive terminals or agent apps: Claude, Codex, ChatGPT, Terminal, iTerm, Ghostty,
   cmux and Warp.
