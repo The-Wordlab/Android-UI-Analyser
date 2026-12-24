@@ -223,6 +223,10 @@ class TargetRuntime(ABC):
         """Open a web address in a new window of the browser profile called *profile*."""
         raise DeviceError("browser profiles are unsupported", code="unsupported_capability")
 
+    def adjust(self, element: Element, value: float) -> None:
+        """Set a slider or stepper to *value*, and prove it by reading it back."""
+        raise DeviceError("setting a value is unsupported", code="unsupported_capability")
+
     def page_access_needed(self) -> dict[str, Any] | None:
         """What to record before a browser may show its page here, or None when nothing is due.
 

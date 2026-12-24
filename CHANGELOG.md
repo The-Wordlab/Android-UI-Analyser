@@ -31,7 +31,8 @@ notes, so you can check for a newer version — and read what changed — withou
   A small web form took 342 letters instead of 4,770, and no screenshot is needed.
 - Do several steps in one call with `aua do "tap Edit" "type Ada into Name" "tap Save" "wait Saved"` or
   MCP `do_and_analyze`. All steps are checked first, it stops at the first failure and says what is
-  left, and typed text is never logged. Works on every platform.
+  left, and typed text is never logged. Works on every platform. Steps can also `turn on Loud`,
+  `pick Green in Color` and `set Level to 7`, and each of these is checked afterwards.
 - Read the page in Chrome, Edge, Brave and other Chromium browsers on a Mac without the extension.
   AuA asks the browser for it, and takes that back when the lease ends. Pages scroll in the
   background, and `read-list` returns a whole page, also what is off screen.
@@ -52,6 +53,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Ids of Mac controls no longer change when a text elsewhere in the window does, and a field shows
+  both its name and what is in it.
+- The picture of a Mac dialog no longer contains the window behind it.
 - `read-list` returns every row of a long Mac table, and says `partial: true` when it cannot.
 - Mac commands no longer fail at random with `internal_error: AXIsProcessTrusted` right after the
   helper started.

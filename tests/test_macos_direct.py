@@ -874,3 +874,52 @@ def test_an_address_is_never_sent_to_another_field_or_a_browser_in_use(browsing,
     for address in ("javascript:alert(1)", "file:///etc/hosts", "two words"):
         with pytest.raises(UsageError):
             browsing.device.open_link_in(address, "Home")
+
+
+def test_a_picture_of_a_sheet_leaves_out_the_window_behind_it() -> None:
+    from PIL import Image
+
+    from android_ui_analyser.platforms.macos_reader import WindowRead
+    from android_ui_analyser.platforms.macos_runtime import _sheet_part
+
+    read = WindowRead(PID, None, None, 5, (150.0, 100.0, 100.0, 40.0), "", True)
+    window = (100.0, 50.0, 400.0, 300.0)
+    whole = Image.new("RGB", (800, 600), "white")
+    whole.paste("red", (100, 100, 300, 180))
+    part = _sheet_part(whole, read, window)
+    assert part.size == (200, 80) and part.getcolors() == [(16000, (255, 0, 0))]
+    alone = Image.new("RGB", (200, 80), "red")
+    assert _sheet_part(alone, read, window) is alone
+    assert _sheet_part(Image.new("RGB", (300, 300)), read, window) is None
+
+
+def test_a_slider_takes_a_number_within_its_range_and_nothing_else_does(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    slider = Node("AXSlider", box=(20, 220, 200, 24), AXDescription="Level", AXValue=3.0, AXEnabled=True,
+                  AXMinValue=0.0, AXMaxValue=10.0)
+    host.window.kids.append(slider)
+    found = {el.text: el for el in _elements(runtime, tmp_path, mac)}
+    assert found["Level"].content_desc == "3"
+    runtime.adjust(found["Level"], 7)
+    assert slider.values["AXValue"] == 7 and mac.calls == []
+    found = {el.text: el for el in _elements(runtime, tmp_path, mac)}
+    with pytest.raises(UsageError) as caught:
+        runtime.adjust(found["Level"], 11)
+    assert "from 0 to 10" in caught.value.message and slider.values["AXValue"] == 7
+    with pytest.raises(UsageError):
+        runtime.adjust(found["Continue"], 1)
+
+
+def test_an_id_outlives_a_change_of_words_elsewhere(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    from android_ui_analyser.element_handles import descriptors
+
+    note = Node("AXStaticText", box=(20, 250, 200, 20), AXValue="Ready")
+    host.window.kids.append(note)
+
+    def identity() -> str:
+        elements = _elements(runtime, tmp_path, mac)
+        return next(key for el, key in zip(elements, descriptors(elements), strict=True) if el.text == "Continue")
+
+    before = identity()
+    note.values["AXValue"] = "Hello"
+    runtime._acted()
+    assert identity() == before

@@ -20,7 +20,7 @@ _KINDS = (
     ("combobox", "choice"), ("popupbutton", "choice"), ("spinner", "choice"), ("select", "choice"),
     ("radio", "option"), ("checkbox", "check"), ("switch", "switch"), ("toggle", "switch"),
     ("link", "link"), ("heading", "heading"), ("tab", "tab"),
-    ("row", "row"), ("image", "image"), ("slider", "slider"),
+    ("disclosuretriangle", "fold"), ("row", "row"), ("image", "image"), ("slider", "slider"),
     ("button", "button"),  # also when it is disabled and cannot be pressed
 )
 _NAMELESS = frozenset({"", "group", "button", "image", "generic", "cell", "row"})
@@ -52,7 +52,8 @@ def _state(el: dict[str, Any]) -> str:
     if el.get("indeterminate"):
         words.append("partly on")
     elif el.get("checkable") and el.get("checked") is not None:
-        words.append("on" if el["checked"] else "off")
+        names = ("open", "closed") if _kind(el) == "fold" else ("on", "off")
+        words.append(names[0] if el["checked"] else names[1])
     for key, word in (("selected", "selected"), ("focused", "focus"), ("busy", "busy"),
                       ("pointer_blocked", "covered")):
         if el.get(key):
@@ -160,7 +161,10 @@ def _shown(elements: Sequence[dict[str, Any]]) -> list[tuple[int, dict[str, Any]
                 continue
             if any(words.rstrip(":* ") == name and _beside(box, outer) for name, outer in names):
                 continue  # the caption of a field that says its own name
-            if el.get("source") == "ocr" and any(_covers(outer, box) for outer in published):
+            if el.get("source") == "ocr" and (
+                any(_covers(outer, box) for outer in published)
+                or not any(ch.isalnum() and ch not in "0O" for ch in text)  # drawn dots and lines
+            ):
                 continue  # a second reading of what the app says itself
         kept.append((index, el, text, kind))
     return kept
@@ -195,6 +199,73 @@ def _lines(
         else:
             lines.append((box, [item]))
     return [sorted(members, key=lambda entry: _box(entry[1])[0]) for _, members in lines]
+
+
+def _blocks(
+    elements: Sequence[dict[str, Any]], shown: Sequence[tuple[int, dict[str, Any], str, str | None]]
+) -> list[tuple[int, list[tuple[int, dict[str, Any], str, str | None]]]]:
+    """Lines with their depth. What a list holds follows the list, not whatever stands beside it."""
+    by_id = {el.get("id"): el for el in elements}
+    lists = {id(item[1]) for item in shown if item[3] == "list"}
+
+    def home(el: dict[str, Any]) -> int | None:
+        box, seen = _box(el), set()
+        parent = by_id.get(el.get("parent"))
+        while parent is not None and id(parent) not in seen:
+            seen.add(id(parent))
+            outer = _box(parent)
+            middle = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            # Some adapters guess the parent from the column, so it must really hold the element.
+            if id(parent) in lists and outer[0] <= middle[0] <= outer[2] and outer[1] <= middle[1] <= outer[3]:
+                return id(parent)
+            parent = by_id.get(parent.get("parent"))
+        return None
+
+    held: dict[int | None, list[tuple[int, dict[str, Any], str, str | None]]] = {}
+    for item in shown:
+        held.setdefault(home(item[1]), []).append(item)
+    out: list[tuple[int, list[tuple[int, dict[str, Any], str, str | None]]]] = []
+
+    def add(owner: int | None, depth: int) -> None:
+        for line in _lines(held.pop(owner, [])):
+            single = line[0]
+            nameless = single[3] == "list" and not single[2]
+            inside = id(single[1]) if single[3] == "list" else None
+            if nameless and len(held.get(inside, [])) == 1 and held[inside][0][3] == "list":
+                add(inside, depth)  # a frame around one list is not a second list
+                continue
+            out.append((depth, line))
+            if inside is not None:
+                add(inside, depth + 1)
+
+    add(None, 0)
+    for owner in list(held):
+        add(owner, 0)
+    return out
+
+
+def _in_one_row(
+    shown: Sequence[tuple[int, dict[str, Any], str, str | None]],
+) -> list[tuple[int, dict[str, Any], str, str | None]]:
+    """A table row with its cells as one entry: name, date, size."""
+    rows = [(at, _box(item[1])) for at, item in enumerate(shown) if item[3] == "row"]
+    cells: dict[int, list[tuple[int, str]]] = {}
+    gone = set()
+    for at, item in enumerate(shown):
+        if item[3] not in {None, "field", "image"} or item[1].get("source") == "ocr" or not item[2]:
+            continue
+        box = _box(item[1])
+        for row, outer in rows:
+            # The arrow of a folder stands in its row but is pressed on its own.
+            if _inside(box, outer):
+                gone.add(at)
+                if item[2].casefold() not in shown[row][2].casefold():
+                    cells.setdefault(row, []).append((box[0], item[2]))
+                break
+    return [
+        (item[0], item[1], " | ".join([item[2], *(text for _, text in sorted(cells.get(at, [])))]), item[3])
+        for at, item in enumerate(shown) if at not in gone
+    ]
 
 
 def _phrase(item: tuple[int, dict[str, Any], str, str | None], ids: dict[int, str]) -> str:
@@ -240,8 +311,8 @@ def screen_lines(payload: dict[str, Any], told: Sequence[str] = ()) -> list[str]
     if page is not None:
         frame = [item for item in shown if not _inside(_box(item[1]), page)]
         shown = [item for item in shown if _inside(_box(item[1]), page)]
-    lines = _lines(shown)
-    out += ["  ".join(_phrase(item, ids) for item in line) for line in lines]
+    lines = _blocks(elements, _in_one_row(shown))
+    out += ["  " * depth + "  ".join(_phrase(item, ids) for item in line) for depth, line in lines]
     if frame:
         out += _browser_lines(frame, ids)
     if not lines:

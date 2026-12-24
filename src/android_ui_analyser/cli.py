@@ -4175,8 +4175,8 @@ def do_cmd(
     """Do several steps in one call and get the last screen back.
 
     `aua do "open textedit" "menu File > New" "type Hello" "wait Hello"`. Steps: open, tap, hold,
-    type TEXT [into FIELD], clear, key, back, menu, window, wait, wait gone, see, scroll
-    up|down|top|bottom and scroll to. It stops at the first step that fails and says which.
+    type TEXT [into FIELD], clear, turn on|off, pick CHOICE in X, set X to VALUE, key, back, menu,
+    window, wait, wait gone, see, scroll up|down|top|bottom and scroll to. It stops at the first step that fails and says which.
     """
     def go(engine: Engine, fmt: OutputFormat) -> None:
         result = _route(

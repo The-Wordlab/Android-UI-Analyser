@@ -29,6 +29,9 @@ from conftest import FakeDevice, make_config
     ("wait gone Loading", QuickStep("wait gone", "Loading")),
     ("scroll to Billing", QuickStep("scroll to", "Billing")),
     ("scroll bottom", QuickStep("scroll", "bottom")),
+    ("turn off Loud music", QuickStep("turn off", "Loud music")),
+    ("pick Dark green in Color", QuickStep("pick", "Dark green", "Color")),
+    ("set Level to 7", QuickStep("set", "7", "Level")),
     ("open example.com/a in Work", QuickStep("open", "example.com/a", "Work")),
     ("open Notes in Colour", QuickStep("open", "Notes in Colour")),
     ("open settings:displays", QuickStep("open", "settings:displays")),
@@ -131,3 +134,29 @@ def test_wait_and_see_check_the_screen(engine: Any, monkeypatch) -> None:
 def test_what_is_typed_never_reaches_the_journal(cmd: str) -> None:
     kept = json.dumps(journal.redact_args({"steps": ["type hunter2 into Password"]}, cmd=cmd))
     assert "hunter2" not in kept
+
+
+def test_a_switch_is_pressed_only_when_it_stands_the_other_way(engine: Any, monkeypatch) -> None:
+    state = {"on": False}
+    kind = type(engine)
+
+    def look(self: Engine, **how: Any) -> Element:
+        return _element(5, "CheckBox", "Loud").model_copy(update={"checkable": True, "checked": state["on"]})
+
+    def press(self: Engine, *args: Any, **kwargs: Any) -> ActionResult:
+        engine.calls.append(("tap", args))
+        state["on"] = not state["on"]
+        return ActionResult(ok=True, action="tap")
+
+    monkeypatch.setattr(kind, "resolve_selector", look)
+    monkeypatch.setattr(kind, "tap", press)
+    assert engine.do_steps(["turn on Loud", "turn on Loud"]).ok and state["on"] and len(engine.calls) == 1
+    assert engine.do_steps(["turn off Loud"]).ok and not state["on"]
+    monkeypatch.setattr(kind, "resolve_selector", lambda self, **how: _element(3, "Button", "New"))
+    assert "is not a switch" in engine.do_steps(["turn on New"]).detail
+
+
+def test_a_choice_that_deletes_needs_permission_and_a_set_value_is_not_repeated(engine: Any) -> None:
+    with pytest.raises(UsageError):
+        engine.do_steps(["pick Delete all in Actions"])
+    assert str(parse_quick_step("set PIN to 1234")) == "set PIN to …"

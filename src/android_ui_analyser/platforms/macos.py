@@ -55,6 +55,7 @@ class MacPlatform(PlatformAdapter):
             "app.links",
             "app.menu",
             "device.clipboard",
+            "ui.adjust",
             "ui.files",
             "ui.save_file",
             "ui.input",

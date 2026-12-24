@@ -26,10 +26,15 @@ TREE_FORMAT = "aua-macos-ax/1"
 SCROLL_ROLES = frozenset(
     {"AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser", "AXWebArea"}
 )
-_TOGGLE_ROLES = frozenset({"AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle"})
+_TOGGLE_ROLES = frozenset(
+    {"AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle", "AXDisclosureTriangle"}
+)
+_FIELDS = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"})
+_HOLDS_VALUE = frozenset({"AXPopUpButton", "AXSlider", "AXIncrementor", "AXStepper", "AXMenuButton"})
+_BAR_PARTS = frozenset({"AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"})
 # Window chrome whose only text is a number: rulers and scroll bar positions.
 CHROME_ROLES = frozenset(
-    {"AXWindow", "AXRuler", "AXRulerMarker", "AXScrollBar", "AXValueIndicator"}
+    {"AXWindow", "AXRuler", "AXRulerMarker", "AXScrollBar", "AXValueIndicator", "AXSplitter"}
 )
 
 
@@ -229,6 +234,7 @@ def public_node(node: dict[str, Any]) -> dict[str, Any]:
         return node
     # Strip values, free text and computed identifiers before building a cacheable tree.
     return {
+        **({"depth": node["depth"]} if "depth" in node else {}),
         "ax_role": "AXSecureTextField",
         "bounds": node.get("bounds"),
         "label": "Secure field",
@@ -271,7 +277,7 @@ def _element(
     """One projection shared by display and exact target resolution."""
     node = public_node(node)
     ax_role = str(node.get("ax_role") or "")
-    if ax_role in CHROME_ROLES:
+    if ax_role in CHROME_ROLES or node.get("ax_subrole") in _BAR_PARTS:
         return None
     role_description = _text(node.get("role_description"))
     label = _text(node.get("label"))
@@ -290,6 +296,11 @@ def _element(
     text = label or (None if toggle else value)
     if ax_role == "AXWebArea" and text is None:
         text = "page"  # keeps the page's place known when it has no title
+    if ax_role in _FIELDS and label is not None:
+        # What is in the field, and what the field is called.
+        text, description = value if value != label else None, label
+    elif ax_role in _HOLDS_VALUE and label is not None and value not in (None, label):
+        description = value
     if text is None and description is None and not actionable and not scrollable:
         return None
     if description is None and text is None and actionable:
@@ -368,7 +379,9 @@ def normalize(
     names = Counter(name for node in nodes if (name := _scroll_binding(node)) is not None)
     # The element beside the frame the app reported for it.
     collected: list[tuple[Element, Bounds]] = []
-    for node in nodes:
+    known = _known_owners(nodes)
+    places: list[int] = []
+    for place, node in enumerate(nodes):
         native = native_rect(node)
         bounds = canonical_bounds(node, geometry)
         if native is None or bounds is None:
@@ -385,16 +398,30 @@ def normalize(
             if frame != bounds:
                 item = item.model_copy(update={"clipped": True})
             collected.append((item, frame))
-    collected.sort(key=lambda pair: (pair[0].bounds[1], pair[0].bounds[0]))
+            places.append(place)
+    order = sorted(range(len(collected)), key=lambda at: (
+        collected[at][0].bounds[1], collected[at][0].bounds[0]
+    ))
     numbered = [
-        (element.model_copy(update={"id": index}), frame)
-        for index, (element, frame) in enumerate(collected)
+        (collected[at][0].model_copy(update={"id": index}), collected[at][1])
+        for index, at in enumerate(order)
     ]
     containers = [(element, frame) for element, frame in numbered if element.scrollable]
+    number_of = {places[at]: index for index, at in enumerate(order)}
+
+    def owner(index: int) -> int | None:
+        element, frame = numbered[index]
+        if known is None:
+            return _scroll_parent(element, frame, containers)
+        above = known[places[order[index]]]
+        while above is not None and above not in number_of:
+            above = known[above]
+        return None if above is None else number_of[above]
+
     elements = attach_stable_keys(
         [
-            element.model_copy(update={"parent": _scroll_parent(element, frame, containers)})
-            for element, frame in numbered
+            element.model_copy(update={"parent": owner(index)})
+            for index, (element, _) in enumerate(numbered)
         ]
     )
     window_id = tree.get("window_id")
@@ -403,6 +430,21 @@ def normalize(
         app_id=_text(tree.get("app_id")),
         surface_id=f"{window}:{window_id}" if isinstance(window_id, int) else None,
     )
+
+
+def _known_owners(nodes: Sequence[dict[str, Any]]) -> list[int | None] | None:
+    """The scroll container each node really stands in, when the reader kept the tree's depth."""
+    if not nodes or not all(isinstance(node.get("depth"), int) for node in nodes):
+        return None
+    owners: list[int | None] = []
+    open_containers: list[tuple[int, int]] = []  # depth and place
+    for place, node in enumerate(nodes):
+        while open_containers and open_containers[-1][0] >= node["depth"]:
+            open_containers.pop()
+        owners.append(open_containers[-1][1] if open_containers else None)
+        if node.get("ax_role") in SCROLL_ROLES:
+            open_containers.append((node["depth"], place))
+    return owners
 
 
 def _area(bounds: Bounds) -> int:

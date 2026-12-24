@@ -110,6 +110,34 @@ def test_a_browser_shows_its_page_first_and_its_tabs_as_a_number() -> None:
     ]
 
 
+def test_what_a_list_holds_follows_it_and_a_row_is_one_line() -> None:
+    side = el("aaaa1111", "Outline", (0, 0, 100, 200), "Places", scrollable=True)
+    frame = el("bbbb2222", "ScrollArea", (100, 0, 400, 200), None, scrollable=True)
+    files = {**el("cccc3333", "Table", (100, 0, 400, 200), "Files", scrollable=True), "parent": frame["id"]}
+
+    def row(ident: str, y: int, name: str, home: dict[str, Any], *cells: str) -> list[dict[str, Any]]:
+        x = home["bounds"][0]
+        return [
+            {**el(ident, "Row", (x, y, x + 100, y + 20), name, clickable=True), "parent": home["id"]},
+            *({**el(ident[::-1], "TextField", (x + 10 + 30 * at, y + 2, x + 35 + 30 * at, y + 18), cell),
+               "parent": home["id"]} for at, cell in enumerate((name, *cells))),
+        ]
+
+    text = render_text(screen(
+        side, frame, files, *row("dddd4441", 10, "Desktop", side), *row("eeee5551", 40, "Music", side),
+        *row("ffff6661", 11, "a.txt", files, "Today", "4 bytes"), *row("99990001", 41, "b.txt", files, "Monday"),
+        el("88887771", "ocr", (5, 180, 25, 190), "000", source="ocr"),
+    )) or ""
+    assert text.splitlines()[1:] == [
+        "[list] Places scrolls el:aaaa111",
+        "  [row] Desktop el:dddd444",
+        "  [row] Music el:eeee555",
+        "[list] Files scrolls el:cccc333",
+        "  [row] a.txt | Today | 4 bytes el:ffff666",
+        "  [row] b.txt | Monday el:9999000",
+    ]
+
+
 def test_found_menu_commands_are_listed() -> None:
     text = render_text({"ok": True, "action": "menu-find", "count": 2, "items": [
         {"path": "File > New", "key": "cmd+n", "enabled": True}, {"path": "Edit > Cut", "enabled": False}]})

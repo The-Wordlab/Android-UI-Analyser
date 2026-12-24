@@ -32,7 +32,8 @@ _MOST = 25
 _HELP = (
     "Steps: open X [in PROFILE] · tap X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
     "menu A > B · window T · wait X · wait gone X · see X · scroll up|down|top|bottom · "
-    "scroll to X. X is a label, rid:ID or an el: id."
+    "scroll to X · turn on|off X · pick CHOICE in X · set X to VALUE. "
+    "X is a label, rid:ID or an el: id."
 )
 
 
@@ -46,6 +47,10 @@ class QuickStep:
         # What is typed can be private and never belongs in a report.
         if self.verb == "type":
             return "type …" + (f" into {self.into}" if self.into else "")
+        if self.verb == "set":
+            return f"set {self.into} to …"
+        if self.into:
+            return f"{self.verb} {self.what} in {self.into}"
         return f"{self.verb} {self.what}".strip()
 
 
@@ -73,6 +78,14 @@ def parse_quick_step(line: str) -> QuickStep:
         return QuickStep("type", text, _plain(field)) if found and text else QuickStep("type", rest)
     if verb == "open" and (inside := re.fullmatch(r"(\S+[.:/]\S+)\s+in\s+(.+)", rest)):
         return QuickStep("open", inside[1], _plain(inside[2]))
+    if verb == "turn" and (switch := re.fullmatch(r"(on|off)\s+(.+)", rest, re.IGNORECASE)):
+        return QuickStep(f"turn {switch[1].casefold()}", _plain(switch[2]))
+    if verb in {"pick", "choose", "select"} and " in " in rest:
+        choice, _, control = rest.rpartition(" in ")
+        if choice.strip() and control.strip():
+            return QuickStep("pick", _plain(choice), _plain(control))
+    if verb == "set" and (change := re.fullmatch(r"(.+?)\s+to\s+(.+)", rest, re.DOTALL)):
+        return QuickStep("set", _plain(change[2]), _plain(change[1]))
     if verb == "wait" and rest.casefold().startswith("gone "):
         return QuickStep("wait gone", _plain(rest[5:]))
     if verb == "scroll":
@@ -136,6 +149,52 @@ def _type_here(self: Engine, text: str) -> None:
     self.input_text(fields[0].published_id, text, observe=False)
 
 
+def _look(self: Engine, name: str) -> Element:
+    how = _named(name)
+    if "element_id" in how:
+        return self._resolve_action_key(how["element_id"])
+    return self.resolve_selector(**how["selector"], prefer_clickable=True)
+
+
+def _switch(self: Engine, name: str, wanted: bool) -> None:
+    """Bring a switch into one state. Pressing it blindly could turn it the wrong way."""
+    seen = _until_found(lambda: _look(self, name))
+    if seen.checked is None:
+        raise UsageError(f"{name!r} is not a switch or a check box", hint=f'Use "tap {name}".')
+    if seen.checked is wanted:
+        return
+    self.tap(seen.published_id, observe=False)
+    end = time.monotonic() + 2.0
+    while _look(self, name).checked is not wanted:
+        if time.monotonic() >= end:
+            raise UsageError(f"{name!r} did not turn {'on' if wanted else 'off'}", code="no_change")
+        time.sleep(0.1)
+
+
+def _pick(self: Engine, choice: str, control: str) -> None:
+    if self.platform.supports("ui.select"):
+        _until_found(lambda: self.select_option(label=choice, **_named(control), observe=False))
+        return
+    _until_found(lambda: self.tap(**_named(control), observe=False))
+    _until_found(lambda: self.tap(**_named(choice), observe=False))
+
+
+def _set(self: Engine, control: str, value: str) -> None:
+    """Give a field its text, or a slider its number."""
+    how = _field(self, control)
+    if "element_id" not in how:
+        # No field of that name is there. It is a slider, or it is still coming up.
+        seen = _until_found(lambda: _look(self, control))
+        if not _is_field(seen):
+            if not self.platform.supports("ui.adjust") or not re.fullmatch(r"-?\d+(\.\d+)?", value):
+                raise UsageError(f"{control!r} takes no value", hint=f'Use "pick CHOICE in {control}".')
+            with self._acting("adjust"):
+                self.platform.runtime_capability("ui.adjust", self.device).adjust(seen, float(value))
+            return
+        how = {"element_id": seen.published_id}
+    self.input_text(text=value, **how, observe=False)
+
+
 def _wait_gone(self: Engine, what: str) -> None:
     by = "id" if what.startswith("rid:") else "text"
     end = time.monotonic() + _WAIT_MS / 1000
@@ -161,6 +220,12 @@ def _run(self: Engine, step: QuickStep, *, allow_destructive: bool) -> None:
             _type_here(self, what)
     elif verb == "clear":
         _until_found(lambda: self.clear(**_field(self, what), observe=False))
+    elif verb in {"turn on", "turn off"}:
+        _switch(self, what, verb == "turn on")
+    elif verb == "pick":
+        _pick(self, what, step.into)
+    elif verb == "set":
+        _set(self, step.into, what)
     elif verb == "key":
         self.key(what, observe=False)
     elif verb == "menu":
@@ -207,7 +272,7 @@ def do_steps(
     lexicon = self.config.memory.destructive_labels
     for number, step in enumerate(plan, 1):
         label = RouteStep(kind="tap", label=step.what)
-        if step.verb in {"tap", "hold"} and not allow_destructive and is_destructive_step(label, lexicon):
+        if step.verb in {"tap", "hold", "pick"} and not allow_destructive and is_destructive_step(label, lexicon):
             raise UsageError(
                 f"step {number} ({step}) can delete, send or pay, so it needs explicit permission",
                 code="destructive_step_refused",

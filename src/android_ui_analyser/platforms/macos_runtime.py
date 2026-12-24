@@ -201,6 +201,22 @@ def _shows_pages_on_request(bundle_id: str) -> bool:
     return bundle_id.casefold().startswith(_CHROMIUM)
 
 
+def _sheet_part(image: Any, read: WindowRead, window: Any) -> Any:
+    """The sheet alone. macOS pictures a sheet together with the window it hangs on."""
+    x, y, width, height = read.rect
+    if abs(image.width * height - image.height * width) <= 0.02 * image.width * height:
+        return image
+    if window is None or window[2] <= 0:
+        return None
+    scale = image.width / window[2]
+    if abs(image.height - window[3] * scale) > 4 * scale:
+        return None  # Neither the sheet nor its window, so nothing in it can be placed.
+    left, top = (x - window[0]) * scale, (y - window[1]) * scale
+    return image.crop(
+        (round(left), round(top), round(left + width * scale), round(top + height * scale))
+    )
+
+
 def _edges(window: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
     x, y, width, height = window
     return (x, y, x + width, y + height)
@@ -525,8 +541,11 @@ class MacRuntime(TargetRuntime):
         from PIL import Image
 
         size = observed.geometry.canonical_size
-        with Image.open(io.BytesIO(png)) as image:
-            if image.size != size:
+        with Image.open(io.BytesIO(png)) as whole:
+            image = _sheet_part(whole, read, host.box(read.window)) if read.sheet else whole
+            if image is None:
+                return b""
+            if image.size != size or read.sheet:
                 # Retina pictures hold several pixels per point. Coordinates count points.
                 output = io.BytesIO()
                 image.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(output, "PNG")
@@ -879,6 +898,22 @@ class MacRuntime(TargetRuntime):
                 hint="No input was sent. Choose an enabled control from a fresh observation.",
             )
         return node
+
+    def adjust(self, element: Element, value: float) -> None:
+        observed = self._gesture_frame()
+        node = self._resolved(observed, element)
+        if observed.direct is None or node.get("ax_role") not in {"AXSlider", "AXIncrementor", "AXStepper"}:
+            raise UsageError("only a slider or a stepper takes a number", code="unsafe_action_target")
+        host, ref = self._host(), observed.direct.refs[str(node["id"])]
+        low, high = host.get(ref, "AXMinValue"), host.get(ref, "AXMaxValue")
+        if (low is not None and value < low) or (high is not None and value > high):
+            raise UsageError(f"{element.text or 'this control'} goes from {low:g} to {high:g}")
+        self._acted()
+        host.set(ref, "AXValue", value)
+        if not until(lambda: abs(float(host.get(ref, "AXValue") or 0) - value) < 0.51, 1.0):
+            raise DeviceError(
+                f"It stands at {host.get(ref, 'AXValue')}, not {value:g}.", code="no_change"
+            )
 
     def _press_direct(self, observed: _Observation, node: dict[str, Any]) -> bool:
         """Act on the observed element itself. False when it takes no such action."""

@@ -3261,7 +3261,7 @@ def _tool_definitions() -> list[types.Tool]:
             description="Do several steps in one call and get the last screen. Steps are plain "
             "words: open X, tap X, hold X, type TEXT into FIELD, clear FIELD, key K, back, "
             "menu A > B, window T, wait X, wait gone X, see X, scroll up|down|top|bottom, "
-            "scroll to X. Stops at the first step that fails and names what is left.",
+            "scroll to X, turn on|off X, pick CHOICE in X, set X to VALUE. Stops at the first step that fails and names what is left.",
             inputSchema={
                 "type": "object",
                 "properties": {
