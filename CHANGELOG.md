@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-24
+
 ### Added
 
 - Upload files on the web with `aua upload-and-analyze --text "Add photo" /abs/a.png`
@@ -3028,5 +3030,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.67.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.67.1
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.68.0...HEAD
 [0.68.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.68.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.69.0

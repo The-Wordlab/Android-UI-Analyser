@@ -153,11 +153,11 @@ before 0.48.0 that were never uploaded to PyPI:
 
 ```bash
 uvx --python '>=3.11,<3.13' --from \
-  'android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.68.0' \
+  'android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.69.0' \
   aua --version
 ```
 
-Replace `v0.68.0` with the release you want. The
+Replace `v0.69.0` with the release you want. The
 [latest GitHub Release](https://github.com/The-Wordlab/Android-UI-Analyser/releases/latest) shows
 the current tag and its release notes.
 
@@ -377,7 +377,7 @@ Pin a clone-based install to a release instead of tracking `main`:
 
 ```bash
 git fetch --tags
-git checkout v0.68.0
+git checkout v0.69.0
 ./install.sh
 ```
 
@@ -2013,7 +2013,7 @@ browser. For a dedicated Chromium browser, [install the matching build](docs/web
         "--python",
         ">=3.11,<3.13",
         "--from",
-        "android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.68.0",
+        "android-ui-analyser[apple,rapidocr,audio,web] @ git+https://github.com/The-Wordlab/Android-UI-Analyser.git@v0.69.0",
         "aua",
         "mcp"
       ]
