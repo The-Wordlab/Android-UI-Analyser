@@ -187,6 +187,14 @@ class TargetRuntime(ABC):
         """
         raise DeviceError("container scrolling is unsupported", code="unsupported_capability")
 
+    def mouse_click(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        """Click a named button with pointer events instead of its accessibility action.
+
+        Optional ``ui.mouse_click`` contract, for targets where a control can accept its action
+        and ignore it. Only ever at the caller's request: the first press may have worked.
+        """
+        raise DeviceError("mouse clicks are unsupported", code="unsupported_capability")
+
     def list_rows(self, box: Bounds) -> list[ListRow]:
         """Every row the container at *box* reports, in reading order, off-screen ones included.
 

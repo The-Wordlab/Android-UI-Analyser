@@ -260,6 +260,16 @@ class PlatformAdapter(ABC):
 
         return [target.model] if target.model else []
 
+    def ignored_tap_hint(self, *, mouse: bool) -> str | None:
+        """What to say when a tap was accepted and the screen stayed the same.
+
+        None, the default, leaves the general stale-read caution as the only word on it. Answer
+        only where the readback is a fresh, complete frame and a control can accept a press and
+        ignore it.
+        """
+
+        return None
+
     def lease_conflict_hint(self) -> str | None:
         """Optional platform-specific recovery advice when no eligible target is free."""
 

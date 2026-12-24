@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 
 from android_ui_analyser.config import Config
 from android_ui_analyser.engine import Engine
+from android_ui_analyser.platforms import macos_events
 from android_ui_analyser.platforms.ios_tools import CommandResult
 from android_ui_analyser.platforms.macos import MacPlatform
 from android_ui_analyser.platforms.macos_runtime import MacRuntime
@@ -41,6 +42,12 @@ UNSUPPORTED = {
 STALE_FOCUS = {
     "code": "INTERACTION_FAILED",
     "message": "Exact focused-element receipt is stale: The focused element role changed.",
+    "mutation_dispatched": False,
+}
+FOCUS_OUTSIDE = {
+    "code": "INVALID_INPUT",
+    "message": "Invalid input: Invalid target: The focused element frame is outside the exact "
+    "target window bounds.",
     "mutation_dispatched": False,
 }
 MAYBE_SENT = {"code": "INTERACTION_FAILED", "message": "Lost the reply", "mutation_dispatched": True}
@@ -74,7 +81,12 @@ class ChatMac:
         self.key_errors: list[dict[str, Any]] = []
         self.scroll_error: dict[str, Any] | None = UNSUPPORTED
         self.wheel_works = True
+        self.gestures: list[dict[str, Any]] = []
         self.wheel_reply: bytes | None = None
+        self.presses: list[str] = []
+        self.press_works = True
+        self.click_works = True
+        self.list_focused = False
         self.page_keys_work = True
         self.focus: dict[str, Any] | None = self.composer_focus()
         self.call_running = False
@@ -101,6 +113,14 @@ class ChatMac:
         self.rows += rows
         self.first_row -= rows
         self.top += rows * ROW
+
+    def focus_list(self) -> None:
+        """Focus on the message list. Peekaboo then reports no focus and refuses every key."""
+        self.list_focused = True
+        self.focus = None
+
+    def jump_to_end(self) -> None:
+        self.top = self.limit
 
     def composer_focus(self) -> dict[str, Any]:
         return {
@@ -148,6 +168,8 @@ class ChatMac:
                  identifier=f"{BODY}.Composer.Field.Inner", is_actionable=True),
             node("elem_13", "AXButton", (right - 45, top + height - COMPOSER, 40, 30), "Send",
                  title="Send", identifier=f"{BODY}.Composer.PostIcon", is_actionable=True),
+            node("elem_30", "AXButton", (right - 60, top + height - 110, 50, 50), "Go to newest",
+                 title="Go to newest", identifier=f"{BODY}.Scroll.CornerButton", is_actionable=True),
             # The folded panel: full size, never drawn unless a call is running.
             node("elem_20", "AXStaticText", (right - 80, top + 12, 60, 16), "End call",
                  value="End call", identifier=f"{CALL}.Caption"),
@@ -191,16 +213,39 @@ class ChatMac:
         if tool == "sw_vers":
             return self._ok(argv, b"27.2\n")
         if tool.startswith("python"):
-            assert Path(argv[2]).name == "macos_wheel.py"
-            request = json.loads(argv[3])
-            self.wheels.append(request)
-            if self.wheel_reply is not None:
-                return self._ok(argv, self.wheel_reply)
-            if self.wheel_works:
-                self.move(-request["dy"])
-            return self._ok(argv, b'{"posted": 5}')
+            assert Path(argv[2]).name == "macos_events.py"
+            return self._ok(argv, self._gesture(json.loads(argv[3])))
         assert tool == "peekaboo", argv
         return self._peekaboo(argv, argv[1:])
+
+    def _gesture(self, request: dict[str, Any]) -> bytes:
+        self.gestures.append(request)
+        if self.wheel_reply is not None:
+            self.wheels += [request] if request["gesture"] == "wheel" else []
+            return self.wheel_reply
+        if request["gesture"] == "wheel":
+            self.wheels.append(request)
+            if self.wheel_works:
+                self.move(-request["dy"])
+        elif request["gesture"] == "click":
+            if self.click_works:
+                self.jump_to_end()
+        else:
+            top = WINDOW[1] + HEADER - self.top
+            frame = [LIST_LEFT, top, WINDOW[2], top + self.rows * ROW]
+            focus = {"role": "AXList", "window_id": WINDOW_ID, "frame": frame}
+            if not self.list_focused:
+                focus = {**focus, "role": (self.focus or {}).get("role", "AXTextArea")}
+            refusal = macos_events.why_not_focused_list(focus, request)
+            if refusal is not None:
+                return json.dumps({"posted": 0, "reason": refusal}).encode()
+            self.keys.append(request["key"])
+            self._page(request["key"])
+        return b'{"posted": 2}'
+
+    def _page(self, key: str) -> None:
+        if self.page_keys_work and key in {"pageup", "pagedown"}:
+            self.move((1 if key == "pagedown" else -1) * self.view * 0.9)
 
     @staticmethod
     def _ok(argv: tuple[str, ...], stdout: bytes) -> CommandResult:
@@ -226,9 +271,15 @@ class ChatMac:
         if command == "press":
             if self.key_errors:
                 return self._error(argv, self.key_errors.pop(0))
+            if self.list_focused:
+                return self._error(argv, FOCUS_OUTSIDE)
             self.keys.append(args[1])
-            if self.page_keys_work and args[1] in {"pageup", "pagedown"}:
-                self.move((1 if args[1] == "pagedown" else -1) * self.view * 0.9)
+            self._page(args[1])
+            return self._data(argv, {})
+        if command == "click":
+            self.presses.append(args[args.index("--on") + 1])
+            if self.press_works and self.presses[-1] == "elem_30":
+                self.jump_to_end()
             return self._data(argv, {})
         assert command == "see", f"unexpected Peekaboo command {args!r}"
         self.sees += 1

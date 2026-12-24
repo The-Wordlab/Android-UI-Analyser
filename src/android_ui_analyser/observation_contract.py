@@ -68,7 +68,9 @@ def build_observation_contract(
         "reason": "this result did not contain an observation",
     }
     if isinstance(data.get("ok"), bool) and "action" in data:
-        contract["action_succeeded"] = data["ok"]
+        # An accepted tap that changed nothing was delivered. Whether it worked is not known.
+        ignored = data["action"] == "tap" and data.get("detail") == "no-change"
+        contract["action_succeeded"] = None if data["ok"] and ignored else data["ok"]
     outcome = data.get("await_outcome")
     unmet = bool(data.get("settled_unmet")) or outcome in {
         "timeout", "settled-unmet", "screen-changed"

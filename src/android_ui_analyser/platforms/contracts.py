@@ -54,6 +54,7 @@ def _spec(
 RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.target_tap": _spec("ui.target_tap", CapabilityScope.RUNTIME, "click_element"),
     "ui.files": _spec("ui.files", CapabilityScope.RUNTIME, "set_files"),
+    "ui.mouse_click": _spec("ui.mouse_click", CapabilityScope.RUNTIME, "mouse_click"),
     "ui.select": _spec("ui.select", CapabilityScope.RUNTIME, "select_option"),
     "ui.scroll_container": _spec(
         "ui.scroll_container", CapabilityScope.RUNTIME, "scroll_container"

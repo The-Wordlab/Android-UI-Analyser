@@ -16,6 +16,8 @@ notes, so you can check for a newer version — and read what changed — withou
 - Read the text of a long list in a Mac app with `aua read-list` or MCP `read_list`. Rows come from
   the accessibility tree, off-screen ones included, without OCR. `--pages N` also scrolls and
   joins the pages without repeats.
+- `tap-and-analyze <id> --mouse` or MCP `mouse: true` clicks a plain button in a Mac window as a mouse
+  would, for one that ignores its accessibility press. The real pointer does not move.
 - Choose the languages Apple Vision reads with `models.apple_vision.languages`. The default,
   `auto`, finds the language of each line.
 
@@ -37,6 +39,10 @@ notes, so you can check for a newer version — and read what changed — withou
   while it scrolls.
 - `key-and-analyze` with Page Up, Page Down, Home or End tries again, at most three times in all,
   when the focus changed before the key was sent. Other keys keep one attempt.
+- The same four keys work while the focus is on a list taller than the window. Before, they failed
+  with "focused element frame is outside the exact target window bounds".
+- A tap that a Mac app accepted and ignored says `detail: no-change` and no longer claims
+  `action_succeeded: true`.
 - Controls that a Mac app keeps in its accessibility tree but does not draw, such as the call bar of
   a chat app, are no longer listed or used to name the screen.
 - Persian and Arabic text is read as such instead of coming out as junk letters, and Mac windows are

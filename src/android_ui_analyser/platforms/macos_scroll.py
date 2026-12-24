@@ -313,6 +313,25 @@ def changes_value_at(point: tuple[float, float], nodes: Sequence[dict[str, Any]]
     )
 
 
+def covered(
+    point: tuple[float, float], button: dict[str, Any], nodes: Sequence[dict[str, Any]]
+) -> bool:
+    """Whether another control, one that does not hold this button, lies at the point too."""
+    own = native_rect(button)
+    x, y = point
+    return own is not None and any(
+        not (
+            rect[0] <= own[0] and rect[1] <= own[1] and rect[2] >= own[2] and rect[3] >= own[3]
+        )
+        for node in nodes
+        if node is not button
+        and node.get("is_actionable")
+        and (rect := native_rect(node)) is not None
+        and rect[0] <= x <= rect[2]
+        and rect[1] <= y <= rect[3]
+    )
+
+
 def wheel_point(panel: Panel, nodes: Sequence[dict[str, Any]]) -> tuple[float, float] | None:
     """A visible point of the container with no control under it that a wheel would change."""
     left, top, right, bottom = panel.visible
@@ -366,6 +385,7 @@ __all__ = [
     "Panel",
     "at_edge",
     "changes_value_at",
+    "covered",
     "list_rows",
     "page_key_reaches",
     "panel_at",

@@ -19,7 +19,7 @@ from . import read_budget
 from .engine_support import _hierarchy_fingerprint, _label, logger
 from .errors import AuaError, JobCancelledError, TargetClosedError
 from .memory import _id_tail
-from .schema import ActionResult, AnalyzeResult, AppContext, Element
+from .schema import ActionResult, AnalyzeResult, AppContext, Element, Source
 from .selectors import app_elements
 
 if TYPE_CHECKING:
@@ -287,6 +287,30 @@ def _destination_confirmed(known_after: str | None, before_known: str | None) ->
     return bool(known_after and before_known and known_after != before_known)
 
 
+def _tap_changed_nothing(
+    before_state: dict[str, Any] | None,
+    obs: AnalyzeResult,
+    ready: dict[str, Any] | None,
+    change: dict[str, Any] | None,
+) -> bool:
+    """Did the app's own tree stay as it was, through the wait and in the final read?
+
+    Recognised pixels are left out of the comparison: a second reading of the same picture can
+    differ by a letter.
+    """
+    if before_state is None or ready is None or ready.get("changed") or ready.get("timeout"):
+        return False
+    if change is not None and (change.get("activity_changed") or change.get("state_changed")):
+        return False
+    known = set(before_state.get("labels") or [])
+    return not any(
+        label not in known
+        for element in obs.elements
+        if element.source is Source.hierarchy
+        and (label := (element.text or element.content_desc or "").strip())
+    )
+
+
 def _post_action_change(
     self: Engine,
     obs: AnalyzeResult,
@@ -518,6 +542,7 @@ def _observe(
     adopt_action: bool = False,
     defer_until: bool = False,
     scroll_evidence: str | None = None,
+    unchanged_hint: str | None = None,
     finalize: bool = True,
 ) -> ActionResult:
     """Attach the post-action screen so callers skip a separate ``analyze`` round-trip.
@@ -810,6 +835,9 @@ def _observe(
                 if not change.get("changed"):
                     change.update(changed=True, detail="Scroll offset changed in the same panel.")
             result.change = change
+            if unchanged_hint and _tap_changed_nothing(before_state, obs, ready, change):
+                result.detail = "no-change"
+                result.hint = unchanged_hint
             if caveat:
                 obs.meta.stale_risk = caveat
                 # Also at the top level of the action result, because a runner reading only the

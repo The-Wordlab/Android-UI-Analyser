@@ -1440,6 +1440,10 @@ def _tool_definitions() -> list[types.Tool]:
                     "id": _ELEMENT_ID_PROP,
                     **_SELECTOR_PROPS,
                     "point": {**_XY_PROP, "items": {"type": "integer", "minimum": 0}},
+                    "mouse": {
+                        "type": "boolean",
+                        "description": "Mac apps: mouse click for a button that ignores a tap.",
+                    },
                     "observe": _OBSERVE_PROP,
                     "with_image": _WITH_IMAGE_PROP,
                 },
@@ -4371,7 +4375,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
             if (
                 not isinstance(point, list) or len(point) != 2
                 or any(type(v) is not int or v < 0 for v in point)
-                or any(k in args for k in ("id", *_SELECTOR_PROPS))
+                or any(k in args for k in ("id", "mouse", *_SELECTOR_PROPS))
             ):
                 raise UsageError("point requires two non-negative integer pixels and no selector")
             return _dump(engine.tap_point(
@@ -4385,6 +4389,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 observe=args.get("observe", True),
                 with_image=img,
                 _await_arrival=await_arrival,
+                mouse=bool(args.get("mouse", False)),
             )
         )
     if name == "set_files":

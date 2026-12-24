@@ -1009,6 +1009,7 @@ def tap(
     selector: dict[str, Any] | None = None,
     observe: bool = True,
     with_image: bool | str | None = None,
+    mouse: bool = False,
     _hierarchy_settle: bool = False,
     _await_arrival: bool = False,
     _before_input: Callable[[Element], None] | None = None,
@@ -1022,7 +1023,7 @@ def tap(
         try:
             return _tap_once(
                 self, element_id, selector, observe, with_image, _hierarchy_settle, _await_arrival,
-                _before_input,
+                _before_input, mouse,
             )
         except InterruptedInputError as exc:
             if can_rebind and isinstance(exc, TargetChangedBeforeInput):
@@ -1059,7 +1060,10 @@ def _tap_once(
     _hierarchy_settle: bool,
     _await_arrival: bool,
     _before_input: Callable[[Element], None] | None = None,
+    mouse: bool = False,
 ) -> ActionResult:
+    # Refuse before the target is looked up, so an unsupported request never becomes a plain tap.
+    clicker = self.platform.runtime_capability("ui.mouse_click", self.device) if mouse else None
     named = self._target(element_id, selector)
     # The label a caller names is often not the node that acts — see `_acting_target`.
     # Resolve that first, then aim, so both corrections apply to the control rather than
@@ -1099,7 +1103,9 @@ def _tap_once(
     ):
         if _before_input:
             _before_input(el)
-        if target_tap:
+        if clicker is not None:
+            cx, cy = clicker.mouse_click(el, cx, cy)
+        elif target_tap:
             runtime = self.platform.runtime_capability("ui.target_tap", self.device)
             cx, cy = runtime.click_element(el, cx, cy)
         else:
@@ -1112,6 +1118,7 @@ def _tap_once(
         observe,
         with_image,
         defer_until=defer,
+        unchanged_hint=self.platform.ignored_tap_hint(mouse=mouse),
     )
 
 

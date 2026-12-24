@@ -3068,6 +3068,11 @@ def tap(
         metavar="X,Y",
         help="Tap this exact coordinate instead of an element (for a canvas or cell-less grid).",
     ),
+    mouse: bool = typer.Option(
+        False,
+        "--mouse",
+        help="Mac apps: click the button as a mouse would, for one that ignores a normal tap.",
+    ),
     observe: bool = typer.Option(
         True,
         "--observe/--no-observe",
@@ -3108,6 +3113,8 @@ def tap(
                     "--point taps a coordinate, so it cannot be combined with a selector",
                     hint="drop the selector, or drop --point and address the element",
                 )
+            if mouse:
+                raise UsageError("--mouse needs a button's id or selector, not --point")
             xy = _parse_point(point)
             if xy is None:
                 raise UsageError(
@@ -3144,6 +3151,7 @@ def tap(
                 selector=selector,
                 observe=observe,
                 with_image=_annotate_arg(with_image),
+                **({"mouse": True} if mouse else {}),
                 **({"_await_arrival": True} if _UNTIL is not None else {}),
             ),
             fmt,

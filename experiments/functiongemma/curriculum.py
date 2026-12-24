@@ -237,6 +237,7 @@ PUBLIC_AUA_ARGUMENTS: dict[str, frozenset[str]] = {
         {
             "id",
             "point",
+            "mouse",
             "rid",
             "text",
             "desc",
@@ -567,7 +568,7 @@ def _validate_aua_call(name: str, arguments: Mapping[str, Any]) -> None:
                 not isinstance(point, list)
                 or len(point) != 2
                 or any(type(value) is not int or value < 0 for value in point)
-                or (selectors | {"bounds", "index", "first"}).intersection(arguments)
+                or (selectors | {"bounds", "index", "first", "mouse"}).intersection(arguments)
             ):
                 raise ValueError("point requires two non-negative integer pixels and no selector")
         elif not selectors.intersection(arguments):

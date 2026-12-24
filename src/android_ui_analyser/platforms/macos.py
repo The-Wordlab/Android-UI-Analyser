@@ -51,6 +51,7 @@ class MacPlatform(PlatformAdapter):
             "ui.files",
             "ui.input",
             "ui.list_rows",
+            "ui.mouse_click",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.scroll_container",
@@ -156,6 +157,18 @@ class MacPlatform(PlatformAdapter):
             return " ".join(box.text for box in boxes)
 
         return BoundedReader(read)
+
+    def ignored_tap_hint(self, *, mouse: bool) -> str:
+        if mouse:
+            return (
+                "The click was sent, but nothing in the window changed so far. Look again before "
+                "you press anything twice."
+            )
+        return (
+            "The app accepted the accessibility press, but nothing in the window changed so far. "
+            "Some controls ignore it. If a second press would do no harm, send a mouse click to "
+            "the same button: `tap-and-analyze <id> --mouse` (MCP: mouse=true)."
+        )
 
     def lease_conflict_hint(self) -> str:
         return (

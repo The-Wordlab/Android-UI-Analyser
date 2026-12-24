@@ -26,7 +26,7 @@ from . import macos_scroll, macos_tree
 from .geometry import DisplayGeometry
 from .ios_tools import png_size
 from .macos_panel import FilePanel, PanelAccess
-from .macos_tools import FOCUS_CHANGED, MacTools, process_id
+from .macos_tools import FOCUS_CHANGED, FOCUS_OUTSIDE, MacTools, process_id
 from .macos_visibility import CaptionReader, drawn_nodes
 from .runtime import ListRow, ScrollStep, TargetRuntime
 
@@ -688,6 +688,51 @@ class MacRuntime(TargetRuntime):
         self._acted()
         return FilePanel(self._panel_access(), pid).choose(files)
 
+    def mouse_click(self, element: Element, x: int, y: int) -> tuple[int, int]:
+        """Click one plain button in the window as the mouse would, without moving the pointer."""
+        observed = self._input_frame()
+        node = macos_tree.resolve_target(
+            observed.elements, element, observed.geometry, system=False, sheet=observed.sheet
+        )
+        rect = macos_tree.native_rect(node) if node is not None else None
+        window = _edges(observed.window)
+        if (
+            node is None
+            or rect is None
+            or node.get("ax_role") != "AXButton"
+            or observed.pid is None
+            or observed.window_id is None
+        ):
+            raise UsageError(
+                "A mouse click needs one enabled, plain button.",
+                code="unsafe_action_target",
+                hint="No input was sent. Tap this control without the mouse option.",
+            )
+        point = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
+        if not (
+            window[0] <= point[0] < window[2] and window[1] <= point[1] < window[3]
+        ) or macos_scroll.covered(point, node, observed.elements):
+            raise UsageError(
+                "The middle of this button is outside the window or under another control.",
+                code="unsafe_action_target",
+                hint="No input was sent. Bring the button into view first.",
+            )
+        self._check_point(observed, *map(round, observed.geometry.to_canonical(point)))
+        self._acted()
+        refusal = self._tools.mouse_click(
+            pid=observed.pid,
+            window_id=observed.window_id,
+            screen=point,
+            window=(point[0] - observed.window[0], point[1] - observed.window[1]),
+        )
+        if refusal is not None:
+            raise DeviceError(
+                f"No mouse click was sent: {refusal}",
+                code="input_not_sent",
+                hint="Look at the window again before you retry.",
+            )
+        return x, y
+
     def _click(self, x: int, y: int, *extra: str) -> None:
         observed = self._input_frame(button=not extra)
         self._check_point(observed, x, y)
@@ -756,7 +801,7 @@ class MacRuntime(TargetRuntime):
                 or observed.pid is None
                 or observed.window_id is None
                 or macos_scroll.changes_value_at(start, observed.elements)
-                or not self._tools.wheel(
+                or self._tools.wheel(
                     pid=observed.pid,
                     window_id=observed.window_id,
                     screen=start,
@@ -764,6 +809,7 @@ class MacRuntime(TargetRuntime):
                     dx=round(dx),
                     dy=round(dy),
                 )
+                is not None
             ):
                 raise
 
@@ -890,7 +936,7 @@ class MacRuntime(TargetRuntime):
             distance = max(40, round(length * min(percent, 90) / 100))
             signed = -distance if direction in ("up", "left") else distance
             self._acted()
-            sent = self._tools.wheel(
+            refusal = self._tools.wheel(
                 pid=observed.pid,
                 window_id=observed.window_id,
                 screen=point,
@@ -898,14 +944,46 @@ class MacRuntime(TargetRuntime):
                 dx=signed if horizontal else 0,
                 dy=0 if horizontal else signed,
             )
-            self._fresh = not sent
-            return sent
-        if horizontal or not macos_scroll.page_key_reaches(
+            self._fresh = refusal is not None
+            return refusal is None
+        if horizontal:
+            return False
+        key = "pagedown" if direction == "up" else "pageup"
+        if macos_scroll.page_key_reaches(
             panel, observed.elements, _edges(observed.window), observed.focus_role, observed.focus
         ):
+            try:
+                self._send(observed, "press", key)
+                return True
+            except InterruptedInputError:
+                raise
+            except DeviceError as exc:
+                if exc.code != FOCUS_OUTSIDE:
+                    raise
+        elif observed.focus_role is not None:
             return False
-        self._send(observed, "press", "pagedown" if direction == "up" else "pageup")
-        return True
+        # Peekaboo reports no focus at all when it is on a list taller than the window. This
+        # list may be the one, and only this list may take the key.
+        return self._key_to_list(observed, key, panel) is None
+
+    def _key_to_list(
+        self, observed: _Observation, key: str, panel: macos_scroll.Panel | None = None
+    ) -> str | None:
+        """Send a navigation key to a list with the focus. Returns why not, or None when sent."""
+        if observed.pid is None or observed.window_id is None:
+            return "the window's process is unknown"
+        self._acted()
+        refusal = self._tools.navigation_key(
+            key,
+            pid=observed.pid,
+            window_id=observed.window_id,
+            visible=_edges(observed.window),
+            focused_list=None
+            if panel is None
+            else {"role": panel.role, "left": panel.frame[0], "right": panel.frame[2]},
+        )
+        self._fresh = refusal is not None
+        return refusal
 
     def _scrolled(
         self, before: _Observation, panel: macos_scroll.Panel, direction: str
@@ -983,6 +1061,11 @@ class MacRuntime(TargetRuntime):
                 # The key may have arrived. A second one would move twice.
                 raise
             except DeviceError as exc:
+                if exc.code == FOCUS_OUTSIDE and chord in NAVIGATION_KEYS:
+                    refusal = self._key_to_list(observed, chord)
+                    if refusal is None:
+                        return
+                    exc.hint = f"No key was sent: {refusal}."
                 if exc.code != FOCUS_CHANGED or not left:
                     raise
                 # Proven unsent. The new focus must still be a place where this key only moves.

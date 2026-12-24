@@ -92,10 +92,28 @@ also scrolls N screenfuls and joins the rows without repeats. Rows carry the par
 such as `sender` and `message`, or else `text`. `breaks` counts places where two pages shared no
 row, so something may be missing between them. MCP has the same tool as `read_list`.
 
+## Navigation keys
+
 `key-and-analyze pageup` (also `pagedown`, `home`, `end`) is prepared again, at most three times
 in all, when macOS proves the focus changed before the key was sent. This happens when someone
 uses the app at the same moment. Every other key keeps its single attempt, and a key that may
 have arrived is never repeated.
+
+Peekaboo refuses every key when the middle of the focused element is outside the window, which is
+usual for a list that reports the frame of its whole content. For the four navigation keys AuA
+then looks at the visible part instead. It reads the focus once more and sends the key only if a
+list that shows in this window still has it. Other keys stay refused: focus a text field first.
+
+## A tap that changed nothing
+
+An id tap uses the control's accessibility press. Some controls accept it and ignore it. When the
+window is the same after the wait, the result says `detail: no-change`, leaves
+`action_succeeded` out and explains the next step. AuA does not press again by itself, because the
+first press may only be slow.
+
+If a second press would do no harm, `tap-and-analyze <id> --mouse` (MCP `mouse: true`) clicks the
+middle of the same button the way a mouse would. The real pointer does not move. It works only for
+an enabled, plain button whose middle is in the window and not under another control.
 
 ## What counts as on the screen
 

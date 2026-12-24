@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from android_ui_analyser.errors import DeviceError, InterruptedInputError
-from android_ui_analyser.platforms import macos_runtime, macos_scroll, macos_wheel
+from android_ui_analyser.platforms import macos_events, macos_runtime, macos_scroll
 from android_ui_analyser.platforms.geometry import DisplayGeometry
 from fake_chat_mac import (
     HEADER,
@@ -341,6 +341,96 @@ def test_a_retry_does_not_reach_a_control_the_key_would_change(tmp_path) -> None
     assert len(mac.sent("press")) == 1 and mac.keys == []
 
 
+# -- focus on the list itself -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["pagedown", "pageup", "home", "end"])
+def test_a_navigation_key_reaches_a_focused_list_taller_than_the_window(tmp_path, key) -> None:
+    mac = ChatMac(top=1500)
+    mac.focus_list()
+    runtime(tmp_path, mac).press(key)
+    assert mac.keys == [key] and len(mac.sent("press")) == 1
+    (gesture,) = mac.gestures
+    assert (gesture["pid"], gesture["window_id"]) == (PID, WINDOW_ID)
+    assert gesture["visible"] == list(EDGES) and gesture["list"] is None
+
+
+@pytest.mark.parametrize("key", ["enter", "space", "cmd+v", "down", "shift+pagedown"])
+def test_no_other_key_takes_that_way(tmp_path, key: str) -> None:
+    mac = ChatMac(top=1500)
+    mac.focus_list()
+    with pytest.raises(DeviceError, match="outside the exact target window") as caught:
+        runtime(tmp_path, mac).press(key)
+    assert caught.value.code == "macos_focus_outside_window"
+    assert mac.keys == [] and mac.gestures == []
+
+
+def test_a_focus_that_left_the_list_gets_no_key(tmp_path) -> None:
+    mac = ChatMac(top=1500)
+    mac.focus_list()
+    peekaboo = mac._peekaboo
+
+    def user_clicks_the_composer(argv, args):
+        reply = peekaboo(argv, args)
+        if args[0] == "press":
+            mac.list_focused = False
+        return reply
+
+    mac._peekaboo = user_clicks_the_composer  # type: ignore[method-assign]
+    with pytest.raises(DeviceError) as caught:
+        runtime(tmp_path, mac).press("pagedown")
+    assert "not in a list" in (caught.value.hint or "") and mac.keys == []
+
+
+def test_a_key_that_may_have_reached_the_list_is_not_repeated(tmp_path) -> None:
+    mac = ChatMac(top=1500)
+    mac.focus_list()
+    mac.wheel_reply = b"killed"
+    with pytest.raises(InterruptedInputError):
+        runtime(tmp_path, mac).press("pagedown")
+    assert len(mac.gestures) == 1
+
+
+def test_scrolling_uses_the_key_only_for_the_list_that_has_the_focus(tmp_path) -> None:
+    mac = ChatMac(top=1500)
+    mac.wheel_works = False
+    mac.focus_list()
+    eng = engine(tmp_path, mac)
+    result = eng.scroll("page-up", pages=2, observe=False)
+    assert result.ok and words(result)["via"] == "page-key" and mac.keys == ["pageup"] * 2
+    assert mac.gestures[-1]["list"] == {"role": "AXList", "left": LIST_LEFT, "right": 800}
+
+    chats = next(el for el in eng.analyze().elements if el.text == "Chats")
+    result = eng.scroll("page-up", from_id=chats.handle, observe=False)
+    assert not result.ok and mac.keys == ["pageup"] * 2
+
+
+def test_what_counts_is_the_visible_part_of_the_focused_list() -> None:
+    window = {"window_id": 7, "visible": [0, 33, 1728, 1117]}
+
+    def refusal(frame, role="AXList", window_id=7, **more) -> str | None:
+        focus = {"role": role, "window_id": window_id, "frame": frame}
+        return macos_events.why_not_focused_list(focus, {**window, **more})
+
+    tall = [456, -3645, 1728, 4635]
+    assert refusal(tall) is None
+    assert refusal([456, 1000, 1728, 9000]) is None  # its middle is far below the window
+    assert "not visible" in refusal([456, 1117, 1728, 9000])
+    assert "another window" in refusal(tall, window_id=8)
+    assert "not in a list" in refusal(tall, role="AXSlider")
+    assert "not in a list" in refusal(tall, role="AXTextArea")
+    assert "focus" in macos_events.why_not_focused_list(None, window)
+    this = {"role": "AXList", "left": 456, "right": 1728}
+    assert refusal(tall, list=this) is None
+    assert "another list" in refusal(tall, list={**this, "right": 456, "left": 0})
+
+
+def test_the_helper_knows_navigation_keys_only() -> None:
+    assert set(macos_events.NAVIGATION_KEYS) == set(macos_runtime.NAVIGATION_KEYS)
+    with pytest.raises(KeyError):
+        macos_events.key_events(None, None, {"key": "return", "pid": 1})
+
+
 # -- reading a list's position ----------------------------------------------------------------
 
 
@@ -407,7 +497,7 @@ def test_a_published_list_is_found_by_the_bounds_it_was_published_with() -> None
 
 @pytest.mark.parametrize("distance", [0, 1, 120, -121, 759, -2000])
 def test_wheel_steps_add_up_to_the_distance(distance: int) -> None:
-    steps = macos_wheel.steps(distance)
+    steps = macos_events.steps(distance)
     assert sum(steps) == distance
     assert all(0 < abs(step) <= 120 and (step > 0) == (distance > 0) for step in steps)
 
@@ -423,33 +513,58 @@ def test_no_wheel_is_posted_without_permission_or_when_the_window_changed(monkey
         def CGEventPostToPid(self, *_args) -> None:  # noqa: N802
             self.posted += 1
 
+        def CGEventSourceCreate(self, _state) -> int:  # noqa: N802
+            return 0
+
     library = Library()
-    request = {"pid": 5, "window_id": 6, "screen": [1, 2], "window": [1, 2], "dx": 0, "dy": 240}
-    monkeypatch.setattr(macos_wheel, "_library", lambda: library)
-    assert macos_wheel.scroll(request)["posted"] == 0
-    library.allowed = True
-    monkeypatch.setattr(macos_wheel, "window_owner", lambda *_: 99)
-    assert macos_wheel.scroll(request) == {"posted": 0, "reason": "the window changed"}
+    point = {"pid": 5, "window_id": 6, "screen": [1, 2], "window": [1, 2], "dx": 0, "dy": 240}
+    monkeypatch.setattr(macos_events, "_library", lambda: library)
+    for name in ("wheel_events", "click_events", "key_events"):
+        monkeypatch.setattr(macos_events, name, lambda *_: [("event", 0)])
+    for gesture in ("wheel", "click", "key"):
+        library.allowed = False
+        request = {**point, "gesture": gesture, "key": "pageup"}
+        assert macos_events.perform(request)["posted"] == 0
+        library.allowed = True
+        monkeypatch.setattr(macos_events, "window_owner", lambda *_: 99)
+        assert macos_events.perform(request) == {"posted": 0, "reason": "the window changed"}
+    # A key also needs the focus to be in the list at that moment.
+    monkeypatch.setattr(macos_events, "window_owner", lambda *_: 5)
+    monkeypatch.setattr(macos_events, "focused_element", lambda *_: None)
+    assert "focus" in macos_events.perform({**point, "gesture": "key", "key": "end"})["reason"]
     assert library.posted == 0
 
     def missing() -> Any:
         raise AttributeError("CGEventSetWindowLocation")
 
-    monkeypatch.setattr(macos_wheel, "_library", missing)
-    assert macos_wheel.scroll(request)["posted"] == 0
+    monkeypatch.setattr(macos_events, "_library", missing)
+    assert macos_events.perform({**point, "gesture": "wheel"})["posted"] == 0
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
 def test_the_event_is_addressed_to_one_process_and_window() -> None:
     """Builds the event and reads it back. Nothing is posted."""
-    library = macos_wheel._library()
-    request = {"pid": 4242, "window_id": 77, "screen": [500, 400], "window": [500, 370]}
-    event = macos_wheel.make_event(library, request, 0, -120)
+    library = macos_events._library()
+    request = {
+        "pid": 4242, "window_id": 77, "screen": [500, 400], "window": [500, 370],
+        "dx": 0, "dy": -120, "key": "pagedown",
+    }
+    source = library.CGEventSourceCreate(1)
+    read = library.CGEventGetIntegerValueField
     try:
-        read = library.CGEventGetIntegerValueField
-        assert read(event, macos_wheel.FIELD_TARGET_PID) == 4242
-        assert read(event, macos_wheel.FIELD_WINDOW) == 77
-        assert read(event, macos_wheel.FIELD_DELTA_Y) == -120
+        (wheel,), click, key = (
+            [event for event, _ in build(library, source, request)]
+            for build in (macos_events.wheel_events, macos_events.click_events, macos_events.key_events)
+        )
+        for event in (wheel, *click, *key):
+            assert read(event, macos_events.FIELD_TARGET_PID) == 4242
+        for event in (wheel, *click):
+            assert read(event, macos_events.FIELD_WINDOW) == 77
+        assert read(wheel, macos_events.FIELD_DELTA_Y) == -120
+        assert [read(event, macos_events.FIELD_CLICK_STATE) for event in click] == [0, 1, 1]
+        assert [read(event, macos_events.FIELD_KEYCODE) for event in key] == [121, 121]
+        for event in (wheel, *click, *key):
+            library.CFRelease(event)
     finally:
-        library.CFRelease(event)
-    assert macos_wheel.window_owner(library, 2**31 - 1) is None
+        library.CFRelease(source)
+    assert macos_events.window_owner(library, 2**31 - 1) is None

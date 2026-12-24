@@ -251,6 +251,12 @@ container in reading order with off-screen ones included, for `read_list`. Both 
 by the Mac adapter. Android, iOS and web keep the verified swipe, and `read_list` returns the
 unsupported-capability error there.
 
+Where a control can accept its accessibility action and ignore it, declare `ui.mouse_click` and
+return a sentence from `ignored_tap_hint(mouse=…)`. `mouse_click(element, x, y)` clicks the same
+named control with pointer events, and only when the caller asks for it. The engine uses the hint
+when a tap left the app's own tree unchanged. It then reports `detail: no-change` and no
+`action_succeeded` claim. It never sends the second press itself.
+
 Explicit point taps resolve `ui.tap_point` and call `runtime.click(x, y)` in screenshot pixels.
 `ui.input` already includes this operation. An adapter that only supports coordinate taps can
 declare `ui.tap_point` independently. With `ui.screenshot` and no `ui.tree`, the shared engine
@@ -268,7 +274,7 @@ Complete structural specifications live in `platforms/contracts.py` and
 
 | Scope | Capability names |
 | --- | --- |
-| Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.scroll_container`, `ui.list_rows`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
+| Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.scroll_container`, `ui.list_rows`, `ui.mouse_click`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
 | Adapter | `ui.screenshot`, `ui.peek`, `app.status`, `app.install`, `device.logs` |
 | Service | `app_database`, `developer_settings`, `device_agent`, `feature_flags`, `microphone`, `network`, `network_profiles`, `point_tap_setup`, `proxy`, `target_supervision`, `virtual_targets`, `webview` |
 
