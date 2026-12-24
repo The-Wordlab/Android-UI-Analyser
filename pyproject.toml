@@ -56,7 +56,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # --- OCR engines ---
-apple = ["pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'"]
+apple = ["pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'", "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'"]
 rapidocr = ["rapidocr-onnxruntime>=1.3", "onnxruntime>=1.17"]
 paddle = ["paddleocr>=2.7", "paddlepaddle>=2.6"]
 tesseract = ["pytesseract>=0.3.10"]

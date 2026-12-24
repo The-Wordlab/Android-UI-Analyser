@@ -1458,7 +1458,8 @@ def _tool_definitions() -> list[types.Tool]:
             description=(
                 "Give the page local files without a native dialog. Target a file input, its label, "
                 "or the button that asks for a file (clicked once). rid also finds a hidden input. "
-                "No target: the page's only file input. Success is not proof of a server upload."
+                "No target: the page's only file input, or on macOS the app's open file window. "
+                "Success is not proof of a server upload."
             ),
             inputSchema={
                 "type": "object",

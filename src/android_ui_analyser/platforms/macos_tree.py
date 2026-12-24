@@ -107,6 +107,35 @@ def public_node(node: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def is_open_panel(nodes: Sequence[dict[str, Any]]) -> bool:
+    return any(node.get("identifier") == "open-panel" for node in nodes)
+
+
+def name_panel_rows(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """In a file window only the whole row can be selected, so publish it under its own name."""
+    if not is_open_panel(nodes):
+        return nodes
+    texts = [
+        (rect, index) for index, node in enumerate(nodes)
+        if node.get("ax_role") in {"AXStaticText", "AXTextField"} and (rect := native_rect(node))
+    ]
+    named = list(nodes)
+    for row, node in enumerate(nodes):
+        rect = native_rect(node) if node.get("ax_role") == "AXRow" else None
+        inside = [
+            (box[0], index) for box, index in texts
+            if rect and rect[0] <= box[0] < rect[2] and rect[1] <= (box[1] + box[3]) / 2 < rect[3]
+        ]
+        if not inside:
+            continue
+        index = min(inside)[1]
+        name = _text(nodes[index].get("value")) or _text(nodes[index].get("label"))
+        if name and nodes[index].get("identifier") != "xSidebarHeader":
+            named[row] = dict(node, label=name, is_actionable=True)
+            named[index] = dict(nodes[index], is_actionable=False)
+    return named
+
+
 def _element(node: dict[str, Any], bounds: Bounds, window: str) -> Element | None:
     """One projection shared by display and exact target resolution."""
     node = public_node(node)

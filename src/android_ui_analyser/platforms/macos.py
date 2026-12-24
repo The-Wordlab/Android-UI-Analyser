@@ -1,7 +1,8 @@
 """Built-in macOS platform: drive any Mac app's window through Peekaboo.
 
 Select it with ``--platform macos``. The single target is this Mac's logged-in session; the app
-under test is ``platforms.macos.app`` (a bundle id or name) or the app bound to the session.
+under test is ``platforms.macos.app`` (a bundle id, name or ``PID:1234``) or the app bound to the
+session.
 Peekaboo needs Screen Recording and Accessibility for the process that runs AuA
 (your terminal or agent host); ``aua --platform macos doctor`` checks both.
 """
@@ -22,7 +23,7 @@ from .geometry import DisplayGeometry
 from .ios_tools import CommandRunner, HostCommandRunner
 from .macos_access import MacAccess, require_local
 from .macos_runtime import MacRuntime
-from .macos_tools import MacTools
+from .macos_tools import MacTools, process_id
 from .registry import register_platform
 from .runtime import TargetRuntime
 from .services import DESKTOP_ACCESS
@@ -43,6 +44,7 @@ class MacPlatform(PlatformAdapter):
             "app.lifecycle",
             "app.links",
             "device.clipboard",
+            "ui.files",
             "ui.input",
             "ui.read_deadline",
             "ui.screenshot",
@@ -62,7 +64,7 @@ class MacPlatform(PlatformAdapter):
         if unknown:
             raise ConfigError(
                 f"platform 'macos' does not accept options: {', '.join(unknown)}",
-                hint="Known options: app (bundle id or name), peekaboo_path (str), "
+                hint="Known options: app (bundle id, name or PID:1234), peekaboo_path (str), "
                 "allow_os_prompts (bool).",
             )
         normalized: dict[str, Any] = {}
@@ -73,6 +75,12 @@ class MacPlatform(PlatformAdapter):
             if not isinstance(value, str) or not value.strip():
                 raise ConfigError(f"platform 'macos' option {key} must be a non-empty string")
             normalized[key] = value.strip()
+        app = normalized.get("app", "")
+        if app.casefold().startswith("pid:"):
+            pid = process_id(app)
+            if pid is None:
+                raise ConfigError("platform 'macos' option app needs a number after PID:, like PID:1234")
+            normalized["app"] = f"PID:{pid}"
         allow = options.get("allow_os_prompts")
         if allow is not None:
             if not isinstance(allow, bool):

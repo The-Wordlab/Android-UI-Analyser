@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -26,6 +27,14 @@ ACCESS_HINT = (
     "Only the user can grant Mac access. Check `aua --platform macos doctor` afterward."
 )
 _INPUT = frozenset({"click", "type", "press", "scroll"})
+# Command-line marks of a browser that a test tool started.
+_AUTOMATION = ("--remote-debugging-pipe", "--headless", "--enable-automation")
+
+
+def process_id(app: str) -> int | None:
+    """The number in ``PID:1234``, which names one process instead of an app."""
+    match = re.fullmatch(r"pid:([1-9]\d*)", app.strip(), re.IGNORECASE)
+    return int(match[1]) if match else None
 
 
 def _installed_helper() -> str | None:
@@ -123,12 +132,17 @@ class MacTools:
             message = error.get("message") if isinstance(error, dict) else None
             code = error.get("code") if isinstance(error, dict) else None
             tag = str(code or "").upper()
+            if tag == "AMBIGUOUS_APP_IDENTIFIER" and "--app" in args:
+                raise self.ambiguous(args[args.index("--app") + 1])
             if "PERMISSION" in tag or "NOT_AUTHORIZED" in tag:
                 raise DeviceError(
                     "Mac access is required.", code="macos_access_required", hint=ACCESS_HINT
                 )
             if command == "see" and (
-                tag in {"STALE_TARGET", "WINDOW_CHANGED", "CAPTURE_RECEIPT_MISMATCH"}
+                tag in {
+                    "STALE_TARGET", "WINDOW_CHANGED", "CAPTURE_RECEIPT_MISMATCH",
+                    "ACCESSIBILITY_INCOMPLETE",
+                }
                 or "window changed" in str(message).casefold()
             ):
                 raise DeviceError(
@@ -147,6 +161,58 @@ class MacTools:
             raise _interrupted()
         return data if isinstance(data, dict) else {}
 
+    def processes(self, app: str) -> list[dict[str, Any]]:
+        """Running apps that ``app`` names by bundle id, name or ``PID:1234``."""
+        listed = self.peekaboo(
+            "app", "list", "--include-background", "--include-hidden", timeout_s=10.0
+        ).get("apps")
+        running = [item for item in listed or [] if isinstance(item, dict) and item.get("pid")]
+        pid, name = process_id(app), app.strip().casefold()
+        if pid is not None:
+            return [item for item in running if item["pid"] == pid]
+        for key in ("bundle_id", "name"):
+            if found := [item for item in running if str(item.get(key) or "").casefold() == name]:
+                return found
+        return []
+
+    def process(self, app: str) -> dict[str, Any]:
+        found = self.processes(app)
+        if len(found) > 1:
+            raise self.ambiguous(app, found)
+        if not found:
+            raise DeviceError(
+                f"no running Mac app matches {app}", code="no_target",
+                hint="Start the app first. A process id changes each time an app starts.",
+            )
+        return found[0]
+
+    def ambiguous(self, app: str, found: list[dict[str, Any]] | None = None) -> DeviceError:
+        """Name the candidates, and tell a person's app from a copy that a test tool started."""
+        found = self.processes(app) if found is None else found
+        pids = [int(item["pid"]) for item in found]
+        automated: set[int] = set()
+        if pids:
+            listed = self.run(
+                "ps", "-ww", "-o", "pid=,command=", "-p", ",".join(map(str, pids)), timeout_s=5.0
+            )
+            for line in listed.text.splitlines():
+                number, _, command = line.strip().partition(" ")
+                if number.isdigit() and any(mark in command for mark in _AUTOMATION):
+                    automated.add(int(number))
+        names = ", ".join(
+            f"PID:{item['pid']} ({item.get('name') or app}"
+            f"{', started by an automation tool' if int(item['pid']) in automated else ''})"
+            for item in found
+        )
+        own = [pid for pid in pids if pid not in automated]
+        pick = own[0] if len(own) == 1 else (pids[0] if pids else 1234)
+        return DeviceError(
+            f"{len(found) or 'several'} running apps match {app}" + (f": {names}" if names else ""),
+            code="macos_app_ambiguous",
+            hint=f"Name one process: AUA_PLATFORMS__MACOS__APP=PID:{pick}, platforms.macos.app: "
+            f'"PID:{pick}", or package="PID:{pick}" in session_start with launch_app=false.',
+        )
+
     def version(self) -> str:
         result = self.run(self.resolve_peekaboo(), "--version", timeout_s=4.0)
         if not result.ok or not result.text.strip():
@@ -160,4 +226,4 @@ class MacTools:
         return result.text.strip() or None
 
 
-__all__ = ["PEEKABOO_INSTALL_HINT", "MacTools", "macos_fallback_hint"]
+__all__ = ["PEEKABOO_INSTALL_HINT", "MacTools", "macos_fallback_hint", "process_id"]

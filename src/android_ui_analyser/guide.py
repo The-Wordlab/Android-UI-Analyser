@@ -1862,7 +1862,9 @@ def render_markdown(*, brief: bool = False) -> str:
         "`desktop_access()` or `aua --platform macos doctor` locally. Ask before showing "
         "`desktop_access(request=true)` or `doctor --fix`. The user chooses one pane and "
         "grants access in Settings. Stop on Cancel. Recheck for `ready`. Ask before driving "
-        "the named app. Set `platforms.macos.app` to its bundle ID. Keep an active web session "
+        "the named app. Set `platforms.macos.app` to its bundle ID, or to `PID:1234` when two copies "
+        "run. In an open file window, `aua --platform macos pick-file /abs/a.png` (MCP "
+        "`upload_and_analyze`) picks exactly that file. Keep an active web session "
         "open with a separate local CLI. Never repeat an uncertain web action on the desktop. "
         "Use an enabled element ID, `--rid` or `key cmd+o`. An active sheet or permission "
         "prompt replaces the app window. Leave authentication and agent permissions to the user. "
@@ -2414,16 +2416,17 @@ MCP `session_start` cannot switch mid-session.
   No physical iPhones, automatic provisioning or recording. Finish releases it, leaving the simulator booted.
 - `ios-device` screenshots. For taps preview `aua ios-device setup --app BUNDLE_ID` or
   `ios_device_setup(app=ID)`. Ask before signing, installing, renewing or tapping.
-  Apply with MCP `activate=true` or use CLI `--config`. Tap original PNG pixels.
-- Mac picker: check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
+  Apply with MCP `activate=true` or CLI `--config`. Tap original PNG pixels.
+- Mac picker: `pick-file PATH`. Check `desktop_access()`. Ask before setup or control. Pin `platforms.macos.app`.
 - Web: `session_start(platform="web",url=...,goal=...)` or `platforms.web.url`.
   Isolated: omit `device.serial`. Headed `platforms.web.headless: false`.
   Approved: `aua --platform chrome open-and-analyze URL` (MCP `platform="chrome"`). Playwright
   Extension (`existing-chrome`) or `existing-cdp`, exclusive, no browser download.
-  Mac fallback is automatic if permitted. To skip it and work in a background tab,
-  use `--background` (MCP `desktop_fallback=false`). MCP `--tool-profile web-compact`.
+  Upload: `upload-and-analyze --text BUTTON PATH`, never a tap.
+  Mac fallback: automatic if permitted. `--background` (MCP `desktop_fallback=false`)
+  skips it. MCP `--tool-profile web-compact`.
   Check `browser_issues`, `meta.browser_diagnostics`. Later rows: `scroll page-down --from el:…`
-  (MCP `id`). Earlier: `page-up`. Repeated save: `until="net:POST /drafts=201,text:Saved"`.
+  (MCP `id`). Repeated save: `until="net:POST /drafts=201,text:Saved"`.
 
 ## Operating loop
 

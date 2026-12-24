@@ -19,13 +19,14 @@ from pathlib import Path
 from typing import Any
 
 from .. import read_budget
-from ..errors import DeviceError, UsageError
+from ..errors import AuaError, DeviceError, UsageError
 from ..providers.base import ScreenImage
 from ..schema import AppContext, Bounds, Element, MatchMode
 from . import macos_tree
 from .geometry import DisplayGeometry
 from .ios_tools import png_size
-from .macos_tools import MacTools
+from .macos_panel import FilePanel, PanelAccess
+from .macos_tools import MacTools, process_id
 from .runtime import TargetRuntime
 
 logger = logging.getLogger(__name__)
@@ -209,14 +210,24 @@ class MacRuntime(TargetRuntime):
                 code="no_target",
                 hint="Set platforms.macos.app or pass package with launch_app=false in session_start.",
             )
-        if _denied(app):
+        self._app_id(app)
+        return app
+
+    def _app_id(self, app: str) -> str:
+        """The bundle id or name behind ``app``, refusing agent hosts and terminals."""
+        pid = process_id(app)
+        names = [app]
+        if pid is not None:
+            found = self._tools.process(app)
+            names = [str(found.get(key) or "") for key in ("bundle_id", "name")]
+        if any(_denied(name) for name in names):
             raise DeviceError(
                 f"AuA does not drive {app}",
                 code="app_not_allowed",
                 hint="Agents never drive terminals or agent apps. Launch or name the app under "
                 "test (`aua app launch <bundle-id>`, or platforms.macos.app).",
             )
-        return app
+        return names[0] or names[-1]
 
     def _prompt(self) -> _Prompt | None:
         try:
@@ -347,7 +358,8 @@ class MacRuntime(TargetRuntime):
         if bundle:
             if _denied(bundle):
                 raise DeviceError("AuA does not drive this app.", code="app_not_allowed")
-            named = prompt.owner if prompt else app
+            # A process id can pass to another app once its owner quits.
+            named = prompt.owner if prompt else self._app_id(app)
             if (
                 named
                 and "." in named
@@ -374,6 +386,7 @@ class MacRuntime(TargetRuntime):
             for node in raw_nodes
             if not authentication or node.get("ax_role") == "AXButton"
         ]
+        nodes = macos_tree.name_panel_rows(nodes)
         raw_snapshot = data.get("snapshot_id")
         snapshot_id = raw_snapshot.strip() if isinstance(raw_snapshot, str) else ""
         if (
@@ -593,12 +606,54 @@ class MacRuntime(TargetRuntime):
                 hint="No input was sent. Choose an enabled control from a fresh observation.",
             )
         self._check_prompt_button(observed, node)
-        self._send(observed, "click", "--on", str(node["id"]))
+        if not self._select_panel_row(observed, x, y):
+            self._send(observed, "click", "--on", str(node["id"]))
         return x, y
+
+    def _select_panel_row(self, observed: _Observation, x: int, y: int) -> bool:
+        """Rows of a file window belong to another process, so a background click misses them."""
+        if observed.prompt is not None or not macos_tree.is_open_panel(observed.elements):
+            return False
+        try:
+            # A window picture of a sheet does not say which process owns it.
+            pid = observed.pid or int(self._tools.process(self._target_app())["pid"])
+            selected = FilePanel(self._panel_access(), pid).select_at(
+                *observed.geometry.to_native((x, y))
+            )
+        except AuaError:
+            return False
+        if selected:
+            self._acted()
+        return selected
+
+    def _panel_access(self) -> PanelAccess:
+        return PanelAccess()
+
+    def set_files(
+        self,
+        files: list[str],
+        *,
+        element: Element | None = None,
+        point: tuple[int, int] | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Pick files in the Open window that the app shows already."""
+        if element is not None or point is not None or name is not None:
+            raise UsageError(
+                "on a Mac the app's file window takes the files, not a control",
+                hint="Press the app's Open or Upload button first, then give only the file paths.",
+            )
+        if not files:
+            raise UsageError("a file window has nothing to clear", hint="Press its Cancel button instead.")
+        pid = int(self._tools.process(self._target_app())["pid"])
+        self._acted()
+        return FilePanel(self._panel_access(), pid).choose(files)
 
     def _click(self, x: int, y: int, *extra: str) -> None:
         observed = self._input_frame(button=not extra)
         self._check_point(observed, x, y)
+        if not extra and self._select_panel_row(observed, x, y):
+            return
         node = self._element_at(observed, x, y)
         self._check_prompt_button(observed, node)
         target = (
@@ -698,8 +753,7 @@ class MacRuntime(TargetRuntime):
         self._acted()
 
     def stop_app(self, app_id: str) -> None:
-        if _denied(app_id):
-            raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
+        self._app_id(app_id)
         self._tools.peekaboo("app", "quit", "--app", app_id)
         self._acted()
 

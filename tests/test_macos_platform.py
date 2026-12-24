@@ -78,6 +78,8 @@ class FakeMac:
         self.sheet = False
         self.failures: dict[str, dict[str, Any]] = {}
         self.permissions = {"Screen Recording": True, "Accessibility": True}
+        self.apps: list[dict[str, Any]] = []
+        self.commands: dict[int, str] = {}
         self.frame_overrides: dict[str, Any] = {}
         self.choice = "cancel"
 
@@ -95,6 +97,9 @@ class FakeMac:
             return self._peekaboo(argv, argv[1:])
         if tool == "sw_vers":
             return self._ok(argv, b"27.2.1\n")
+        if tool == "ps":
+            lines = [f"{pid} {command}" for pid, command in self.commands.items()]
+            return self._ok(argv, "\n".join(lines).encode())
         if tool == "open":
             return self._ok(argv)
         if tool == "osascript":
@@ -139,7 +144,9 @@ class FakeMac:
             main = {"window_id": WINDOW_ID, "bounds": dict(zip("xy", WINDOW[:2], strict=True))}
             return self._reply(argv, {"windows": [main, sheet]})
         if command == "app list":
-            return self._reply(argv, {"apps": [{"bundle_id": self.frontmost, "is_active": True}]})
+            return self._reply(
+                argv, {"apps": self.apps or [{"bundle_id": self.frontmost, "is_active": True}]}
+            )
         if command in {"app launch", "app quit"}:
             return self._reply(argv, {})
         if args[0] == "permissions":
@@ -332,6 +339,58 @@ def test_macos_options_are_closed_and_typed(tmp_path: Path) -> None:
         platform.validate_options({"url": "x"})
     with pytest.raises(ConfigError, match="allow_os_prompts"):
         platform.validate_options({"allow_os_prompts": "yes"})
+
+
+def _copies(mac: FakeMac) -> None:
+    mac.apps = [
+        {"name": "Example", "bundle_id": APP_ID, "pid": PID},
+        {"name": "Example", "bundle_id": APP_ID, "pid": 900},
+        {"name": "Terminal", "bundle_id": "com.apple.Terminal", "pid": 33},
+    ]
+    mac.commands = {PID: "/Applications/Example", 900: "/tmp/Example --headless=new --profile=/private/x"}
+
+
+def test_two_copies_of_an_app_are_named_with_the_way_to_pin_one(tmp_path: Path, mac: FakeMac) -> None:
+    _copies(mac)
+    mac.failures["see --app"] = {"code": "AMBIGUOUS_APP_IDENTIFIER", "message": "Multiple apps match"}
+    with pytest.raises(DeviceError) as caught:
+        _runtime(tmp_path, mac).dump_hierarchy()
+    error = caught.value
+    assert error.code == "macos_app_ambiguous"
+    assert f"PID:{PID} (Example)" in str(error)
+    assert "PID:900 (Example, started by an automation tool)" in str(error)
+    # The way out names the copy a person started. Command lines can hold private paths.
+    assert f"PID:{PID}" in error.hint and "PID:900" not in error.hint
+    assert "/private/x" not in str(error)
+
+
+def test_a_process_id_pins_one_copy(tmp_path: Path, mac: FakeMac) -> None:
+    _copies(mac)
+    runtime = _runtime(tmp_path, mac, app=f"pid:{PID}")
+    runtime.dump_hierarchy()
+    assert mac.argv_of("peekaboo", "see")[0][2:4] == ("--app", f"PID:{PID}")
+    # Once the process is gone, its number may belong to an unrelated app.
+    mac.frame_overrides["target_receipt"] = {
+        "pid": PID, "window_id": WINDOW_ID, "bundle_id": "com.example.other",
+    }
+    with pytest.raises(DeviceError, match="changed"):
+        runtime.dump_hierarchy()
+    mac.apps = []
+    with pytest.raises(DeviceError) as caught:
+        runtime.dump_hierarchy()
+    assert caught.value.code == "no_target"
+
+
+def test_a_process_id_never_reaches_a_terminal(tmp_path: Path, mac: FakeMac) -> None:
+    _copies(mac)
+    runtime = _runtime(tmp_path, mac)
+    for use in (lambda: runtime.attach_app("PID:33"), lambda: runtime.stop_app("PID:33")):
+        with pytest.raises(DeviceError) as caught:
+            use()
+        assert caught.value.code == "app_not_allowed"
+    assert not mac.argv_of("peekaboo", "see") and not mac.argv_of("peekaboo", "app", "quit")
+    with pytest.raises(ConfigError, match="PID:1234"):
+        _adapter(tmp_path, mac, app="PID:abc")
 
 
 def test_the_attached_target_profile_passes_through_the_engine(

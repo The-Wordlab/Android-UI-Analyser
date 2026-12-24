@@ -941,7 +941,9 @@ def set_files(
     detail = f"{len(paths)} file{'s' if len(paths) != 1 else ''} selected: {described}." if paths else (
         "File selection cleared."
     )
-    if paths and received is not None:
+    if evidence := outcome.get("evidence"):
+        detail += f" {evidence}"
+    elif paths and received is not None:
         detail += " The app reports these files." if received else (
             " The app reports a different selection. Check the screen."
         )

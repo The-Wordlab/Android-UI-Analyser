@@ -139,6 +139,7 @@ all = [
     { name = "ultralytics" },
 ]
 apple = [
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin' or (extra == 'extra-19-android-ui-analyser-all' and extra == 'extra-19-android-ui-analyser-typesafe') or (extra == 'extra-19-android-ui-analyser-proxy' and extra == 'extra-19-android-ui-analyser-typesafe')" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin' or (extra == 'extra-19-android-ui-analyser-all' and extra == 'extra-19-android-ui-analyser-typesafe') or (extra == 'extra-19-android-ui-analyser-proxy' and extra == 'extra-19-android-ui-analyser-typesafe')" },
     { name = "pyobjc-framework-vision", marker = "sys_platform == 'darwin' or (extra == 'extra-19-android-ui-analyser-all' and extra == 'extra-19-android-ui-analyser-typesafe') or (extra == 'extra-19-android-ui-analyser-proxy' and extra == 'extra-19-android-ui-analyser-typesafe')" },
 ]
@@ -222,6 +223,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=10.0" },
     { name = "playwright", marker = "extra == 'web'", specifier = ">=1.66" },
     { name = "pydantic", specifier = ">=2.6" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin' and extra == 'apple'", specifier = ">=10.0" },
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin' and extra == 'web'", specifier = ">=10.0" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin' and extra == 'apple'", specifier = ">=10.0" },
     { name = "pyobjc-framework-vision", marker = "sys_platform == 'darwin' and extra == 'apple'", specifier = ">=10.0" },

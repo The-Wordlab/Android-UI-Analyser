@@ -46,13 +46,49 @@ aua --platform macos app stop com.apple.TextEdit
 # ~/.config/android-ui-analyser/config.yaml
 platforms:
   macos:
-    app: com.apple.TextEdit         # the app under test
+    app: com.apple.TextEdit         # the app under test, or "PID:1234" for one process
     allow_os_prompts: false         # true lets agents press Allow on macOS permission prompts
     peekaboo_path: /opt/bin/peekaboo   # optional, when it is not on PATH
 ```
 
 `resource_id` is the element's accessibility identifier; AppKit's generated `_NS:` identifiers are
 left out. Bounds use the captured window's pixels, including Retina scaling.
+
+### Two copies of one app
+
+When two running apps share a bundle ID, AuA stops with `macos_app_ambiguous`. The error
+lists each process and marks the ones an automation tool started. Pin one process instead:
+
+```bash
+AUA_PLATFORMS__MACOS__APP=PID:2965 aua --platform macos analyze
+```
+
+`platforms.macos.app: "PID:2965"` and `session_start(platform="macos", package="PID:2965", launch_app=false, goal=...)`
+work the same way. The number changes each time the app starts. Terminals and agent apps stay
+off limits by process too.
+
+## Pick files in an Open window
+
+Press the app's own Open or Upload button first. Then name the files:
+
+```bash
+aua --platform macos pick-file /Users/me/Pictures/a.png /Users/me/Pictures/b.png
+```
+
+MCP `upload_and_analyze` with `files` does the same. `pick-file` is another name for
+`upload-and-analyze`. All files must be in one folder.
+
+- AuA selects the folder and files through Accessibility, in list or column view. The app
+  stays in the background.
+- If the window cannot be taken there that way, such as for a hidden folder or in icon view,
+  AuA waits until the user has not typed or moved the mouse for a second. It then brings the
+  app to the front for about a second, enters the path in **Go to Folder** and gives the
+  front back. The result says so and for how long.
+- AuA compares the selection with the requested files by full path. It presses Open only when
+  they match exactly. `macos_file_refused` means the app wants another type or a single file.
+- Save windows are not supported.
+
+A tap on a sidebar or file row in an Open window selects that row through Accessibility.
 
 ## Sheets and macOS prompts
 
@@ -74,7 +110,8 @@ the prompt instead of the app, with `window: system` on its elements. The rules:
 
 ## Fallback for the web platform
 
-Keep page controls on web. For a native picker outside a visible Chrome tab, ask before
+Keep page controls on web. To upload a file to a page, use `upload-and-analyze` in the web
+session, which opens no native window. For another native picker outside a visible Chrome tab, ask before
 using the Mac window. Leave the web session open and pin the approved app in a separate
 local CLI. Never resend an uncertain web click on the desktop. A headless browser has no
 visible picker on the user's Mac.
@@ -88,6 +125,7 @@ AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
 | Capability | macOS |
 | --- | --- |
 | Tree, screenshot, taps, typing, keys, scrolling, clipboard, links | yes |
+| Pick files in an Open window | yes |
 | Launch and quit apps | yes |
 | Install apps, clear app data, grant privacy permissions | no: macOS allows none of these from a script |
 | Logs, screen recording, network control, location, virtual targets | no |

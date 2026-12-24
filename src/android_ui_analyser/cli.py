@@ -3152,6 +3152,7 @@ def tap(
     _run(ctx, go)
 
 
+@app.command(name="pick-file", cls=AnalyzeCommand)
 @app.command(name="upload-and-analyze", cls=AnalyzeCommand)
 def upload_cmd(
     ctx: typer.Context,
@@ -3171,12 +3172,15 @@ def upload_cmd(
     observe: bool = typer.Option(True, "--observe/--no-observe", help="Return the resulting screen."),
     with_image: str | None = typer.Option(None, "--with-image", metavar="[PATH]", show_default=False),
 ) -> None:
-    """Give a page local files without opening the native file dialog.
+    """Give a page local files with no native dialog, or pick them in a Mac app's open file window.
 
     `aua upload-and-analyze --text "Add photo" /abs/a.png /abs/b.mp4` clicks that button once and
     answers its file request. A file input, its label or a hidden input (`--rid`) is set directly.
     With no target, the page must hold exactly one file input. The app may upload at once, so
     check its own receipt or preview, for example with `--until text:Uploaded`.
+
+    With `--platform macos`, press the app's Open button first, then run
+    `aua --platform macos pick-file /abs/a.png`. Open is pressed only for exactly these files.
     """
     def go(engine: Engine, fmt: OutputFormat) -> None:
         if clear == bool(files):

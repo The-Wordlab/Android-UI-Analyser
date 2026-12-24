@@ -17,6 +17,16 @@ notes, so you can check for a newer version — and read what changed — withou
   or MCP `upload_and_analyze`. It sets visible or hidden file inputs and answers a
   button's file request without opening the system's file window. Works in isolated,
   CDP and signed-in Chrome sessions, also with files over 50 MB.
+- Pick files in a Mac app's Open window with `aua --platform macos pick-file /abs/a.png`.
+  AuA selects them in the background when it can and presses Open only for exactly
+  those files.
+- Pin one process of a Mac app with `platforms.macos.app: "PID:1234"`.
+
+### Fixed
+
+- Two running copies of a Mac app now give `macos_app_ambiguous`, which lists each process
+  and marks copies that an automation tool started.
+- Taps on sidebar and file rows in a Mac Open window now select the row.
 
 ## [0.68.0] - 2026-12-21
 
