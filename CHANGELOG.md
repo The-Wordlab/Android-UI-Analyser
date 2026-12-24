@@ -41,6 +41,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - `read-list` returns every row of a long Mac table, and says `partial: true` when it cannot.
 - A Mac app without a bundle id can be pinned with `PID:1234`.
+- `pick-file` can bring an app to the front again on recent macOS versions, for the moment its Go to
+  Folder box needs.
+- Before AuA borrows the front it waits for three quiet seconds, and it gives the front back as soon
+  as you press a key or move the mouse.
 
 ## [0.70.0] - 2026-12-24
 

@@ -60,7 +60,7 @@ class SavePanel(FilePanel):
                 "with the user's approval.",
             )
         front = self._reach(folder)
-        if before is not None and self._folder() != folder:
+        if before is not None and self._folder() != folder and not self._unfolded(folder):
             raise DeviceError(
                 "AuA cannot see which folder the Save window is in, so it did not replace a file.",
                 code="macos_save_unproven",
@@ -117,6 +117,23 @@ class SavePanel(FilePanel):
         # Opened folders add deeper rows. The shallowest rows belong to the folder itself.
         return os.path.dirname(min((item.path for item in items), key=lambda path: path.count(os.sep)))
 
+    def _unfolded(self, folder: str) -> bool:
+        """Open the small Save window to see its folder's real path, then fold it again."""
+        ax = self._ax
+
+        def arrow() -> Any:
+            return self._named(self._panel, "NS_OPEN_SAVE_DISCLOSURE_TRIANGLE")
+
+        found = arrow()
+        if found is None or str(ax.get(found, "AXValue")) not in {"0", "False"}:
+            return False
+        ax.perform(found, "AXPress")
+        right = until(lambda: self._folder() == folder, 3.0)
+        if (found := arrow()) is not None and str(ax.get(found, "AXValue")) in {"1", "True"}:
+            ax.perform(found, "AXPress")
+            until(lambda: not self._items(), 2.0)
+        return right
+
     def _at(self, folder: str) -> bool:
         shown = self._folder()
         if shown is not None:
@@ -138,6 +155,9 @@ class SavePanel(FilePanel):
                     if until(lambda: self._folder() == folder, 1.5):
                         return 0.0
         front = self._go_to(folder)
+        if not until(lambda: self._go_to_box() is None and self._at(folder), 2.0):
+            # Another app may have come to the front first. Only the folder is chosen here.
+            front += self._go_to(folder)
         if self._go_to_box() is not None or not until(lambda: self._at(folder), 2.0):
             raise DeviceError(
                 "The Save window did not open that folder. Save was not pressed.",

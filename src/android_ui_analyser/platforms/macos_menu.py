@@ -289,7 +289,7 @@ class MenuBar:
         with host.in_front(self._pid, window) as front:
             # Most apps update their menus at once. Finder takes about a second.
             if front.ready:
-                until(decided, 1.5)
+                front.wait(decided, 1.5)
             if not (front.ready and host.get(item.element, "AXEnabled")):
                 raise DeviceError(
                     f"{item.name} is switched off right now. Nothing was done.",
@@ -302,6 +302,7 @@ class MenuBar:
                     "Another window of the app is active. Nothing was done.",
                     code="unsafe_action_target",
                 )
+            front.leave_to_user()
             self._press(item)
         return front.seconds
 

@@ -40,6 +40,25 @@ class Front:
 
     ready: bool = False
     seconds: float = 0.0
+    touched: Callable[[], bool] = lambda: False
+    """Whether the user has pressed a key or moved the mouse since the spell began."""
+
+    def wait(self, check: Callable[[], _T], seconds: float) -> _T:
+        """Wait for ``check``, but never hold the front against the user."""
+        found = until(lambda: check() or self.touched(), seconds)
+        self.leave_to_user()
+        return found  # type: ignore[return-value]
+
+    def leave_to_user(self) -> None:
+        if self.touched():
+            raise DeviceError(
+                "The user started typing or moved the mouse, so AuA gave the front back.",
+                code="macos_user_busy",
+                hint="The step was not done. Look at the window, and try again when the Mac is free.",
+            )
+
+
+_QUIET_S = 3.0  # a pause between two words is shorter
 
 
 @dataclass(frozen=True)
@@ -183,26 +202,36 @@ class MacHost(Accessibility):
         return next((window.pid for window in self.screen_windows() if window.layer == 0), None)
 
     def activate(self, pid: int) -> None:
+        # macOS lets only the active app hand the front to another one. Accessibility may do it.
+        self.set(self.application(pid), "AXFrontmost", True)
+        if until(lambda: self.front() == pid, 0.3):
+            return
         app = self.appkit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
         if app is not None:
             app.activateWithOptions_(self.appkit.NSApplicationActivateIgnoringOtherApps)
 
     @contextlib.contextmanager
     def in_front(self, pid: int, window: Any = None) -> Iterator[Front]:
-        """Borrow the front for one app, after a pause in typing, then give it back."""
+        """Borrow the front for one app, after a pause in typing, then give it back.
+
+        The user's first key or mouse move ends the spell: what they type belongs elsewhere.
+        """
         previous, started, spell = self.front(), time.monotonic(), Front()
-        if previous != pid and not until(lambda: self.idle_seconds() >= 1.0, 8.0):
+        if previous != pid and not until(lambda: self.idle_seconds() >= _QUIET_S, 12.0):
             raise DeviceError(
                 "The user is busy at the keyboard or mouse, so AuA did not take the front window.",
                 code="macos_user_busy", hint="Nothing was sent. Try again in a moment.",
             )
         previous, started = self.front(), time.monotonic()
+        if previous != pid:
+            # Only real keys and mouse moves count, not what AuA sends to one process.
+            spell.touched = lambda: self.idle_seconds() < time.monotonic() - started
         try:
             if previous != pid:
                 self.activate(pid)
             if window is not None:
                 self.perform(window, "AXRaise")
-            spell.ready = until(lambda: self.front() == pid, 1.5)
+            spell.ready = spell.wait(lambda: self.front() == pid, 1.5)
             yield spell
         finally:
             # The user may have moved on to another app meanwhile. That choice stands.

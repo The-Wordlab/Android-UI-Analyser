@@ -311,6 +311,28 @@ def test_nothing_is_pressed_when_the_command_stays_off_or_the_user_is_busy(runti
     assert host.save.presses == 0
 
 
+def test_the_front_goes_back_when_the_user_starts_to_type(runtime, host, monkeypatch) -> None:
+    came_forward = host.activate
+
+    def activate(pid: int) -> None:
+        came_forward(pid)
+        if pid == PID:
+            host.idle = 0.0  # A real key press, right after the app came to the front.
+
+    monkeypatch.setattr(host, "activate", activate)
+    with pytest.raises(DeviceError) as caught:
+        runtime.press("save")
+    assert caught.value.code == "macos_user_busy" and "gave the front back" in caught.value.message
+    assert host.save.presses == 0 and host.front_pid == USER_APP
+
+
+def test_a_short_pause_between_words_is_not_a_free_mac(runtime, host) -> None:
+    host.idle = 2.0
+    with pytest.raises(DeviceError) as caught:
+        runtime.press("save")
+    assert caught.value.code == "macos_user_busy" and host.log == []
+
+
 def test_shortcuts_follow_meaning_not_a_fixed_key(host, monkeypatch) -> None:
     bar = MenuBar(host, PID)
     # cmd+t opens fonts here, so it must never stand in for a new tab.
@@ -502,6 +524,7 @@ def test_flow_keys_name_every_shared_command() -> None:
 
 def test_a_slow_menu_is_awaited_and_a_truly_off_item_is_not(host, monkeypatch) -> None:
     monkeypatch.setattr(macos_menu, "until", macos_host_until)
+    monkeypatch.setattr(macos_host, "until", macos_host_until)
     menu = host.bar.kids[2].kids[0]
     for item in menu.kids:
         item.values["AXParent"] = menu

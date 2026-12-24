@@ -86,7 +86,7 @@ The flow stops at the first step that fails, names it and lists what is left.
 
 Presses, menu commands and window changes go through Accessibility and leave the front app alone.
 An app switches off commands that act on its text or window while it is in the background. For
-those AuA waits until nobody has typed or moved the mouse for a second, brings the app forward
+those AuA waits until nobody has typed or moved the mouse for three seconds, brings the app forward
 for about a tenth of a second, checks that the right window is active, runs the command and gives
 the front back. The result says so. If the user keeps working, AuA stops with `macos_user_busy`.
 

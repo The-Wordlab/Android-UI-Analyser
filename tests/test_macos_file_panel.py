@@ -276,6 +276,22 @@ def test_a_busy_user_keeps_the_front_window(tree: Path) -> None:
     assert not any(entry.startswith("front") for entry in panel.log) and panel.open
 
 
+def test_the_path_is_not_confirmed_once_the_user_types(tree: Path) -> None:
+    panel = Panel(tree / "Desk")
+    change = panel.set
+
+    def set_then_typed(node: Node, name: str, value: Any) -> None:
+        change(node, name, value)
+        if node.values.get("AXIdentifier") == "PathTextField":
+            panel.idle = 0.0
+
+    panel.set = set_then_typed  # type: ignore[method-assign]
+    with pytest.raises(DeviceError) as caught:
+        FilePanel(panel, APP).choose([str(tree / "Photos/a.png")])  # type: ignore[arg-type]
+    assert caught.value.code == "macos_user_busy"
+    assert panel.goto is None and panel.open and panel.front_pid == USER_APP
+
+
 @pytest.mark.parametrize("options,names,code", [
     ({"multiple": False}, ["a.png", "b.png"], "macos_file_refused"),
     ({"accepts": ".png"}, ["c.mov"], "macos_file_refused"),

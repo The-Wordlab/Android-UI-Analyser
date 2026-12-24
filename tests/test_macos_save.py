@@ -26,7 +26,7 @@ class SaveWindow(Panel):
     """A Save window over real folders. It writes the file when Save is pressed."""
 
     def __init__(self, start: Path, *, small: bool = False, lands: Path | None = None,
-                 extension: str = "", asks: str | None = None, silent: bool = False, **options: Any) -> None:
+                 extension: str = "", asks: str | None = None, silent: bool = False, arrow: bool = False, **options: Any) -> None:
         self.small, self.lands, self.extension = small, lands, extension
         self.asks, self.silent = asks, silent
         self.field = Node("AXTextField", AXIdentifier="saveAsNameTextField", AXValue="Untitled")
@@ -34,6 +34,10 @@ class SaveWindow(Panel):
         self.sheet: Node | None = None
         super().__init__(start, identifier="save-panel", **options)
         self.panel.kids += [self.field, self.popup]
+        self.arrow = Node("AXDisclosureTriangle", AXIdentifier="NS_OPEN_SAVE_DISCLOSURE_TRIANGLE",
+                          AXValue=0)
+        if arrow:
+            self.panel.kids.append(self.arrow)
 
     def go(self, folder: Path) -> None:
         self.folder = self.lands if self.lands and folder != self.lands and self.box_used else folder
@@ -60,6 +64,10 @@ class SaveWindow(Panel):
         return super().get(node, name)
 
     def perform(self, node: Node, action: str) -> None:
+        if node is self.arrow:
+            self.small = not self.small
+            node.values["AXValue"] = int(not self.small)
+            return self.go(self.folder)
         title = node.values.get("AXTitle")
         self.log.append("Save" if node is self.ok else f"{action} {title}" if title else action)
         target = self.folder / (self.field.values["AXValue"] + self.extension)
@@ -130,6 +138,21 @@ def test_a_small_window_can_save_but_never_replace(tree: Path) -> None:  # noqa:
         _save(window, target, overwrite=True)
     assert caught.value.code == "macos_save_unproven" and "Save" not in window.log
     assert target.read_text() == old
+
+
+def test_a_small_window_is_unfolded_to_prove_the_folder_before_replacing(tree: Path) -> None:  # noqa: F811
+    window, target = SaveWindow(tree / "Photos", small=True, arrow=True), tree / "Photos/a.png"
+    assert _save(window, target, overwrite=True)["saved"]
+    assert target.read_text().startswith("saved by the app") and window.small
+
+    # Another folder of the same name on show is still no permission to replace.
+    (tree / "Desk/Photos").mkdir()
+    window = SaveWindow(tree / "Desk", small=True, arrow=True, lands=tree / "Desk/Photos")
+    old = target.read_text()
+    with pytest.raises(DeviceError) as caught:
+        _save(window, target, overwrite=True)
+    assert caught.value.code == "macos_save_unproven" and target.read_text() == old
+    assert "Save" not in window.log
 
 
 def test_a_window_that_ends_up_elsewhere_never_saves(tree: Path) -> None:  # noqa: F811

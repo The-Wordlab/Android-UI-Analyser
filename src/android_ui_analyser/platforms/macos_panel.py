@@ -210,14 +210,17 @@ class FilePanel:
         with ax.in_front(self._pid, self._window) as front:
             if front.ready and self._go_to_box() is None:
                 ax.key(panel_process, _G, command_shift=True)
-            box = until(self._go_to_box, 1.5) if front.ready else None
-            field = None if box is None else self._named(box, "PathTextField")
-            if field is not None:
-                ax.set(field, "AXValue", file)
-                time.sleep(0.15)  # The box looks the path up before Return may use it.
-                if ax.get(field, "AXValue") == file and ax.front() == self._pid:
-                    ax.key(panel_process, _RETURN)
-                    until(lambda: self._go_to_box() is None, 2.5)
+            try:
+                box = front.wait(self._go_to_box, 1.5) if front.ready else None
+                field = None if box is None else self._named(box, "PathTextField")
+                if field is not None:
+                    ax.set(field, "AXValue", file)
+                    time.sleep(0.15)  # The box looks the path up before Return may use it.
+                    front.leave_to_user()
+                    if ax.get(field, "AXValue") == file and ax.front() == self._pid:
+                        ax.key(panel_process, _RETURN)
+                        until(lambda: self._go_to_box() is None or front.touched(), 2.5)
+            finally:
                 if self._go_to_box() is not None:
                     ax.key(panel_process, _ESCAPE)
         return front.seconds
