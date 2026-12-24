@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-24
+
 ### Added
 
 - Read the text of a long list in a Mac app with `aua read-list` or MCP `read_list`. Rows come from
@@ -3076,5 +3078,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.68.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.68.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.69.0...HEAD
 [0.69.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.69.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.70.0
