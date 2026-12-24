@@ -98,7 +98,8 @@ it are refused.
 
 Reads and presses run inside the warm helper. A read takes about 25 ms there and a tap or menu
 command about a third of a second with its check. Each CLI call adds about 0.3 s to start.
-MCP does not. Reads take no picture unless you pass `--with-image`. Without the `apple` or `web`
+MCP does not, and neither does the native client: `aua-fast open textedit`, `aua-fast menu
+"File > New"` and `aua-fast window "Budget"` talk to the warm helper directly. Reads take no picture unless you pass `--with-image`. Without the `apple` or `web`
 extra, AuA falls back to Peekaboo for everything, which is several times slower.
 
 ```yaml

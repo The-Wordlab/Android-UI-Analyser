@@ -277,8 +277,20 @@ class MenuBar:
         if host.get(item.element, "AXEnabled"):
             self._press(item)
             return 0.0
+        beside = self._siblings(item)
+        stale = [bool(host.get(element, "AXEnabled")) for element in beside]
+
+        def decided() -> bool:
+            """On, or still off although the app has clearly updated this menu by now."""
+            return bool(host.get(item.element, "AXEnabled")) or stale != [
+                bool(host.get(element, "AXEnabled")) for element in beside
+            ]
+
         with host.in_front(self._pid, window) as front:
-            if not (front.ready and until(lambda: host.get(item.element, "AXEnabled"), 0.6)):
+            # Most apps update their menus at once. Finder takes about a second.
+            if front.ready:
+                until(decided, 1.5)
+            if not (front.ready and host.get(item.element, "AXEnabled")):
                 raise DeviceError(
                     f"{item.name} is switched off right now. Nothing was done.",
                     code="macos_menu_disabled",
@@ -292,6 +304,10 @@ class MenuBar:
                 )
             self._press(item)
         return front.seconds
+
+    def _siblings(self, item: MenuItem) -> list[Any]:
+        parent = self._host.get(item.element, "AXParent")
+        return self._host.children(parent)[:40] if parent is not None else []
 
     def _press(self, item: MenuItem) -> None:
         host = self._host

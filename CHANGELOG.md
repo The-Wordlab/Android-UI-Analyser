@@ -35,9 +35,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
-- Mac reads and presses now run inside AuA instead of starting a helper each time. A warm read
-  fell from about 1.2 s to 0.4 s and a tap from about 3.4 s to 0.8 s, including the CLI's
-  own start. Reads no longer save a picture unless you pass `--with-image`.
+- Mac reads and presses now run inside AuA instead of starting a helper each time. On one Mac a
+  read fell from 0.8 s to 0.45 s and a tap from 2.9 s to 0.75 s, including the CLI's own
+  start. Reads no longer save a picture unless you pass `--with-image`.
 
 ### Fixed
 

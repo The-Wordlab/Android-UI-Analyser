@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 
 from android_ui_analyser import flows
 from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
+from android_ui_analyser.mcp_server import build_server
 from android_ui_analyser.platforms import macos_apps, macos_host, macos_menu
 from android_ui_analyser.platforms.macos_apps import App, Apps
 from android_ui_analyser.platforms.macos_ax import MacAccessError
@@ -19,6 +24,8 @@ from android_ui_analyser.platforms.macos_menu import COMMANDS, MenuBar, conseque
 from android_ui_analyser.platforms.macos_runtime import MacRuntime
 from test_macos_platform import APP_ID, PID, FakeMac, _adapter, _config, mac  # noqa: F401
 
+real_run = subprocess.run
+macos_host_until = macos_host.until  # The real wait, before a fixture replaces it.
 USER_APP, FINDER_PID, TERMINAL_PID = 77, 60, 33
 CANNOT_COMPLETE = -25204
 
@@ -487,3 +494,53 @@ def test_steps_run_in_one_call_and_stop_where_one_fails(engine, host) -> None:
 
 def test_flow_keys_name_every_shared_command() -> None:
     assert set(COMMANDS) - {"quit"} == flows._DESKTOP_FLOW_KEY_NAMES
+
+
+def test_a_slow_menu_is_awaited_and_a_truly_off_item_is_not(host, monkeypatch) -> None:
+    monkeypatch.setattr(macos_menu, "until", macos_host_until)
+    menu = host.bar.kids[2].kids[0]
+    for item in menu.kids:
+        item.values["AXParent"] = menu
+    reads = {"left": 5}
+    plain = FakeHost.get
+
+    def slow(self: FakeHost, node: Node, name: str) -> Any:
+        # Finder reports the old state for a while after it comes to the front.
+        if node is host.save and name == "AXEnabled" and self.front_pid == PID and reads["left"]:
+            reads["left"] -= 1
+            return False
+        return plain(self, node, name)
+
+    monkeypatch.setattr(FakeHost, "get", slow)
+    bar = MenuBar(host, PID)
+    bar.press(bar.find("File > Save"), host.window)
+    assert host.save.presses == 1 and reads["left"] == 0
+
+
+def test_mcp_reaches_the_same_commands(engine, host, monkeypatch) -> None:
+    def only_ps(argv: list[str], **options: Any) -> Any:
+        assert argv[0] == "ps", argv  # The server asks who is calling, and nothing else runs.
+        return real_run(argv, **options)
+
+    monkeypatch.setattr(subprocess, "run", only_ps)
+    calls = [
+        ("app_list", {}), ("menu_find", {"words": "new"}),
+        ("menu_and_analyze", {"path": "File > New Note"}), ("key_and_analyze", {"name": "new-window"}),
+        ("app_window_and_analyze", {"title": "ideas"}), ("menu_and_analyze", {"path": "Notes > Quit Notes"}),
+    ]
+
+    async def run() -> list[dict[str, Any]]:
+        async with create_connected_server_and_client_session(build_server(engine)) as client:
+            replies = [await client.call_tool(name, arguments) for name, arguments in calls]
+        return [
+            json.loads(next(item.text for item in reply.content if item.type == "text"))
+            for reply in replies
+        ]
+
+    apps, found, menu, key, window, refused = asyncio.run(run())
+    assert [app["name"] for app in apps["apps"]] == ["Notes", "Finder", "Terminal"]
+    assert found["items"][0] == {"path": "File > New Note", "enabled": True, "key": "cmd+n"}
+    assert menu["detail"] == "File > New Note (cmd+n)" and key["ok"] is True
+    assert window["detail"] == "Ideas in Notes"
+    assert refused["error"]["code"] == "destructive_step_refused"
+    assert host.new.presses == 2 and host.quit.presses == 0

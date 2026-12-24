@@ -412,6 +412,21 @@ static int build_request(int argc, char **argv, char *buf, size_t cap) {
         snprintf(buf, cap, "{\"cmd\":\"has\",\"args\":{\"text\":%s}}", esc);
         return 0;
     }
+    if (argc == 3) {
+        /* Desktop commands that take one name: a place, a menu path or a window title. */
+        static const char *const one[][3] = {
+            {"open", "open_link", "uri"}, {"open-and-analyze", "open_link", "uri"},
+            {"menu", "menu", "path"}, {"menu-and-analyze", "menu", "path"},
+            {"window", "app_window", "title"},
+        };
+        for (size_t i = 0; i < sizeof(one) / sizeof(one[0]); i++) {
+            if (!streq(cmd, one[i][0])) continue;
+            if (json_escape(esc, sizeof(esc), argv[2]) != 0) return -1;
+            int n = snprintf(buf, cap, "{\"cmd\":\"%s\",\"args\":{\"%s\":%s,\"observe\":true}}",
+                             one[i][1], one[i][2], esc);
+            return n >= 0 && (size_t)n < cap ? 0 : -1;
+        }
+    }
     if (streq(cmd, "swipe") && argc == 3) {
         if (json_escape(esc, sizeof(esc), argv[2]) != 0) {
             return -1;
