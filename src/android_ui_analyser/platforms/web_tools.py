@@ -539,7 +539,12 @@ _DOM_SNAPSHOT_SCRIPT = "(visibleViewport = null, select = null) => {" + _DOM_GEO
     node.parent = parent ? indexes.get(parent) : null;
     return node;
   });
+  const page = document.scrollingElement;
   return {
+    ...(page && window === top ? {page_offset: [
+      Math.round(page.scrollLeft), Math.round(page.scrollTop),
+      page.scrollWidth - page.clientWidth, page.scrollHeight - page.clientHeight,
+    ]} : {}),
     format: 'aua-web-dom/1', url: location.href, title: document.title,
     viewport: {width: innerWidth, height: innerHeight}, nodes, modal: Boolean(modal),
   };
@@ -1182,6 +1187,7 @@ class PlaywrightConnection:
                 "title": title if isinstance(title, str) else _read(top, "title"),
                 "viewport": viewport if isinstance(viewport, dict) else self._snapshot_viewport(),
                 "nodes": merged,
+                **({"page_offset": main["page_offset"]} if "page_offset" in main else {}),
             }
             self._tap_bindings = bindings
             self._modal_visible = bool(main.get("modal"))

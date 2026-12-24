@@ -205,6 +205,8 @@ def normalize(
     return NormalizedTree(
         elements=elements, app_id=current, surface_id=surface_id(url), scroll_axis=scroll_axis,
         scroll_offsets=scroll_offsets,
+        page_offset=ScrollPosition(*place) if isinstance(place := payload.get("page_offset"), list)
+        and len(place) == 4 and all(type(value) is int for value in place) else None,
     )
 
 

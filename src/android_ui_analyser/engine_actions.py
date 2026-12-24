@@ -14,6 +14,7 @@ import re
 import shlex
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -2129,10 +2130,42 @@ def _settle_after_swipe(self: Engine) -> None:
 
 def _probe(self: Engine, box: Box) -> ScrollProbe:
     normalized = _scroll_tree(self)
-    return scroll_probe(
+    found = scroll_probe(
         normalized.elements, box, normalized.app_id,
         offsets=normalized.scroll_offsets, surface_id=normalized.surface_id,
     )
+    return replace(found, page_offset=normalized.page_offset)
+
+
+def _page_movement(
+    self: Engine, before: ScrollProbe, box: Box, direction: str,
+) -> tuple[int, bool, str | None] | None:
+    """How far the page itself went, from the position it reports. None when that says nothing.
+
+    What stands in the window can all scroll away into an empty part of a page, so comparing
+    labels alone called a page that moved its end.
+    """
+    start, horizontal = before.page_offset, direction in ("left", "right")
+    if start is None:
+        return None
+    began = time.monotonic()
+    previous: ScrollPosition | None = None
+    while time.monotonic() - began < 0.9:
+        time.sleep(0.035)
+        after = self._probe(box)
+        now = after.page_offset
+        if now is None or after.app_id != before.app_id or after.surface_id != before.surface_id:
+            return None
+        if now == previous:
+            distance = now.x - start.x if horizontal else now.y - start.y
+            if distance:
+                if (distance > 0) != (direction in ("up", "left")):
+                    return None
+                return -distance, True, "scroll-offset"
+            if time.monotonic() - began >= 0.14:
+                return None  # A panel in the page may have taken the gesture. The labels tell.
+        previous = now
+    return None
 
 
 def _offset_movement(
@@ -2192,6 +2225,8 @@ def _swipe_once(
     _input_runtime(self).swipe(x1, y1, x2, y2)
     if allow_content_turnover and before.offset is not None:
         return _offset_movement(self, before, box, direction)
+    if not allow_content_turnover and (moved := _page_movement(self, before, box, direction)):
+        return moved
     self._settle_after_swipe()
     after = self._probe(box)
     if allow_content_turnover and not before.same_container(after):

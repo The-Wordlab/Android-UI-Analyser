@@ -114,6 +114,8 @@ class NormalizedTree:
     # Optional content offset (x, y) inside each scroll container. These values
     # belong to this frame only and never participate in element identity.
     scroll_offsets: Mapping[int | str, ScrollPosition] = field(default_factory=dict)
+    # Where the whole page stands, on a platform whose page scrolls as such and not in a container.
+    page_offset: ScrollPosition | None = None
 
 
 @dataclass(frozen=True)

@@ -72,11 +72,17 @@ class BrowserWindows:
         before = self._windows()
         name, item = self._profile(profile)
         base = self._under(name)
+        if not base and before and len(self._profile_items()) == 1:
+            base = before  # With a single profile the title does not name it.
+        if not base:
+            MenuBar(host, self._pid).press(item)
+            window = until(lambda: self._fresh(before), 3.0)
+            if window is None:
+                # It brought up a window that was there, and whose title names no profile.
+                main = self._reader.main_window(self._pid)
+                base = [main] if main is not None else []
         if base:
             window = self._added(before, lambda: self._menu("new-window", base[0]))
-        else:
-            menu = MenuBar(host, self._pid)
-            window = self._added(before, lambda: menu.press(item))
         self._visit(window, address)
         return window, name
 
@@ -84,16 +90,14 @@ class BrowserWindows:
         menu = MenuBar(self._host, self._pid)
         menu.press(menu.command(command), window)
 
+    def _fresh(self, before: list[Any]) -> Any:
+        return next(
+            (w for w in self._windows() if not any(self._host.same(w, old) for old in before)), None
+        )
+
     def _added(self, before: list[Any], act: Any) -> Any:
-        host = self._host
         act()
-
-        def fresh() -> Any:
-            return next(
-                (w for w in self._windows() if not any(host.same(w, old) for old in before)), None
-            )
-
-        window = until(fresh, 6.0)
+        window = until(lambda: self._fresh(before), 6.0)
         if window is None:
             raise InterruptedInputError(
                 "The browser was asked for a new window, but none has appeared.",

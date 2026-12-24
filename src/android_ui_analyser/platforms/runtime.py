@@ -200,6 +200,8 @@ class TargetRuntime(ABC):
 
     #: Whether the last read left something out because the window holds too much.
     read_was_cut: bool = False
+    #: Whether this is a browser window whose page could not be read.
+    page_is_missing: bool = False
 
     def hold_window(self, hold: bool) -> None:  # noqa: B027 - one window is the ordinary case
         """Keep to the window in use between the steps of one call, or let go of it again.
@@ -237,8 +239,11 @@ class TargetRuntime(ABC):
         """Set a slider or stepper to *value*, and prove it by reading it back."""
         raise DeviceError("setting a value is unsupported", code="unsupported_capability")
 
-    def page_access_needed(self) -> dict[str, Any] | None:
+    def page_access_needed(self, *, before_link: bool = False) -> dict[str, Any] | None:
         """What to record before a browser may show its page here, or None when nothing is due.
+
+        With ``before_link`` it is about the browser that the next address will open in, because
+        a page is only sure to show itself when it was asked before it loads.
 
         Optional ``ui.page_access`` contract, for targets where a browser keeps the text of its
         page out of the accessibility tree until it is asked.

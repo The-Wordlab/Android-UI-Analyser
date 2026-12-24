@@ -2444,6 +2444,7 @@ class Engine:
     _map_skips_ocr = engine_analyze._map_skips_ocr
     _run_vision = engine_analyze._run_vision
     _repair_lossy_text = engine_analyze._repair_lossy_text
+    _show_page = engine_analyze._show_page
     ask_screen = engine_analyze.ask_screen
     _resolve_pins = engine_analyze._resolve_pins
     _attach_visual_identity = engine_analyze._attach_visual_identity

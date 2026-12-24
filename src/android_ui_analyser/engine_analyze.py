@@ -132,14 +132,16 @@ def _context(self: Engine) -> tuple[Device, int, int]:
     return device, w, h
 
 
-def _show_page(self: Engine) -> None:
+def _show_page(self: Engine, *, before_link: bool = False) -> None:
     """Have a browser put its page into the tree, with the way back written down first."""
     if not self.platform.supports("ui.page_access"):
         return
     runtime = self.platform.runtime_capability("ui.page_access", self.device)
-    access = runtime.page_access_needed()
+    access = runtime.page_access_needed(before_link=before_link)
     if access is None:
         return
+    if before_link:
+        access["before_link"] = True
     self.record_device_change(
         key=f"page_access:{access.get('process')}", kind="page_access", op="close_page_access",
         args=access, detail="a browser shows its page to accessibility",
@@ -1346,6 +1348,12 @@ def _analyze_screen(
         # Provenance matters: text that came from OCR is not text the app exposed.
         providers_used.append(_repair_provider)
     _lossy, _lossy_hint = _detect_lossy_text(elements)
+    if getattr(device, "page_is_missing", False) is True:
+        _lossy, _lossy_hint = True, (
+            "This browser window shows no page to AuA, only its own buttons. Browsers keep a page back "
+            "while other windows cover it. Open the address again with a profile (`--in`), use "
+            "`--platform chrome`, or ask the user to uncover the window."
+        )
     if _lossy and hierarchy_observation is not None and hierarchy_observation.ocr_provider:
         _lossy_hint = (
             "The hierarchy contains unrepresentable text; raw Apple Vision OCR elements "

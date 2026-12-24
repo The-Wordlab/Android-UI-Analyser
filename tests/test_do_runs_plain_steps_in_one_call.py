@@ -229,7 +229,9 @@ def test_what_the_button_really_says_decides(engine: Any, monkeypatch) -> None:
 @pytest.mark.parametrize("kind,key,safe", [
     ("TextField", "return", True), ("TextArea", "return", False), ("Table", "return", False),
     ("TextField", "delete", True), ("Table", "delete", False), ("Table", "cmd+delete", False),
-    ("Table", "tab", True), ("TextArea", "down", True),
+    ("Table", "tab", True), ("TextArea", "down", True), ("WebArea", "return", False),
+    ("ScrollArea", "delete", False), ("android.widget.EditText", "return", True),
+    ("SecureTextField", "return", True), ("MultiAutoCompleteTextView", "delete", True),
 ])
 def test_return_and_delete_depend_on_where_the_cursor_is(engine: Any, monkeypatch, kind, key, safe) -> None:
     focused = _element(7, kind, "x").model_copy(update={"focused": True})

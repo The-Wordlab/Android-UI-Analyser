@@ -484,6 +484,10 @@ class MacRuntime(TargetRuntime):
             observed = replace(observed, png=png)
         self._last = replace(observed, elements=macos_tree.name_rows(nodes))
         self.read_was_cut = read.partial
+        # A browser that was asked for its page and shows none keeps it back while it is covered.
+        self.page_is_missing = _shows_pages_on_request(host.bundle_id(read.pid)) and not read.sheet and not any(
+            node["ax_role"] == "AXWebArea" for node in read.nodes
+        )
         self._fresh = True
         return self._last
 
@@ -1208,12 +1212,12 @@ class MacRuntime(TargetRuntime):
 
     # -- the page in a browser ------------------------------------------------------------------
 
-    def page_access_needed(self) -> dict[str, Any] | None:
+    def page_access_needed(self, *, before_link: bool = False) -> dict[str, Any] | None:
         host = self._maybe_host()
-        if host is None or not self._app:
+        if host is None or not (self._app or before_link):
             return None
         try:
-            pid = self._pid(self._target_app())
+            pid = self._link_browser() if before_link else self._pid(self._target_app())
         except (DeviceError, UsageError):
             return None  # The read that follows reports it.
         bundle = host.bundle_id(pid)
@@ -1228,7 +1232,7 @@ class MacRuntime(TargetRuntime):
         host, pid = self._host(), int(access["process"])
         self._acted()
         host.set(host.application(pid), _PAGE_ACCESS, True)
-        return self._await_page(pid)
+        return bool(access.get("before_link")) or self._await_page(pid)
 
     def _await_page(self, pid: int, *, words: int = 0) -> bool:
         """Wait until the browser shows a page, with at least that many texts on it."""
@@ -1942,28 +1946,34 @@ class MacRuntime(TargetRuntime):
             ". Fill in forms with `aua --platform web` or `--platform chrome`"
         ))
 
+    def _link_browser(self) -> int:
+        """The browser an address goes to: the one in use, or the user's default."""
+        bound = self._app_id(self._app) if self._app else ""
+        if self._app and (_shows_pages_on_request(bound) or _shows_pages_on_request(
+            self._host().bundle_id(self._pid(self._app))
+        )):
+            return self._pid(self._app)
+        browsers = [
+            app for app in self._apps().openers("https://example.com") if _shows_pages_on_request(app.bundle_id)
+        ]
+        if not browsers:
+            raise UsageError("no Chromium browser is installed", code="macos_app_missing")
+        app = browsers[0]
+        copies = next((a.pids for a in self._apps().running() if a.app_id == app.app_id), ())
+        if not copies:
+            raise DeviceError(
+                f"{app.name} is not running.", code="no_target",
+                hint=f"Open it first: `aua --platform macos open-and-analyze \"{app.name}\"`.",
+            )
+        return copies[0] if len(copies) == 1 else self._tools.own_process(app.app_id)
+
     def open_link_in(self, uri: str, profile: str) -> Opened:
         host, target = self._host(), uri.strip()
         if _WEB_ADDRESS.fullmatch(target):
             target = f"https://{target}"
         if not re.match(r"https?://[^\s]+$", target, re.IGNORECASE):
             raise UsageError("only a web address can be opened under a browser profile")
-        bound = self._app_id(self._app) if self._app else ""
-        if self._app and _shows_pages_on_request(bound):
-            pid = self._pid(self._app)
-        else:
-            browsers = [a for a in self._apps().openers("https://example.com")
-                        if _shows_pages_on_request(a.bundle_id)]
-            if not browsers:
-                raise UsageError("no Chromium browser is installed", code="macos_app_missing")
-            app = browsers[0]
-            copies = next((a.pids for a in self._apps().running() if a.app_id == app.app_id), ())
-            if not copies:
-                raise DeviceError(
-                    f"{app.name} is not running.", code="no_target",
-                    hint=f"Open it first: `aua --platform macos open-and-analyze \"{app.name}\"`.",
-                )
-            pid = copies[0] if len(copies) == 1 else self._tools.own_process(app.app_id)
+        pid = self._link_browser()
         front = host.front()
         window, name = BrowserWindows(host, pid).open(target, profile)
         self._bind(f"PID:{pid}", window)

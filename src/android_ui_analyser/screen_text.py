@@ -302,6 +302,8 @@ def screen_lines(payload: dict[str, Any], told: Sequence[str] = ()) -> list[str]
         value = meta.get(key)
         if value and not isinstance(value, (dict, list)) and key not in told:
             out.append(f"! {key.replace('_', ' ')}: {_said(value).split('. ')[0]}")
+    if meta.get("lossy_hint"):
+        out.append(f"! {_said(meta['lossy_hint'])}")
     if meta.get("read_was_cut"):
         out.append("! this window holds more than one read can take, so some of it is missing here")
     from .projection import offers

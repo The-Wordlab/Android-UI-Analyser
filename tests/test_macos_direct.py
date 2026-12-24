@@ -834,7 +834,7 @@ def _chrome(host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         node = plain(pid)
         if state["focus"]:
             node.values["AXFocusedUIElement"] = bar
-        node.values["AXFocusedWindow"] = fresh
+        node.values["AXFocusedWindow"] = fresh if fresh in host.windows[pid] else host.main[pid]
         return node
 
     def key(pid: int, code: int, **more: Any) -> None:
@@ -1175,3 +1175,61 @@ def test_the_mac_profile_answers_in_text_without_being_asked(engine, host) -> No
 
     seen, _ = asyncio.run(talk())
     assert seen.startswith("# ") and "[button] Continue" in seen
+
+
+def test_a_browser_is_asked_for_its_page_before_the_window_opens(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    order: list[str] = []
+    access = {"on": False}
+    plain, change = host.get, host.set
+
+    def get(node: Node, name: str) -> Any:
+        return access["on"] if name == "AXEnhancedUserInterface" else plain(node, name)
+
+    def put(node: Node, name: str, value: Any) -> None:
+        if name == "AXEnhancedUserInterface":
+            access["on"] = value
+            order.append("asked")
+            assert state["fresh"] not in host.windows[PID]
+        else:
+            change(node, name, value)
+
+    monkeypatch.setattr(host, "get", get)
+    monkeypatch.setattr(host, "set", put)
+    monkeypatch.setattr(Engine, "record_device_change", lambda self, **change: order.append(change["kind"]))
+    browsing.open_link("example.com", profile="Home", observe=False)
+    assert order == ["page_access", "asked"] and state["fresh"] in host.windows[PID]
+
+
+def test_a_page_that_is_kept_back_is_said_to_be_missing(browsing, host, monkeypatch) -> None:
+    from android_ui_analyser.screen_text import render_text
+
+    _browser(host, on=True)["on"] = True
+    assert browsing.analyze(with_ocr=False).meta.lossy_hint is None
+    host.window.kids = list(host.window.kids)
+    monkeypatch.setattr(host, "children", lambda node: node.kids)
+    plain = host.get
+    monkeypatch.setattr(host, "get", lambda node, name: node.kids if name == "AXChildren" else plain(node, name))
+    browsing.device._acted()
+    seen = browsing.analyze(with_ocr=False, no_cache=True)
+    assert "keep a page back" in str(seen.meta.lossy_hint)
+    assert "! This browser window shows no page" in (render_text(json.loads(seen.model_dump_json())) or "")
+
+
+def test_a_browser_with_one_profile_opens_a_window_though_no_title_names_it(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    host.windows[PID] = [host.window]
+    host.window.values["AXTitle"] = "Mail - Browser"
+    host.bar.kids[-1].kids[0].kids[:] = [_item("My Browser"), _item("Edit…"), _item("Add Profile…")]
+    browsing.device.open_link_in("https://example.com", "my browser")
+    assert state["fresh"] in host.windows[PID] and state["keys"] == [(PID, 36)]
+
+
+def test_a_profile_that_only_comes_forward_still_gets_its_own_window(browsing, host, monkeypatch) -> None:
+    state = _chrome(host, monkeypatch)
+    for window in (host.window, host.other):
+        window.values["AXTitle"] = "Mail - Browser"
+    items = host.bar.kids[-1].kids[0].kids
+    items[0].then = lambda: host.main.update({PID: host.other})
+    browsing.device.open_link_in("https://example.com", "Work")
+    assert items[0].presses == 1 and state["fresh"] in host.windows[PID]

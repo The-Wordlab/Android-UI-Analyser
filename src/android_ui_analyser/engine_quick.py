@@ -158,11 +158,16 @@ def _key_is_safe(self: Engine, key: str) -> bool:
     if deletes:
         return bool(focused) and "+" not in key
     # In a field of one line Return confirms or searches. In a larger one it can send a message.
-    return bool(focused) and not any("area" in el.type.casefold() for el in focused)
+    return bool(focused) and not any(el.type.casefold().endswith("textarea") for el in focused)
+
+
+_FIELD = re.compile(
+    r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$"
+)
 
 
 def _is_field(el: Element) -> bool:
-    return any(word in el.type.casefold() for word in ("field", "area", "edit", "input", "combo"))
+    return bool(_FIELD.search(el.type.casefold()))
 
 
 def _field(self: Engine, name: str) -> dict[str, Any]:

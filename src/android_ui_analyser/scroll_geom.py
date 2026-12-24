@@ -34,6 +34,7 @@ class ScrollProbe:
     controls: Sample = ()
     offset: ScrollPosition | None = None
     surface_id: str | None = None
+    page_offset: ScrollPosition | None = None
     children: tuple[Element, ...] = field(default=(), compare=False, repr=False)
 
     def find(
