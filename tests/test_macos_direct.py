@@ -1164,3 +1164,14 @@ def test_do_goes_on_when_its_own_dialog_window_closes(engine, host) -> None:
     host.go.then, dialog.kids[0].then = show, close
     done = engine.do_steps(["tap Continue", "tap Fine", "see Continue"])
     assert done.ok, done.detail
+
+
+def test_the_mac_profile_answers_in_text_without_being_asked(engine, host) -> None:
+    async def talk() -> list[str]:
+        async with create_connected_server_and_client_session(build_server(engine, tool_profile="mac")) as client:
+            seen = await client.call_tool("analyze_screen", {})
+            done = await client.call_tool("open_link_and_analyze", {"uri": "notes", "package": "x"})
+            return [result.content[0].text for result in (seen, done)]
+
+    seen, _ = asyncio.run(talk())
+    assert seen.startswith("# ") and "[button] Continue" in seen

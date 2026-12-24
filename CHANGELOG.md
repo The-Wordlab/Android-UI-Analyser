@@ -34,6 +34,8 @@ notes, so you can check for a newer version — and read what changed — withou
   left, and typed text is never logged. Deleting, sending, paying and quitting need
   `--allow-destructive`, judged by what the control itself says, in several languages. Works on every platform. Steps can also `turn on Loud`,
   `pick Green in Color` and `set Level to 7`, and each of these is checked afterwards.
+- A small MCP tool set for Mac apps: `aua --platform macos mcp --tool-profile mac`. It has 28 tools
+  instead of about 190 and answers in plain text.
 - Read the page in Chrome, Edge, Brave and other Chromium browsers on a Mac without the extension.
   AuA asks the browser for it, and takes that back when the lease ends. Pages scroll in the
   background, and `read-list` returns a whole page, also what is off screen.

@@ -1953,6 +1953,9 @@ when `reusable` is true. A single `flow_run` can execute a saved journey and che
 its final state. Use `browser_logs` for details or `full_result=true` for the standard
 reply. Compact mode also includes network, proxy, storage and trace tools.
 
+For Mac apps, `aua --platform macos mcp --tool-profile mac` offers 28 tools and answers with the
+screen as plain text, so an agent needs no screenshots.
+
 For the wider navigation and reporting tool set, `aua --platform web mcp --tool-profile web` advertises a smaller catalogue of
 session, UI, map/flow and browser tools. `AUA_MCP_TOOL_PROFILE=web` is the equivalent environment
 setting. The compatible default is `full`; profiles are explicit and do not select the platform.

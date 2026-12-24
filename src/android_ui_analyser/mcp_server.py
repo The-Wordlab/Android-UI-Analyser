@@ -55,6 +55,9 @@ from .mcp_profiles import (
     COMPACT_FIELD_HELP,
     COMPACT_INSTRUCTIONS,
     COMPACT_WEB_TOOLS,
+    MAC_HIDDEN_FIELDS,
+    MAC_INSTRUCTIONS,
+    MAC_TOOLS,
     WEB_INSTRUCTIONS,
     WEB_TOOL_NAMES,
     ToolProfile,
@@ -6008,6 +6011,17 @@ def build_server(
                 }
             tool.inputSchema = {**tool.inputSchema, "properties": properties}
         instructions = (COMPACT_INSTRUCTIONS + " " + extra).rstrip()
+    elif profile is ToolProfile.mac:
+        definitions = [tool for tool in definitions if tool.name in MAC_TOOLS]
+        for tool in definitions:
+            properties = {
+                key: value for key, value in tool.inputSchema.get("properties", {}).items()
+                if key not in MAC_HIDDEN_FIELDS
+            }
+            tool.inputSchema = {**tool.inputSchema, "properties": properties}
+            if tool.description:
+                tool.description = tool.description.removesuffix(_OBSERVATION_HELP)
+        instructions = (MAC_INSTRUCTIONS + " " + extra).rstrip()
     elif profile is ToolProfile.web:
         definitions = [tool for tool in definitions if tool.name in WEB_TOOL_NAMES]
         instructions = (WEB_INSTRUCTIONS + " " + extra).rstrip()
@@ -6216,7 +6230,7 @@ def build_server(
             return Projection.for_observation(spec, meta=meta_spec, fmt=OutputFormat.json)
 
         # The text form chooses for itself what is worth a word, so it needs the whole screen.
-        as_text = getattr(engine, "_mcp_text", False) and not getattr(
+        as_text = getattr(engine, "_mcp_text", profile is ToolProfile.mac) and not getattr(
             engine, "_mcp_agent_response", False
         )
 

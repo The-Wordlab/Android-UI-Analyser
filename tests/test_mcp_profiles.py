@@ -11,7 +11,7 @@ from android_ui_analyser import mcp_server
 from android_ui_analyser.capabilities import render_mcp_instructions
 from android_ui_analyser.cli import app
 from android_ui_analyser.engine import Engine
-from android_ui_analyser.mcp_profiles import WEB_TOOL_NAMES, ToolProfile
+from android_ui_analyser.mcp_profiles import MAC_TOOLS, WEB_TOOL_NAMES, ToolProfile
 from conftest import FakeDevice, make_config
 
 
@@ -509,3 +509,26 @@ def test_remote_access_is_never_listed_or_dispatched(profile, monkeypatch, env):
         anyio.run(run)
     finally:
         engine.close()
+
+
+def test_the_mac_profile_is_small_and_complete():
+    full = {tool.name for tool in mcp_server._tool_definitions()}
+    assert full >= MAC_TOOLS
+
+    async def sizes():
+        found = {}
+        for profile in ("full", "mac"):
+            server = mcp_server.build_server(_engine(), tool_profile=profile)
+            async with create_connected_server_and_client_session(server) as client:
+                tools = (await client.list_tools()).tools
+                found[profile] = tools, sum(len(tool.model_dump_json()) for tool in tools)
+        return found
+
+    found = anyio.run(sizes)
+    tools, size = found["mac"]
+    assert {tool.name for tool in tools} == MAC_TOOLS
+    assert size < 0.12 * found["full"][1]
+    do = next(tool for tool in tools if tool.name == "do_and_analyze")
+    assert set(do.inputSchema["properties"]) >= {"steps", "allow_destructive"}
+    for tool in tools:
+        assert set(tool.inputSchema.get("required", ())) <= set(tool.inputSchema.get("properties", {}))

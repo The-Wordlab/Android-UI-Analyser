@@ -12244,7 +12244,8 @@ def mcp(
         ToolProfile.full,
         "--tool-profile",
         envvar="AUA_MCP_TOOL_PROFILE",
-        help="Tool catalogue: full (default), web, or web-compact for smaller agent replies.",
+        help="Tool catalogue: full (default), web, web-compact for smaller agent replies, or mac for "
+        "Mac apps with plain-text answers.",
     ),
     http: bool = typer.Option(
         False,

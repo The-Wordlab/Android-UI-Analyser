@@ -76,7 +76,8 @@ def _preview(response):
     return data, image
 
 
-@pytest.mark.parametrize("profile", list(ToolProfile))
+# The Mac set answers in text with a name for each control, so it offers no icon pictures.
+@pytest.mark.parametrize("profile", [p for p in ToolProfile if p is not ToolProfile.mac])
 def test_uses_the_final_picture_without_an_extra_capture(icons, profile):
     engine, device = icons
     engine._mcp_agent_response = profile == ToolProfile.full

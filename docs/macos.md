@@ -53,6 +53,14 @@ mac read-list --pages 5                        # the text of a long list, no OCR
 MCP has the same as `do_and_analyze`, `open_link_and_analyze`, `menu_and_analyze`, `menu_find`, `key_and_analyze`,
 `app_list` and `app_window_and_analyze`.
 
+For an agent that works in Mac apps, start the server with the small tool set:
+
+```bash
+aua --platform macos mcp --tool-profile mac      # or AUA_MCP_TOOL_PROFILE=mac
+```
+
+It offers 28 tools instead of about 190 and answers with the screen as text from the start.
+
 The app you open stays the target while the warm helper runs. To pin one for every call, set
 `AUA_PLATFORMS__MACOS__APP` or the configuration below, or attach with
 `session_start(platform="macos", package="com.apple.TextEdit", launch_app=false, goal="Check the document window")`.
