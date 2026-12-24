@@ -62,6 +62,7 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - After a tap on a name that is not there, the next command could be given the words read off the
   picture instead of the controls. It now always gets the controls.
+- `lease release` says when nobody holds the lease, instead of "held by another agent".
 - Scrolling a web page into an empty part no longer answers `already-at-end`. The browser reports
   where the page stands, so the distance and the end are exact.
 - macOS: a browser page behind other windows is read as it is now. Such a page reports a change only

@@ -8987,6 +8987,19 @@ def lease_cmd(
                     owner=owner,
                     platform=platform_name,
                 )
+                if not owned and lease_mod.holder(cache, target, platform=platform_name) is None:
+                    # Nothing to give back, and changes that others still own are not touched.
+                    _echo_json(
+                        {
+                            "ok": True,
+                            "action": "lease-release",
+                            "serial": target,
+                            "forced": False,
+                            "detail": "nobody held this lease, so there was nothing to release",
+                        },
+                        fmt,
+                    )
+                    return
                 if not owned:
                     raise DeviceLeasedError(
                         f"{target} is held by another agent",
