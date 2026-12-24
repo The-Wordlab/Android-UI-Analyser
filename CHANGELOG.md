@@ -13,11 +13,32 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Read the text of a long list in a Mac app with `aua read-list` or MCP `read_list`. Rows come from
+  the accessibility tree, off-screen ones included, without OCR. `--pages N` also scrolls and
+  joins the pages without repeats.
 - Choose the languages Apple Vision reads with `models.apple_vision.languages`. The default,
   `auto`, finds the language of each line.
 
+### Changed
+
+- When the Mac is leased, the error says who holds it, for how long and when it was last used. It
+  explains how to wait or be handed the lease and no longer suggests starting an emulator.
+- A Mac list that reports the frame of its whole content is published with its visible part and
+  `clipped: true`.
+
 ### Fixed
 
+- `scroll-and-analyze` works in the background in Mac apps that refuse accessibility scrolling. AuA
+  then sends a wheel gesture to that window, or Page Up and Page Down when the keyboard focus makes
+  that safe. Movement is measured from rows seen before and after, and a list that did not move is
+  reported as `movement-unverified`, not as its end.
+- Element ids of Mac apps work in the next command. Before, each command started a new set, so
+  `--from el:…` failed right after `session start` returned the id. A named list now keeps its id
+  while it scrolls.
+- `key-and-analyze` with Page Up, Page Down, Home or End tries again, at most three times in all,
+  when the focus changed before the key was sent. Other keys keep one attempt.
+- Controls that a Mac app keeps in its accessibility tree but does not draw, such as the call bar of
+  a chat app, are no longer listed or used to name the screen.
 - Persian and Arabic text is read as such instead of coming out as junk letters, and Mac windows are
   no longer shrunk before OCR. Readings that are mostly guessed symbols are dropped on every
   platform.

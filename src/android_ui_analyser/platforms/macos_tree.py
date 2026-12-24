@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -24,7 +25,7 @@ TREE_FORMAT = "aua-macos-ax/1"
 SCROLL_ROLES = frozenset({"AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser"})
 _TOGGLE_ROLES = frozenset({"AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle"})
 # Window chrome whose only text is a number: rulers and scroll bar positions.
-_SKIPPED_ROLES = frozenset(
+CHROME_ROLES = frozenset(
     {"AXWindow", "AXRuler", "AXRulerMarker", "AXScrollBar", "AXValueIndicator"}
 )
 
@@ -79,9 +80,125 @@ def native_rect(element: dict[str, Any]) -> tuple[float, float, float, float] | 
     return (x, y, x + width, y + height)
 
 
+def focus_rect(focus: Any) -> tuple[float, float, float, float] | None:
+    """Peekaboo gives the focused control's frame as ``[[x, y], [width, height]]``."""
+    try:
+        (x, y), (width, height) = focus["frame"]
+        rect = (float(x), float(y), float(x) + float(width), float(y) + float(height))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return rect if all(map(math.isfinite, rect)) else None
+
+
+def canonical_bounds(node: dict[str, Any], geometry: DisplayGeometry) -> Bounds | None:
+    """Where the node is on the window picture.
+
+    A list often reports the frame of its whole content, thousands of points above and below
+    the window, and that frame moves with every scroll or new message. Its visible slice is
+    what an agent can use, and it holds still.
+    """
+    rect = native_rect(node)
+    if rect is None:
+        return None
+    bounds = geometry.bounds_to_canonical(rect)
+    if node.get("ax_role") not in SCROLL_ROLES:
+        return bounds
+    width, height = geometry.canonical_size
+    visible = (
+        max(0, bounds[0]),
+        max(0, bounds[1]),
+        min(width, bounds[2]),
+        min(height, bounds[3]),
+    )
+    return visible if visible[0] < visible[2] and visible[1] < visible[3] else bounds
+
+
 def _text(value: Any) -> str | None:
     text = str(value).strip() if value is not None else ""
     return text or None
+
+
+def is_helper_ocr(node: dict[str, Any]) -> bool:
+    """Text Peekaboo read off the picture itself; the app never published it.
+
+    Peekaboo reads English only, so other scripts come out as junk letters. AuA reads the same
+    picture with the right languages and labels those readings ``source=ocr``.
+    """
+    return not node.get("ax_role") and (
+        str(node.get("description") or "").casefold() == "ocr"
+        or str(node.get("id") or "").startswith("ocr_")
+    )
+
+
+def _squashed(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def _named_after_its_class(node: dict[str, Any]) -> bool:
+    """Whether Peekaboo spelled out the identifier because the control has no name.
+
+    Qt apps get their class path as an identifier (``Window.Body.TopBar.IconButton``), which
+    reads as a label of a hundred letters and says nothing.
+    """
+    identifier = str(node.get("identifier") or "")
+    spelled = identifier.replace("-button", "").replace("-", " ")
+    return identifier.count(".") >= 2 and _squashed(spelled).casefold() == _squashed(
+        node.get("label")
+    ).casefold()
+
+
+def app_nodes(nodes: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the app itself published, without the text Peekaboo read off the picture.
+
+    Peekaboo also writes such a reading into an unnamed button's label. The readings are listed
+    beside the button, so a label made only of the ones inside it is not the app's own.
+    """
+    readings = [
+        (rect, _squashed(node.get("label")))
+        for node in nodes
+        if is_helper_ocr(node) and (rect := native_rect(node)) is not None
+    ]
+    published: list[dict[str, Any]] = []
+    for node in nodes:
+        if is_helper_ocr(node):
+            continue
+        rect = native_rect(node)
+        label = _squashed(node.get("label"))
+        if (
+            readings
+            and rect is not None
+            and label
+            and node.get("ax_role") == "AXButton"
+            and not any(_text(node.get(key)) for key in ("title", "value", "description", "help"))
+        ):
+            inside = [
+                text
+                for box, text in readings
+                if text
+                and rect[0] - 2 <= (box[0] + box[2]) / 2 <= rect[2] + 2
+                and rect[1] - 2 <= (box[1] + box[3]) / 2 <= rect[3] + 2
+            ]
+            if inside and sorted("".join(inside)) == sorted(label):
+                node = dict(node, label=None)
+        if _named_after_its_class(node):
+            node = dict(node, label=None)
+        published.append(node)
+    return published
+
+
+def scroll_identity(node: dict[str, Any]) -> tuple[str, str, str] | None:
+    """The app's own name for a scroll container, independent of where its content is."""
+    role = str(node.get("ax_role") or "")
+    if role not in SCROLL_ROLES:
+        return None
+    identifier = _text(node.get("identifier"))
+    if identifier is not None and not identifier.startswith("_NS:"):
+        return (role, "id", identifier)
+    label = _text(node.get("label"))
+    described = _text(node.get("role_description"))
+    if label is None or (described is not None and label.casefold() == described.casefold()):
+        return None
+    return (role, "label", label)
 
 
 def is_secure(node: dict[str, Any]) -> bool:
@@ -136,11 +253,13 @@ def name_panel_rows(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return named
 
 
-def _element(node: dict[str, Any], bounds: Bounds, window: str) -> Element | None:
+def _element(
+    node: dict[str, Any], bounds: Bounds, window: str, *, binding: str | None = None
+) -> Element | None:
     """One projection shared by display and exact target resolution."""
     node = public_node(node)
     ax_role = str(node.get("ax_role") or "")
-    if ax_role in _SKIPPED_ROLES:
+    if ax_role in CHROME_ROLES:
         return None
     role_description = _text(node.get("role_description"))
     label = _text(node.get("label"))
@@ -176,6 +295,7 @@ def _element(node: dict[str, Any], bounds: Bounds, window: str) -> Element | Non
         enabled=bool(node.get("is_enabled", True)),
         source=Source.hierarchy,
         window=window,
+        runtime_binding=binding,
         checkable=True if toggle else None,
         checked=(value == "1") if toggle and value in {"0", "1"} else None,
         indeterminate=True if toggle and value == "2" else None,
@@ -200,8 +320,7 @@ def resolve_target(
         return None
     match = None
     for node in nodes:
-        rect = native_rect(node)
-        if rect is None or geometry.bounds_to_canonical(rect) != element.bounds:
+        if canonical_bounds(node, geometry) != element.bounds:
             continue
         actual = _element(node, element.bounds, window)
         if (
@@ -231,26 +350,37 @@ def normalize(
     tree = parse_envelope(raw_tree)
     window = "system" if tree.get("system") else "sheet" if tree.get("sheet") else "app"
     width, height = screen_size
-    collected: list[Element] = []
-    for node in tree.get("elements") or []:
-        if not isinstance(node, dict):
-            continue
+    nodes = [node for node in tree.get("elements") or [] if isinstance(node, dict)]
+    names = Counter(name for node in nodes if (name := scroll_identity(node)) is not None)
+    # The element beside the frame the app reported for it.
+    collected: list[tuple[Element, Bounds]] = []
+    for node in nodes:
         native = native_rect(node)
-        if native is None:
+        bounds = canonical_bounds(node, geometry)
+        if native is None or bounds is None:
             continue
-        bounds: Bounds = geometry.bounds_to_canonical(native)
         if bounds[2] <= 0 or bounds[3] <= 0 or bounds[0] >= width or bounds[1] >= height:
             continue
-        item = _element(node, bounds, window)
+        # A container's place in this flat tree is only guessed from geometry, which moves with
+        # its content. A name no other container in the window has identifies it instead.
+        name = scroll_identity(node)
+        binding = "|".join(name) if name is not None and names[name] == 1 else None
+        item = _element(node, bounds, window, binding=binding)
         if item is not None:
-            collected.append(item)
-    collected.sort(key=lambda element: (element.bounds[1], element.bounds[0]))
-    numbered = [element.model_copy(update={"id": index}) for index, element in enumerate(collected)]
-    containers = [el for el in numbered if el.scrollable]
+            frame = geometry.bounds_to_canonical(native)
+            if frame != bounds:
+                item = item.model_copy(update={"clipped": True})
+            collected.append((item, frame))
+    collected.sort(key=lambda pair: (pair[0].bounds[1], pair[0].bounds[0]))
+    numbered = [
+        (element.model_copy(update={"id": index}), frame)
+        for index, (element, frame) in enumerate(collected)
+    ]
+    containers = [(element, frame) for element, frame in numbered if element.scrollable]
     elements = attach_stable_keys(
         [
-            element.model_copy(update={"parent": _scroll_parent(element, containers)})
-            for element in numbered
+            element.model_copy(update={"parent": _scroll_parent(element, frame, containers)})
+            for element, frame in numbered
         ]
     )
     window_id = tree.get("window_id")
@@ -265,7 +395,9 @@ def _area(bounds: Bounds) -> int:
     return (bounds[2] - bounds[0]) * (bounds[3] - bounds[1])
 
 
-def _scroll_parent(element: Element, elements: Sequence[Element]) -> int | None:
+def _scroll_parent(
+    element: Element, frame: Bounds, containers: Sequence[tuple[Element, Bounds]]
+) -> int | None:
     """The smallest scroll container whose column the element shares.
 
     Peekaboo's elements are flat, and macOS reports list rows even where the list clips them,
@@ -273,17 +405,18 @@ def _scroll_parent(element: Element, elements: Sequence[Element]) -> int | None:
     only sample elements inside the container, so claiming chrome in the same column is harmless.
     """
 
-    ex1, _, ex2, _ = element.bounds
-    best: Element | None = None
-    for candidate in elements:
-        if candidate.id == element.id or not candidate.scrollable:
+    ex1, _, ex2, _ = frame
+    best: tuple[int, Element] | None = None
+    for candidate, content in containers:
+        if candidate.id == element.id:
             continue
-        x1, _, x2, _ = candidate.bounds
-        if not (ex1 < x2 and x1 < ex2) or _area(candidate.bounds) <= _area(element.bounds):
+        x1, _, x2, _ = content
+        area = _area(content)
+        if not (ex1 < x2 and x1 < ex2) or area <= _area(frame):
             continue
-        if best is None or _area(candidate.bounds) < _area(best.bounds):
-            best = candidate
-    return int(best.id) if best is not None else None
+        if best is None or area < best[0]:
+            best = (area, candidate)
+    return int(best[1].id) if best is not None else None
 
 
 _BY_TOKENS = frozenset({"text", "id", "rid", "desc"})
@@ -336,9 +469,13 @@ def find_bounds(
 __all__ = [
     "SCROLL_ROLES",
     "TREE_FORMAT",
+    "app_nodes",
+    "canonical_bounds",
     "envelope",
     "find_bounds",
+    "focus_rect",
     "native_rect",
     "normalize",
     "parse_envelope",
+    "scroll_identity",
 ]

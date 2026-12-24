@@ -682,7 +682,13 @@ class Engine:
                 self._lease_waited_ms = 0
         except DeviceLeasedError as exc:
             if hint := self.platform.lease_conflict_hint():
-                exc.hint = hint
+                sole = self.platform.single_target_id
+                held = (
+                    leases.describe_holder(self._lease_registry_dir, sole, platform=platform_name)
+                    if sole
+                    else None
+                )
+                exc.hint = f"{held} {hint}" if held else hint
             raise
         self._lease_serial = serial
         self._lease_owner_resolved = owner
@@ -2538,9 +2544,11 @@ class Engine:
     _settle_after_swipe = engine_actions._settle_after_swipe
     _probe = engine_actions._probe
     _swipe_once = engine_actions._swipe_once
+    _scroll_step = engine_actions._scroll_step
     swipe = engine_actions.swipe
     scroll = engine_actions.scroll
     scroll_to = engine_actions.scroll_to
+    read_list = engine_actions.read_list
     key = engine_actions.key
     back_gesture = engine_actions.back_gesture
     hide_keyboard = engine_actions.hide_keyboard

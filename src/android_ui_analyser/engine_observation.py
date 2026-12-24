@@ -669,6 +669,11 @@ def _observe(
                 confirmed = (
                     ready and ready.get("via") == "hierarchy" and ready.get("tree_added")
                     and not ready.get("timeout") and self.platform.direct_arrival_wait
+                ) or (
+                    # The frame that proved the scroll is the result, and nothing was sent since.
+                    measured
+                    and self.platform.direct_arrival_wait
+                    and self.platform.supports("ui.scroll_container")
                 )
                 capture = (
                     self.platform.confirmed_observation(self.device) if confirmed

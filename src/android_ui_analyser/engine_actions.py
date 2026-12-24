@@ -39,7 +39,7 @@ from .errors import (
     UsageError,
 )
 from .memory import RouteStep, _id_tail, recorded_selector
-from .platforms.runtime import TargetRuntime
+from .platforms.runtime import ScrollStep, TargetRuntime
 from .schema import (
     ActionResult,
     AnalyzeResult,
@@ -574,8 +574,11 @@ def _resolve_action_key(
             # control whose semantic context changed. Never execute that selector implicitly.
             from .element_handles import selector_alternative
 
+            pool = drop_redundant_ocr(current.elements)
             current = current.model_copy(update={"elements": [
-                el.model_copy(update={"selector": selector_alternative(el, current.elements)})
+                el.model_copy(update={
+                    "selector": selector_alternative(el, current.elements, available=pool)
+                })
                 for el in current.elements
             ]})
             raise ElementNotFoundError(
@@ -2151,6 +2154,25 @@ def _swipe_once(
     return movement
 
 
+def _scroll_step(
+    self: Engine, box: Box, direction: str, percent: int, *, real: bool,
+) -> ScrollStep:
+    """One verified scroll of *box*: the target's own container scrolling, else a swipe."""
+    if real and self.platform.supports("ui.scroll_container"):
+        runtime = self.platform.runtime_capability("ui.scroll_container", self.device)
+        return runtime.scroll_container(box, direction, percent=percent)
+    distance, moved, evidence = self._swipe_once(
+        box, direction, percent, allow_content_turnover=real,
+    )
+    return ScrollStep(moved, distance, evidence, box)
+
+
+#: A container that could not be followed says nothing about where its content is.
+_UNVERIFIED_SCROLL_HINT = (
+    "Inspect the returned observation; the scroll container could not be verified."
+)
+
+
 def swipe(
     self: Engine,
     direction: str | None = None,
@@ -2195,12 +2217,8 @@ def swipe(
             ActionResult(ok=True, action="swipe", target=[x1, y1, x2, y2]), observe, with_image
         )
     with self._acting(f"swipe:{d}"):
-        distance, moved, evidence = self._swipe_once(
-            box,
-            d,
-            percent,
-            allow_content_turnover=real,
-        )
+        done = self._scroll_step(box, d, percent, real=real)
+    distance, moved, evidence = done.distance, done.moved, done.evidence
     self._record_action_safe(step)
     # A no-change swipe stays successful — a swipe is also used to dismiss or
     # page things where "the screen did not move" is the expected outcome. The verdict
@@ -2218,7 +2236,7 @@ def swipe(
                 scrollable=str(real).lower(),
                 evidence=evidence,
             ),
-            hint="Inspect the returned observation; the scroll container could not be verified."
+            hint=(done.hint or _UNVERIFIED_SCROLL_HINT)
             if evidence == "container-unverified"
             else None,
         ),
@@ -2276,26 +2294,27 @@ def scroll(
     step = self._step("scroll", arg=d)
     travelled = 0
     steps = 0
+    skipped = False
+    via: str | None = None
     evidence: str | None = None
+    unscrollable: str | None = None
     defer = _await_arrival and observe and self.platform.direct_arrival_wait
     with self._acting(capture_pre_action=not defer, prefetch=not defer):
         for _ in range(limit):
-            dy, moved, swipe_evidence = self._swipe_once(
-                box,
-                d,
-                percent,
-                allow_content_turnover=real,
-            )
-            if not moved:
-                if swipe_evidence == "container-unverified" or (
-                    not steps and swipe_evidence == "scroll-edge"
+            done = self._scroll_step(box, d, percent, real=real)
+            if not done.moved:
+                if done.evidence == "container-unverified" or (
+                    not steps and done.evidence == "scroll-edge"
                 ):
-                    evidence = swipe_evidence
+                    evidence, unscrollable = done.evidence, done.hint
                 break
             steps += 1
-            travelled += abs(dy)
-            if swipe_evidence == "content-turnover" or evidence is None:
-                evidence = swipe_evidence
+            travelled += abs(done.distance)
+            extent = box[2] - box[0] if d in ("left", "right") else box[3] - box[1]
+            skipped = skipped or abs(done.distance) > extent
+            box, via = done.box or box, done.via or via
+            if done.evidence == "content-turnover" or evidence is None:
+                evidence = done.evidence
     self._record_action_safe(step)
     at_end = steps < limit
     if evidence == "container-unverified":
@@ -2319,9 +2338,13 @@ def scroll(
                 direction=d,
                 scrollable=str(real).lower(),
                 evidence=evidence,
+                via=via,
+                skipped="true" if skipped else None,
             ),
-            hint="Inspect the returned observation; the scroll container could not be verified."
+            hint=(unscrollable or _UNVERIFIED_SCROLL_HINT)
             if evidence == "container-unverified"
+            else "One step moved further than the visible part, so some rows were never on screen."
+            if skipped
             else None,
         ),
         observe,
@@ -2329,6 +2352,64 @@ def scroll(
         defer_until=ok and defer,
         scroll_evidence=evidence,
     )
+
+
+def read_list(
+    self: Engine,
+    direction: str = "page-up",
+    *,
+    pages: int = 0,
+    from_id: int | None = None,
+    selector: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The text of one list from the accessibility tree, joined over *pages* scrolled screenfuls.
+
+    Sends nothing but the scrolling. ``pages=0`` only reads what the app has loaded, which in
+    many apps is far more than the window shows.
+    """
+    from .list_rows import RowCollector, published_row
+
+    if pages < 0:
+        raise UsageError("pages must be 0 or more")
+    d = _scroll_direction(direction)
+    if d not in ("up", "down"):
+        raise UsageError("a list is read page-up (earlier rows) or page-down (later rows)")
+    runtime = self.platform.runtime_capability("ui.list_rows", self.device)
+    box, real = self._scroll_box(from_id=from_id, selector=selector, direction=d)
+    if not real:
+        raise UsageError(
+            "no list was found here",
+            hint="Name one with --from <id> or --rid; `aua analyze` marks lists as scrollable.",
+        )
+    collected = RowCollector()
+    collected.add(runtime.list_rows(box), earlier=d == "down")
+    steps = 0
+    stopped: ScrollStep | None = None
+    if pages:
+        with self._acting(capture_pre_action=False, prefetch=False):
+            while steps < pages:
+                done = self._scroll_step(box, d, 70, real=True)
+                if not done.moved:
+                    stopped = done
+                    break
+                steps += 1
+                box = done.box or box
+                collected.add(runtime.list_rows(box), earlier=d == "down")
+    lost = stopped is not None and stopped.evidence == "container-unverified"
+    result: dict[str, Any] = {
+        "ok": bool(collected.rows) and not lost,
+        "action": "read-list",
+        "outcome": "movement-unverified" if lost else "reached-end" if stopped else "read",
+        "rows": [published_row(row) for row in collected.rows],
+        "count": len(collected.rows),
+        "pages": steps,
+    }
+    if collected.breaks:
+        result["breaks"] = collected.breaks
+        result["hint"] = "Some pages shared no row, so rows between them may be missing."
+    if lost and stopped is not None:
+        result["hint"] = stopped.hint or _UNVERIFIED_SCROLL_HINT
+    return result
 
 
 def scroll_to(
@@ -2412,28 +2493,30 @@ def scroll_to(
     travelled = 0
     steps = 0
     evidence: str | None = None
+    unscrollable: str | None = None
     exhausted = True
     with self._acting():
         for _ in range(max(1, max_swipes)):
-            dy, moved, swipe_evidence = self._swipe_once(
-                box,
-                direction,
-                percent,
-                allow_content_turnover=real,
-            )
-            if swipe_evidence == "container-unverified":
-                evidence = swipe_evidence
+            done = self._scroll_step(box, direction, percent, real=real)
+            if done.evidence == "container-unverified":
+                evidence, unscrollable = done.evidence, done.hint
                 exhausted = False
                 break
+            moved = done.moved
             if moved:
                 steps += 1
-                travelled += abs(dy)
-                if swipe_evidence == "content-turnover" or evidence is None:
-                    evidence = swipe_evidence
+                travelled += abs(done.distance)
+                if done.evidence == "content-turnover" or evidence is None:
+                    evidence = done.evidence
             latest = None
             if anchor is not None:
+                followed = done.box is not None and done.box != box
+                box = done.box or box
                 latest = self._probe(box)
-                if not anchor.same_container(latest):
+                if followed and latest.container is not None:
+                    # The target tracked the container itself while its visible part changed size.
+                    anchor = latest
+                elif not anchor.same_container(latest):
                     evidence = "container-unverified"
                     exhausted = False
                     break
@@ -2464,7 +2547,7 @@ def scroll_to(
                 exhausted="true" if (found is None and exhausted) else None,
             ),
             target=list(found) if found else None,
-            hint="Inspect the returned observation; the scroll container could not be verified."
+            hint=(unscrollable or _UNVERIFIED_SCROLL_HINT)
             if evidence == "container-unverified"
             else locate_hint()
             if found is not None

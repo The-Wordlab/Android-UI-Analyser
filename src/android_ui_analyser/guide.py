@@ -1868,6 +1868,10 @@ def render_markdown(*, brief: bool = False) -> str:
         "open with a separate local CLI. Never repeat an uncertain web action on the desktop. "
         "Use an enabled element ID, `--rid` or `key cmd+o`. An active sheet or permission "
         "prompt replaces the app window. Leave authentication and agent permissions to the user. "
+        "Scrolling stays in the background and is verified: `movement-unverified` means it did "
+        "not work, never that the list ended. To read a long list use `aua read-list --from <id> "
+        "--pages N` (MCP `read_list`), which returns joined rows without OCR. All agents share "
+        "one Mac: when it is leased, wait or ask for `lease transfer`, never `--force`. "
         "See `docs/macos.md` for Peekaboo setup, scrolling and prompt safeguards."
     )
     p.append("")
@@ -2346,6 +2350,7 @@ def render_markdown(*, brief: bool = False) -> str:
         "unknown screens. Web content inside a Custom Tab stays visible to a plain `analyze`. "
         "Readings that only repeat text the tree already reports are withheld "
         "(`ocr.drop_redundant`); pixel-only text always survives. OCR works on a 720px preview "
+        "(Mac windows at full size), finds the language by itself (`models.apple_vision.languages`) "
         "and maps boxes back to original screen coordinates. Route replay settles on the next "
         "step's known selector when possible instead of a full pixel `wait_stable`."
     )

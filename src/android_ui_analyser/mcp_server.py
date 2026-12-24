@@ -1816,6 +1816,25 @@ def _tool_definitions() -> list[types.Tool]:
             },
         ),
         types.Tool(
+            name="read_list",
+            description="Read a long list's text from the accessibility tree (Mac apps): no OCR, no "
+            "repeats, off-screen rows included. pages also scrolls that many screenfuls. Sends "
+            "nothing but the scrolling.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": _ELEMENT_ID_PROP,
+                    "direction": {
+                        "type": "string",
+                        "enum": ["page-up", "page-down"],
+                        "default": "page-up",
+                    },
+                    "pages": {"type": "integer", "minimum": 0, "default": 0},
+                },
+                "additionalProperties": False,
+            },
+        ),
+        types.Tool(
             name="wait_stable",
             description="Wait until the screen stops visually changing (perceptual hash; "
             "works on opaque/Compose/video screens) — for loading / image generation.",
@@ -4047,7 +4066,7 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
     args = dict(args)
     internal_name = _ANALYZED_TOOL_BASES.get(name)
     await_arrival = internal_name in {"tap", "input", "scroll", "key", "set_files"} and bool(args.get("until"))
-    if internal_name in {"scroll", "scroll_to"} and "id" in args:
+    if (internal_name in {"scroll", "scroll_to"} or name == "read_list") and "id" in args:
         anchor = args["id"]
         if type(anchor) is not int and not (isinstance(anchor, str) and anchor.strip()):
             raise UsageError("a scroll anchor must be a nonempty element id")
@@ -4529,6 +4548,13 @@ def _dispatch_tool(engine: Engine, name: str, args: dict[str, Any]) -> Any:
                 observe=args.get("observe", True),
                 with_image=img,
             )
+        )
+    if name == "read_list":
+        return engine.read_list(
+            args.get("direction", "page-up"),
+            pages=int(args.get("pages", 0)),
+            from_id=_ordinal(args.get("id")),
+            selector=_selector_from_args({"id": args.get("id")}),
         )
     if name == "wait_stable":
         return _dump(

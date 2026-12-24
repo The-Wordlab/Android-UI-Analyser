@@ -82,6 +82,7 @@ class FakeMac:
         self.commands: dict[int, str] = {}
         self.frame_overrides: dict[str, Any] = {}
         self.choice = "cancel"
+        self.boot = "00000000-0000-4000-8000-000000000001"
 
     # -- the seam --------------------------------------------------------------------------
 
@@ -100,6 +101,9 @@ class FakeMac:
         if tool == "ps":
             lines = [f"{pid} {command}" for pid, command in self.commands.items()]
             return self._ok(argv, "\n".join(lines).encode())
+        if tool == "sysctl":
+            assert argv[1:] == ("-n", "kern.bootsessionuuid")
+            return self._ok(argv, self.boot.encode() + b"\n")
         if tool == "open":
             return self._ok(argv)
         if tool == "osascript":

@@ -14,6 +14,7 @@ import time
 from abc import ABC
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Any
 
 from ..errors import DeviceError
@@ -21,6 +22,35 @@ from ..providers.base import Bounds, ScreenImage
 from ..read_budget import ReadBudget
 from ..schema import AppContext, Element, MatchMode, ShellResult
 from .geometry import DisplayGeometry
+
+
+@dataclass(frozen=True)
+class ScrollStep:
+    """What one step of :meth:`TargetRuntime.scroll_container` did, read back from the target."""
+
+    moved: bool
+    distance: int = 0
+    """Canonical pixels the content travelled; 0 when it moved by an unknown amount."""
+    evidence: str | None = None
+    """``scroll-offset`` | ``content-turnover`` | ``scroll-edge`` | ``container-unverified``."""
+    box: Bounds | None = None
+    """Where the same container is now. Its visible part can grow or shrink at either end."""
+    hint: str | None = None
+    """What to do when the container could not be scrolled."""
+    via: str | None = None
+    """The platform's name for the way that moved it, when it has more than one."""
+
+
+@dataclass(frozen=True)
+class ListRow:
+    """One row of a list, with the parts of it the app names."""
+
+    text: str
+    fields: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def key(self) -> tuple[str, tuple[tuple[str, str], ...]]:
+        return (self.text, self.fields)
 
 
 class TargetRuntime(ABC):
@@ -146,6 +176,24 @@ class TargetRuntime(ABC):
     def click_element(self, element: Element, x: int, y: int) -> tuple[int, int]:
         """Tap the named control only when it can receive the input, returning the tap point."""
         raise DeviceError("targeted taps are unsupported by this runtime", code="unsupported_capability")
+
+    def scroll_container(self, box: Bounds, direction: str, *, percent: int = 70) -> ScrollStep:
+        """Scroll the container published at *box* once and report what is proven to have moved.
+
+        Optional ``ui.scroll_container`` contract, for targets where a swipe is not the way to
+        scroll. *direction* is the finger's: ``up`` brings later items. An implementation never
+        repeats an input whose outcome it does not know, and never sends one that could type,
+        submit or change a value.
+        """
+        raise DeviceError("container scrolling is unsupported", code="unsupported_capability")
+
+    def list_rows(self, box: Bounds) -> list[ListRow]:
+        """Every row the container at *box* reports, in reading order, off-screen ones included.
+
+        Optional ``ui.list_rows`` contract. Reads the accessibility tree only: no recognised
+        pixels, no input.
+        """
+        raise DeviceError("reading list rows is unsupported", code="unsupported_capability")
 
     def click(self, x: int, y: int) -> None:
         """Tap canonical screenshot-pixel coordinates."""

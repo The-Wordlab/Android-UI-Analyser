@@ -17,7 +17,7 @@ Errors::
 Supported commands
 ------------------
 ping, analyze, ask_screen, has, inspect, screenshot, tap, long_press, drag, mic_inject, mic_speak, input, clear,
-swipe, scroll_to, key, open_link, wait, wait_stable, wait_after_change, memory_update, goto,
+swipe, scroll_to, read_list, key, open_link, wait, wait_stable, wait_after_change, memory_update, goto,
 flow_run, flow_save, navigate, orient, list_devices, app, install_app, logcat,
 job_start, job_status, job_wait, job_cancel, job_list,
 logcat_mark, suite_run, database_list, database_schema, database_query,
@@ -865,6 +865,9 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
             result = engine.scroll_to(**args)
             return _result_ok(result.model_dump(mode="json"))
 
+        elif cmd == "read_list":
+            return _result_ok(engine.read_list(**args))
+
         elif cmd == "expect":
             result = engine.expect(**args)
             return _result_ok(result.model_dump(mode="json"))
@@ -1225,7 +1228,7 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
                 "unknown_command",
                 f"unknown command: {cmd!r}",
                 hint="Valid commands: ping, analyze, has, inspect, screenshot, "
-                "tap, long_press, drag, mic_inject, mic_speak, double_tap, input, clear, swipe, scroll, scroll_to, expect, key, back_gesture, "
+                "tap, long_press, drag, mic_inject, mic_speak, double_tap, input, clear, swipe, scroll, scroll_to, read_list, expect, key, back_gesture, "
                 "hide_keyboard, paste, copy_text, erase, clipboard_set, clipboard_get, "
                 "location_set, orientation_set, orientation_get, airplane_set, airplane_toggle, "
                 "network_status, network_offline, network_restore, "
@@ -1727,6 +1730,17 @@ class DaemonClient:
             # inject derives from the already caller-validated WAV; speak budgets the bounded
             # synthesizer plus the maximum accepted generated WAV.
             timeout = max(timeout, _mic_request_timeout(cmd, args))
+        elif cmd in {"scroll", "scroll_to", "read_list"}:
+            # Each page is read back before the next one. A long read outlives the usual budget,
+            # and giving up on the answer would leave the caller unsure how far it went.
+            steps = max(
+                int(args.get("pages") or 0),
+                int(args.get("max_swipes") or 0),
+                int(args.get("max_steps") or 0)
+                if args.get("to_end") or args.get("to_start")
+                else 0,
+            )
+            timeout = max(timeout, 60.0, 20.0 + 6.0 * steps)
         elif cmd in _LONG_POLL_COMMANDS:
             timeout = max(timeout, 60.0)
         elif self._uses_default_timeout and cmd != "ping":

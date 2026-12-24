@@ -3820,6 +3820,45 @@ def scroll(
     _run(ctx, go)
 
 
+@app.command(name="read-list")
+def read_list(
+    ctx: typer.Context,
+    direction_arg: str | None = typer.Argument(
+        None, metavar="[DIRECTION]", help="page-up for earlier rows (default) or page-down."
+    ),
+    pages: int = typer.Option(
+        0, "--pages", min=0, help="Also scroll this many screenfuls and join their rows."
+    ),
+    from_id: str | None = typer.Option(
+        None, "--from", help="Read the list with this element id, or the one around it (el:…)."
+    ),
+    in_rid: str | None = typer.Option(
+        None, "--in-rid", help="Read the list at this resource-id."
+    ),
+) -> None:
+    """Read the text of a long list without OCR and without repeats (Mac apps).
+
+    `aua read-list` · `aua read-list --from <id> --pages 10` · `aua read-list page-down --pages 3`.
+    Rows come from the accessibility tree, off-screen ones included, from top to bottom. Nothing
+    is sent but the scrolling. ``outcome`` is ``read``, ``reached-end`` or
+    ``movement-unverified``; the last one exits 6 and still returns the rows read so far.
+    """
+
+    def go(engine: Engine, fmt: OutputFormat) -> None:
+        result = _route(
+            engine,
+            "read_list",
+            direction=direction_arg or "page-up",
+            pages=pages,
+            **_scroll_anchor(from_id, in_rid),
+        )
+        _echo_json(result, fmt)
+        if not result.get("ok"):
+            raise typer.Exit(int(ExitCode.NOT_FOUND))
+
+    _run(ctx, go)
+
+
 @app.command(name="scroll-to-and-analyze", cls=AnalyzeCommand)
 def scroll_to(
     ctx: typer.Context,

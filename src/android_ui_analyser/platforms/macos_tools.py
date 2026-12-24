@@ -7,6 +7,7 @@ acts in the background, the way adb serves Android and AXe serves the iOS simula
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,8 @@ from ..errors import DeviceError, InterruptedInputError
 from ..mcp_http import PUBLIC_URL_ENV, WORKSPACE_ENV
 from .ios_tools import CommandResult, CommandRunner
 
+logger = logging.getLogger(__name__)
+
 PEEKABOO_INSTALL_HINT = (
     "Install Peekaboo: `brew install openclaw/tap/peekaboo`, or unpack peekaboo-macos-arm64.tar.gz "
     "from https://github.com/openclaw/Peekaboo/releases onto PATH."
@@ -27,6 +30,9 @@ ACCESS_HINT = (
     "Only the user can grant Mac access. Check `aua --platform macos doctor` afterward."
 )
 _INPUT = frozenset({"click", "type", "press", "scroll"})
+#: Peekaboo proved the keyboard focus moved between the window read and the key, and sent none.
+FOCUS_CHANGED = "macos_focus_changed"
+_WHEEL = Path(__file__).with_name("macos_wheel.py")
 # Command-line marks of a browser that a test tool started.
 _AUTOMATION = ("--remote-debugging-pipe", "--headless", "--enable-automation")
 
@@ -151,6 +157,13 @@ class MacTools:
             if command == "type":
                 # The driver may quote typed data in its own error output.
                 raise DeviceError("The Mac did not confirm text entry.", code="peekaboo_failed")
+            if command == "press" and "focused-element receipt is stale" in str(message).casefold():
+                raise DeviceError(
+                    f"peekaboo press failed: {message}",
+                    code=FOCUS_CHANGED,
+                    hint="No key was sent: the keyboard focus changed first, most likely because "
+                    "someone is using the app. Look at the window again before you retry.",
+                )
             raise DeviceError(
                 f"peekaboo {command} failed: {message or 'no result'}",
                 code="peekaboo_failed",
@@ -213,6 +226,50 @@ class MacTools:
             f'"PID:{pick}", or package="PID:{pick}" in session_start with launch_app=false.',
         )
 
+    def wheel(
+        self,
+        *,
+        pid: int,
+        window_id: int,
+        screen: tuple[float, float],
+        window: tuple[float, float],
+        dx: int,
+        dy: int,
+    ) -> bool:
+        """Send a wheel gesture to one window. False means macOS took nothing."""
+
+        request = {
+            "pid": pid,
+            "window_id": window_id,
+            "screen": list(screen),
+            "window": list(window),
+            "dx": dx,
+            "dy": dy,
+        }
+        try:
+            result = self.run(sys.executable, "-I", str(_WHEEL), json.dumps(request), timeout_s=10.0)
+        except DeviceError as exc:
+            if exc.code != "ios_tool_timeout":
+                raise
+            raise _interrupted() from None
+        try:
+            reply = json.loads(result.text)
+            posted = int(reply["posted"])
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            raise _interrupted() from None
+        if posted <= 0:
+            logger.info("no wheel gesture was sent: %s", reply.get("reason"))
+        return posted > 0
+
+    def boot_session(self) -> str | None:
+        """macOS's own id for the current boot."""
+        try:
+            result = self.run("sysctl", "-n", "kern.bootsessionuuid", timeout_s=4.0)
+        except DeviceError:
+            return None
+        value = result.text.strip()
+        return value if result.ok and len(value) == 36 and value.count("-") == 4 else None
+
     def version(self) -> str:
         result = self.run(self.resolve_peekaboo(), "--version", timeout_s=4.0)
         if not result.ok or not result.text.strip():
@@ -226,4 +283,10 @@ class MacTools:
         return result.text.strip() or None
 
 
-__all__ = ["PEEKABOO_INSTALL_HINT", "MacTools", "macos_fallback_hint", "process_id"]
+__all__ = [
+    "FOCUS_CHANGED",
+    "PEEKABOO_INSTALL_HINT",
+    "MacTools",
+    "macos_fallback_hint",
+    "process_id",
+]

@@ -1820,6 +1820,29 @@ def idle_seconds(entry: dict[str, Any]) -> float:
     return max(0.0, _now() - float(entry.get("last_activity") or 0))
 
 
+def _spell_seconds(seconds: float) -> str:
+    whole = int(seconds)
+    if whole < 60:
+        return f"{whole} s"
+    if whole < 3600:
+        return f"{whole // 60} min"
+    return f"{whole // 3600} h {whole % 3600 // 60} min"
+
+
+def describe_holder(cache_dir: str | Path, serial: TargetLike, *, platform: str) -> str | None:
+    """Who holds this target and since when it has been quiet, for a refusal to show."""
+    entry = read_lease(cache_dir, serial, platform=platform)
+    if entry is None:
+        return None
+    held = ""
+    if acquired := float(entry.get("acquired") or 0):
+        held = f" for {_spell_seconds(max(0.0, _now() - acquired))}"
+    return (
+        f"{entry.get('owner')} has held it{held} and last used it "
+        f"{_spell_seconds(idle_seconds(entry))} ago."
+    )
+
+
 def _lease_lifetime_hint(entries: list[dict[str, Any]], fallback_ttl_s: int) -> str:
     """Describe when these leases actually free without conflating process and TTL owners."""
 

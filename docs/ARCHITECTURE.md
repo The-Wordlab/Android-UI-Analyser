@@ -274,7 +274,7 @@ history of a method continues in its new file.
 | `engine.py` | construction, properties and context managers, device connect and lease lifecycle, the read-only device shell, the device-change ledger and teardown, on-device helper handover, the last-analyze id cache, foreground package/activity reads, caller-turn telemetry |
 | `engine_analyze.py` | perceiving the screen: hierarchy, OCR and vision capture, the analyze pipeline and semantic query, screenshot/inspect/annotate, provider status |
 | `engine_observation.py` | the post-action `observation`: the shared `_observe` pipeline, loading/readiness and settle waits, arrival and stale-risk verdicts, before/after change summary, crash and app-log evidence |
-| `engine_actions.py` | acting by id: target and selector resolution, tap/long-press/double-tap, text input, clear/erase, mic injection, swipe/scroll/key, keyboard, clipboard paste/copy, a11y actions |
+| `engine_actions.py` | acting by id: target and selector resolution, tap/long-press/double-tap, text input, clear/erase, mic injection, swipe/scroll/key, list reading, keyboard, clipboard paste/copy, a11y actions |
 | `engine_waits.py` | has/expect, wait/wait_stable/wait_changed/await_predicate, the locale bridge, the caller-sized wait budget, hierarchy change detection, background jobs |
 | `engine_navigation.py` | goto over the learned map, navigate and reach, the drive lanes, back_until, open_link, map_find |
 | `engine_flows.py` | saved flows: flow_run/save/list/delete, the step executor and its on-device offload, nested-flow preflight, demo recording, suite_run |

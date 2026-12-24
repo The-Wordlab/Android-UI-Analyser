@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..config import Config
 from ..errors import ConfigError, DeviceError
@@ -24,9 +24,13 @@ from .ios_tools import CommandRunner, HostCommandRunner
 from .macos_access import MacAccess, require_local
 from .macos_runtime import MacRuntime
 from .macos_tools import MacTools, process_id
+from .macos_visibility import BoundedReader, CaptionReader
 from .registry import register_platform
 from .runtime import TargetRuntime
 from .services import DESKTOP_ACCESS
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 TARGET_ID = "mac"
 
@@ -46,8 +50,10 @@ class MacPlatform(PlatformAdapter):
             "device.clipboard",
             "ui.files",
             "ui.input",
+            "ui.list_rows",
             "ui.read_deadline",
             "ui.screenshot",
+            "ui.scroll_container",
             "ui.target_tap",
             "ui.tree",
         }
@@ -133,6 +139,32 @@ class MacPlatform(PlatformAdapter):
             TARGET_ID,
             app=self.options.get("app"),
             allow_os_prompts=bool(self.options.get("allow_os_prompts")),
+            read_caption=self._caption_reader(),
+        )
+
+    def _caption_reader(self) -> CaptionReader:
+        """Vision, for checking whether one caption is drawn. Loaded only when pixels cannot tell."""
+        settings = {**(self.config.models.get("apple_vision") or {}), "max_width": 0}
+
+        def read(picture: Image.Image) -> str:
+            from ..providers.ocr.apple_vision import AppleVisionOcrProvider
+
+            # Captions are about ten pixels tall in a window picture; Vision wants more. Without
+            # Vision there is no reading, which counts as "cannot tell".
+            larger = picture.resize((picture.width * 3, picture.height * 3))
+            boxes = AppleVisionOcrProvider(settings).recognize(ScreenImage.from_pil(larger))
+            return " ".join(box.text for box in boxes)
+
+        return BoundedReader(read)
+
+    def lease_conflict_hint(self) -> str:
+        return (
+            "There is only one Mac screen, so no second one can be started. Wait with "
+            "`aua --platform macos session start --goal <goal> --wait-for-lease 60`, or ask the "
+            "user or that agent to hand it over: the holder runs "
+            f"`aua --platform macos lease transfer {TARGET_ID}` and gives you the one-time token "
+            "for `aua --platform macos lease accept <token>`. A holder that is still running keeps "
+            "its lease however long it is quiet. Never take it with --force."
         )
 
     def begin_observation(self, runtime: TargetRuntime) -> tuple[int, int]:

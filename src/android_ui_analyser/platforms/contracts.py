@@ -55,6 +55,10 @@ RUNTIME_CAPABILITIES: dict[str, CapabilitySpec] = {
     "ui.target_tap": _spec("ui.target_tap", CapabilityScope.RUNTIME, "click_element"),
     "ui.files": _spec("ui.files", CapabilityScope.RUNTIME, "set_files"),
     "ui.select": _spec("ui.select", CapabilityScope.RUNTIME, "select_option"),
+    "ui.scroll_container": _spec(
+        "ui.scroll_container", CapabilityScope.RUNTIME, "scroll_container"
+    ),
+    "ui.list_rows": _spec("ui.list_rows", CapabilityScope.RUNTIME, "list_rows"),
     "device.development_tools": _spec(
         "device.development_tools", CapabilityScope.RUNTIME,
         "execute_development_tool", "restore_development_tool",

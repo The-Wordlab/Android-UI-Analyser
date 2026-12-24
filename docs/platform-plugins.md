@@ -240,6 +240,17 @@ Adapters with native hit testing can declare `ui.target_tap`. Their
 tap, and returns the coordinates used. A control the pointer cannot reach can set
 `pointer_blocked` in its normalized element so label resolution preserves its identity.
 
+Where a swipe is not the way to scroll, declare `ui.scroll_container`. The engine passes
+`scroll_container(box, direction, percent=…)` the bounds a container was published with and uses
+the returned `ScrollStep` for `scroll`, `scroll_to` and verified swipes. The runtime reads the
+target back itself. It reports `moved` only with evidence, `scroll-edge` only when the container
+shows its end, and `container-unverified` for everything it cannot prove. It returns the
+container's present bounds, never repeats an input whose outcome is unknown, and never sends one
+that could type, submit or change a value. `ui.list_rows` adds `list_rows(box)`, the rows of a
+container in reading order with off-screen ones included, for `read_list`. Both are implemented
+by the Mac adapter. Android, iOS and web keep the verified swipe, and `read_list` returns the
+unsupported-capability error there.
+
 Explicit point taps resolve `ui.tap_point` and call `runtime.click(x, y)` in screenshot pixels.
 `ui.input` already includes this operation. An adapter that only supports coordinate taps can
 declare `ui.tap_point` independently. With `ui.screenshot` and no `ui.tree`, the shared engine
@@ -257,7 +268,7 @@ Complete structural specifications live in `platforms/contracts.py` and
 
 | Scope | Capability names |
 | --- | --- |
-| Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
+| Runtime | `ui.tree`, `ui.input`, `ui.tap_point`, `ui.target_tap`, `ui.scroll_container`, `ui.list_rows`, `ui.read_deadline`, `app.lifecycle`, `app.files`, `app.links`, `device.keyboard`, `device.clipboard`, `device.location`, `device.orientation`, `device.airplane`, `device.media`, `device.recording`, `device.clock`, `device.accessibility`, `device.touch`, `device.drag`, `device.proxy`, `device.shell` |
 | Adapter | `ui.screenshot`, `ui.peek`, `app.status`, `app.install`, `device.logs` |
 | Service | `app_database`, `developer_settings`, `device_agent`, `feature_flags`, `microphone`, `network`, `network_profiles`, `point_tap_setup`, `proxy`, `target_supervision`, `virtual_targets`, `webview` |
 

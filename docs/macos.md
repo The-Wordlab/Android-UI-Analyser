@@ -38,7 +38,8 @@ aua --platform macos analyze
 aua --platform macos tap-and-analyze --rid NewDocumentButton
 aua --platform macos input-and-analyze --rid "First Text View" "Hello"
 aua --platform macos key-and-analyze cmd+o
-aua --platform macos scroll-and-analyze up             # directions follow the finger
+aua --platform macos scroll-and-analyze page-down      # or page-up for earlier rows
+aua --platform macos read-list --pages 5               # the text of a long list, no OCR
 aua --platform macos app stop com.apple.TextEdit
 ```
 
@@ -52,7 +53,77 @@ platforms:
 ```
 
 `resource_id` is the element's accessibility identifier; AppKit's generated `_NS:` identifiers are
-left out. Bounds use the captured window's pixels, including Retina scaling.
+left out. Bounds use the captured window's pixels, including Retina scaling. A list that reports
+the frame of its whole content is published with its visible part and `clipped: true`.
+
+Element ids (`el:…`) work in later commands until the Mac restarts. A list keeps its id while it
+scrolls and new rows arrive, as long as the app gives it a name no other list in the window has.
+With `id_reusable: false` the app does not tell two elements apart: use the returned `selector`.
+
+## Scroll and read lists
+
+`scroll-and-analyze` works in the background: the pointer, the front app and the keyboard focus
+stay as they are. Apps differ in what they accept, so AuA tries these in order and remembers
+what worked for each list:
+
+1. the list's own accessibility scrolling, then its scroll bar;
+2. a wheel gesture addressed to that window of that process, on a spot without a slider, menu or
+   other control a wheel could change;
+3. Page Up or Page Down, only when the keyboard focus is in the list or in a text field in its
+   column. AuA sends no other key to scroll.
+
+The next way is tried only after a fresh window read shows that the last one did nothing. If an
+input may have arrived, AuA stops there. Movement is measured from rows that are in both reads,
+so it is still right when older rows load meanwhile.
+
+| `detail` starts with | Meaning |
+| --- | --- |
+| `moved` | it scrolled; `dy` is the distance in pixels |
+| `reached-end` | it scrolled and the list then showed its end |
+| `already-at-end` | nothing more that way |
+| `movement-unverified` | it did not move, or that could not be told. Not an end |
+
+`via` names the way that worked: `accessibility`, `scroll-bar`, `wheel` or `page-key`.
+`skipped=true` means one step went further than the visible part, so some rows were never shown.
+
+`read-list` returns the text of a list as rows from top to bottom. It reads the accessibility
+tree only, off-screen rows included, so one read is often many screens of a chat. `--pages N`
+also scrolls N screenfuls and joins the rows without repeats. Rows carry the parts the app names,
+such as `sender` and `message`, or else `text`. `breaks` counts places where two pages shared no
+row, so something may be missing between them. MCP has the same tool as `read_list`.
+
+`key-and-analyze pageup` (also `pagedown`, `home`, `end`) is prepared again, at most three times
+in all, when macOS proves the focus changed before the key was sent. This happens when someone
+uses the app at the same moment. Every other key keeps its single attempt, and a key that may
+have arrived is never repeated.
+
+## What counts as on the screen
+
+Some apps leave a folded panel in the accessibility tree at its old place, for example a call bar
+over a chat header. AuA leaves such controls out when three things hold: they lie across other
+controls, they have a caption, and the caption is not in the window picture. When the picture
+cannot tell, the control stays.
+
+## Text recognition
+
+Apple Vision finds the language of each line by itself. Name languages to override that:
+
+```yaml
+models:
+  apple_vision: { languages: [fa, en] }   # auto by default
+```
+
+Vision has no Persian model. Its Arabic one reads Persian, but writes گ چ پ ژ as their Arabic
+neighbours, so treat a reading as a hint and prefer text from the tree. Mac windows are read at
+full size. Readings that are mostly guessed symbols are dropped. The first Arabic-script reading
+after a macOS update can take several seconds while macOS prepares the model.
+
+## One Mac, many agents
+
+All agents on this Mac share the one `mac` target, and one holds it at a time. A refusal says who
+has it and when it was last used. Wait with `session start --goal … --wait-for-lease 60`, or ask
+for it: the holder runs `aua --platform macos lease transfer mac` and passes on the one-time token
+for `aua --platform macos lease accept <token>`. AuA never takes a lease from a running holder.
 
 ### Two copies of one app
 
@@ -132,8 +203,12 @@ AUA_PLATFORMS__MACOS__APP=com.google.Chrome aua --platform macos analyze
 
 Known limits:
 
-- One scroll step moves the app's own scroll unit: a page in some apps, a tenth of the list in
-  others. Check what arrived rather than counting steps.
+- With accessibility scrolling, one step moves the app's own unit: a page in some apps, a tenth
+  of the list in others. Read `dy` and `skipped` rather than counting steps.
+- A list whose app takes none of the ways above cannot be scrolled in the background. The result
+  is `movement-unverified`.
+- Peekaboo keeps its window pictures in `~/.peekaboo/snapshots`. After reading private
+  windows, remove them with `peekaboo clean --all-snapshots` when no other agent uses the Mac.
 - Some apps ignore keyboard shortcuts while they are in the background (TextEdit ignores `cmd+w`).
   Press the on-screen control instead, such as the window's close button.
 - Agents never drive terminals or agent apps: Claude, Codex, ChatGPT, Terminal, iTerm, Ghostty,

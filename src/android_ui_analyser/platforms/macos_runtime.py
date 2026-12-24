@@ -14,20 +14,21 @@ import math
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from .. import read_budget
-from ..errors import AuaError, DeviceError, UsageError
+from ..errors import AuaError, DeviceError, InterruptedInputError, UsageError
 from ..providers.base import ScreenImage
 from ..schema import AppContext, Bounds, Element, MatchMode
-from . import macos_tree
+from . import macos_scroll, macos_tree
 from .geometry import DisplayGeometry
 from .ios_tools import png_size
 from .macos_panel import FilePanel, PanelAccess
-from .macos_tools import MacTools, process_id
-from .runtime import TargetRuntime
+from .macos_tools import FOCUS_CHANGED, MacTools, process_id
+from .macos_visibility import CaptionReader, drawn_nodes
+from .runtime import ListRow, ScrollStep, TargetRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,13 @@ KEYS: dict[str, str] = {
     "pagedown": "pagedown",
     "page_down": "pagedown",
 }
+# These only move the view or the text cursor, so a press that was proven not to be sent may be
+# prepared again. Every other key stays with its one attempt.
+NAVIGATION_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
+_KEY_ATTEMPTS = 3
+_SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
+_SCROLL_SETTLE_S = 0.25  # an animated page finishes before the window is read again
+_SCROLL_LOAD_S = 0.6  # more rows can still be loading at the end of a list
 
 
 def key_chord(name: str) -> str:
@@ -151,6 +159,15 @@ def _protect_image(
     return output.getvalue()
 
 
+def _edges(window: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    x, y, width, height = window
+    return (x, y, x + width, y + height)
+
+
+def _area(rect: tuple[float, float, float, float]) -> float:
+    return (rect[2] - rect[0]) * (rect[3] - rect[1])
+
+
 def _button_name(label: str | None) -> str:
     return (label or "").replace("’", "'").strip().casefold()
 
@@ -173,6 +190,8 @@ class _Observation:
     geometry: DisplayGeometry
     prompt: _Prompt | None
     sheet: bool
+    focus_role: str | None = None
+    focus: tuple[float, float, float, float] | None = None
 
 
 class MacRuntime(TargetRuntime):
@@ -185,15 +204,28 @@ class MacRuntime(TargetRuntime):
         *,
         app: str | None = None,
         allow_os_prompts: bool = False,
+        read_caption: CaptionReader | None = None,
     ) -> None:
         self.target_id = target_id
         self._tools = tools
         self._app = app
         self._allow_os_prompts = allow_os_prompts
+        self._read_caption = read_caption
+        self._instance: str | None = None
+        self._instance_read = False
+        # The way that last moved each container, so later pages do not try the others again.
+        self._scroll_routes: dict[tuple[Any, ...], str] = {}
         self._last: _Observation | None = None
         self._fresh = False
         self._pending_tree: _Observation | None = None
         self._confirmed: _Observation | None = None
+
+    def instance_token(self) -> str | None:
+        """This boot of the Mac. Element handles are only good within it."""
+        if not self._instance_read:
+            self._instance_read = True
+            self._instance = self._tools.boot_session()
+        return self._instance
 
     # -- observation ------------------------------------------------------------------------
 
@@ -383,9 +415,12 @@ class MacRuntime(TargetRuntime):
         png = _protect_image(png, raw_nodes, geometry, authentication=authentication)
         nodes = [
             macos_tree.public_node(node)
-            for node in raw_nodes
+            for node in macos_tree.app_nodes(raw_nodes)
             if not authentication or node.get("ax_role") == "AXButton"
         ]
+        if prompt is None:
+            # Never offer, name a screen after or press a control the window does not show.
+            nodes = drawn_nodes(nodes, png, geometry, self._read_caption)
         nodes = macos_tree.name_panel_rows(nodes)
         raw_snapshot = data.get("snapshot_id")
         snapshot_id = raw_snapshot.strip() if isinstance(raw_snapshot, str) else ""
@@ -408,6 +443,8 @@ class MacRuntime(TargetRuntime):
             geometry=geometry,
             prompt=prompt,
             sheet=sheet_id is not None,
+            focus_role=str(focus["role"]) if isinstance(focus, dict) and focus.get("role") else None,
+            focus=macos_tree.focus_rect(focus),
         )
         self._fresh = True
         return self._last
@@ -454,7 +491,9 @@ class MacRuntime(TargetRuntime):
     def screenshot(self) -> ScreenImage:
         observed = self._current()
         width, height = observed.geometry.canonical_size
-        return ScreenImage(observed.png, width=width, height=height)
+        return ScreenImage(
+            observed.png, width=width, height=height, logical_width=observed.window[2]
+        )
 
     def find_text(
         self,
@@ -697,15 +736,221 @@ class MacRuntime(TargetRuntime):
         else:
             direction = "right" if dx < 0 else "left"
         # In the background one unit is a page (or a tenth of the scroll bar): about one swipe.
-        self._send(
-            observed,
-            "scroll",
-            "--direction",
-            direction,
-            "--amount",
-            "1",
-            *self._scroll_target(observed, x1, y1),
+        try:
+            self._send(
+                observed,
+                "scroll",
+                "--direction",
+                direction,
+                "--amount",
+                "1",
+                *self._scroll_target(observed, x1, y1),
+            )
+        except InterruptedInputError:
+            raise
+        except DeviceError as exc:
+            # Refused before anything was sent. A wheel gesture over the same distance is the
+            # nearest thing to this swipe, unless it would turn a control under the pointer.
+            if (
+                exc.code != "peekaboo_failed"
+                or observed.pid is None
+                or observed.window_id is None
+                or macos_scroll.changes_value_at(start, observed.elements)
+                or not self._tools.wheel(
+                    pid=observed.pid,
+                    window_id=observed.window_id,
+                    screen=start,
+                    window=(start[0] - observed.window[0], start[1] - observed.window[1]),
+                    dx=round(dx),
+                    dy=round(dy),
+                )
+            ):
+                raise
+
+    # -- scrolling a named container ------------------------------------------------------------
+
+    def list_rows(self, box: Bounds) -> list[ListRow]:
+        observed = self._current()
+        panel = macos_scroll.panel_at(
+            observed.elements, _edges(observed.window), observed.geometry, box
         )
+        return macos_scroll.list_rows(panel, observed.elements) if panel is not None else []
+
+    def scroll_container(self, box: Bounds, direction: str, *, percent: int = 70) -> ScrollStep:
+        """Scroll one list in the background and prove it from the window read afterwards.
+
+        Apps differ in what they accept, so the ways are tried from the most exact to the least:
+        the list's own accessibility scrolling, its scroll bar, a wheel gesture sent to the
+        window, then Page Up or Page Down when the focus makes that safe. The next way is only
+        tried after a fresh read shows the last one did nothing.
+        """
+        horizontal = direction in ("left", "right")
+        observed = self._input_frame()
+        window = _edges(observed.window)
+        found = macos_scroll.panel_at(observed.elements, window, observed.geometry, box)
+        if found is None:
+            return ScrollStep(False, evidence="container-unverified", box=box)
+        panel = found
+        site = (observed.app_id, panel.role, macos_tree.scroll_identity(panel.node), horizontal)
+        known = self._scroll_routes.get(site)
+        ways = sorted(_SCROLL_WAYS, key=lambda way: way != known)
+        accepted = False
+        edge: bool | None = None
+        for way in ways:
+            for attempt in range(_KEY_ATTEMPTS):
+                try:
+                    if not self._scroll_by(way, observed, panel, direction, percent):
+                        break
+                except InterruptedInputError:
+                    # It may still arrive. Report what is visible and send nothing else.
+                    step, observed, _, _ = self._scrolled(observed, panel, direction)
+                    if step.moved:
+                        return step
+                    raise
+                except DeviceError as exc:
+                    if exc.code not in (FOCUS_CHANGED, "peekaboo_failed"):
+                        raise
+                    # Proven unsent. Prepare it again from what the window shows now.
+                    logger.info("%s scrolling was not sent: %s", way, exc.message)
+                    observed = self._input_frame()
+                    again = macos_scroll.same_panel(panel, observed.elements, window)
+                    if again is None or _edges(observed.window) != window:
+                        return ScrollStep(False, evidence="container-unverified", box=box)
+                    panel = again
+                    if exc.code == FOCUS_CHANGED or not attempt:
+                        continue
+                    break
+                step, observed, now, edge = self._scrolled(observed, panel, direction)
+                if now is None or step.evidence == "container-unverified":
+                    return step
+                if step.moved:
+                    self._scroll_routes[site] = way
+                    return replace(step, via=way)
+                accepted = accepted or way == known or way in ("accessibility", "scroll-bar")
+                grown = abs(_area(now.frame) - _area(panel.frame)) > 1.0
+                panel = now
+                if grown:
+                    continue  # more rows loaded meanwhile, so there is something to scroll again
+                if edge or (way == known and edge is None):
+                    return step
+                break
+        # The app took the request and nothing changed: a plain "no change". When no way was
+        # taken, or the list clearly goes on, that must not read as its end.
+        ended = accepted and edge is not False
+        return ScrollStep(
+            False,
+            evidence=None if ended else "container-unverified",
+            box=macos_tree.canonical_bounds(panel.node, observed.geometry),
+            hint=None
+            if ended
+            else "The list did not move. This app takes no background scrolling here. Page Up and "
+            "Page Down work only while the keyboard focus is in this list or in a text field in "
+            "its column.",
+        )
+
+    def _scroll_by(
+        self,
+        way: str,
+        observed: _Observation,
+        panel: macos_scroll.Panel,
+        direction: str,
+        percent: int,
+    ) -> bool:
+        """Send one scroll this way. False means it does not apply here and nothing was sent."""
+        horizontal = direction in ("left", "right")
+        if way in ("accessibility", "scroll-bar"):
+            node = (
+                panel.node
+                if way == "accessibility"
+                else macos_scroll.scroll_bar(panel, observed.elements, horizontal=horizontal)
+            )
+            if node is None or not node.get("id"):
+                return False
+            toward = {"up": "down", "down": "up", "left": "right", "right": "left"}[direction]
+            try:
+                self._send(
+                    observed, "scroll", "--direction", toward, "--amount", "1", "--on", str(node["id"])
+                )
+            except InterruptedInputError:
+                raise
+            except DeviceError as exc:
+                if exc.code != "peekaboo_failed":
+                    raise
+                # Peekaboo confirmed that nothing was sent, so this frame still holds.
+                logger.info("%s scrolling is not supported here: %s", way, exc.message)
+                self._fresh = True
+                return False
+            return True
+        if way == "wheel":
+            point = macos_scroll.wheel_point(panel, observed.elements)
+            if point is None or observed.pid is None or observed.window_id is None:
+                return False
+            left, top, right, bottom = panel.visible
+            length = (right - left) if horizontal else (bottom - top)
+            distance = max(40, round(length * min(percent, 90) / 100))
+            signed = -distance if direction in ("up", "left") else distance
+            self._acted()
+            sent = self._tools.wheel(
+                pid=observed.pid,
+                window_id=observed.window_id,
+                screen=point,
+                window=(point[0] - observed.window[0], point[1] - observed.window[1]),
+                dx=signed if horizontal else 0,
+                dy=0 if horizontal else signed,
+            )
+            self._fresh = not sent
+            return sent
+        if horizontal or not macos_scroll.page_key_reaches(
+            panel, observed.elements, _edges(observed.window), observed.focus_role, observed.focus
+        ):
+            return False
+        self._send(observed, "press", "pagedown" if direction == "up" else "pageup")
+        return True
+
+    def _scrolled(
+        self, before: _Observation, panel: macos_scroll.Panel, direction: str
+    ) -> tuple[ScrollStep, _Observation, macos_scroll.Panel | None, bool | None]:
+        """Read the window again and compare the same list in both frames."""
+        window = _edges(before.window)
+        horizontal = direction in ("left", "right")
+        step = ScrollStep(False)
+        after, now, edge = before, None, None
+        # A wheel gesture can be applied late, and a list at its end can still be loading. One
+        # quiet read is not proof of either.
+        for pause in (_SCROLL_SETTLE_S, _SCROLL_LOAD_S):
+            time.sleep(pause)
+            after = self._observe()
+            now = macos_scroll.same_panel(panel, after.elements, window)
+            if (
+                now is None
+                or after.window != before.window
+                or after.window_id != before.window_id
+                or after.prompt != before.prompt
+                or after.sheet != before.sheet
+            ):
+                return ScrollStep(False, evidence="container-unverified"), after, None, None
+            box = macos_tree.canonical_bounds(now.node, after.geometry)
+            shift = macos_scroll.travelled(
+                panel, before.elements, now, after.elements, horizontal=horizontal
+            )
+            if shift:
+                scale = after.geometry.canonical_size[0] / after.geometry.native_size[0]
+                if (shift < 0) != (direction in ("up", "left")):
+                    # Something else moved the list, for example the person using the app.
+                    unsure = ScrollStep(False, evidence="container-unverified", box=box)
+                    return unsure, after, now, None
+                step = ScrollStep(True, round(-shift * scale), "scroll-offset", box)
+                break
+            if macos_scroll.turned_over(panel, before.elements, now, after.elements):
+                if panel.frame != panel.visible:
+                    # A list that shows where its content is would have moved it. This one was
+                    # filled with something else, such as another chat.
+                    return ScrollStep(False, evidence="container-unverified", box=box), after, now, None
+                step = ScrollStep(True, 0, "content-turnover", box)
+                break
+            edge = macos_scroll.at_edge(now, window, direction)
+            step = ScrollStep(False, evidence="scroll-edge" if edge else None, box=box)
+        return step, after, now, edge
 
     def _scroll_target(self, observed: _Observation, x: int, y: int) -> tuple[str, str]:
         container = self._element_at(observed, x, y, scrollable=True)
@@ -727,7 +972,23 @@ class MacRuntime(TargetRuntime):
         self.press(action)
 
     def press(self, key: str) -> None:
-        self._send(self._input_frame(), "press", key_chord(key))
+        chord = key_chord(key)
+        attempts = _KEY_ATTEMPTS if chord in NAVIGATION_KEYS else 1
+        for left in reversed(range(attempts)):
+            observed = self._input_frame()
+            try:
+                self._send(observed, "press", chord)
+                return
+            except InterruptedInputError:
+                # The key may have arrived. A second one would move twice.
+                raise
+            except DeviceError as exc:
+                if exc.code != FOCUS_CHANGED or not left:
+                    raise
+                # Proven unsent. The new focus must still be a place where this key only moves.
+                if self._input_frame().focus_role in macos_scroll.VALUE_ROLES:
+                    raise
+                logger.info("focus changed before %s was sent; trying again", chord)
 
     # -- apps ---------------------------------------------------------------------------------
 
@@ -805,4 +1066,4 @@ class MacRuntime(TargetRuntime):
         self._acted()
 
 
-__all__ = ["DENIED_APPS", "KEYS", "MacRuntime", "key_chord"]
+__all__ = ["DENIED_APPS", "KEYS", "NAVIGATION_KEYS", "MacRuntime", "key_chord"]
