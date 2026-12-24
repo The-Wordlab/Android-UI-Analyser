@@ -7,12 +7,13 @@ of a new value the way it is told of typing.
 
 from __future__ import annotations
 
+import itertools
 import time
 from typing import Any
 
 from .macos_ax import MacAccessError
 from .macos_host import MacHost, until
-from .macos_reader import WindowReader
+from .macos_reader import WindowRead, WindowReader
 
 _WORDS = frozenset({"AXStaticText", "AXLink", "AXButton", "AXHeading", "AXImage", "AXTextField"})
 _TRIES = 12
@@ -53,64 +54,161 @@ def set_value(host: MacHost, pid: int, field: Any, text: str) -> bool | None:
         return False  # The page replaced the field meanwhile.
 
 
-def scroll_page(host: MacHost, pid: int, window: Any, *, later: bool) -> bool | None:
-    """Bring the next part of the page into view. False at its end, None when it did not react."""
-    read = WindowReader(host).read(pid, window, every_row=True)
-    at = next((i for i, node in enumerate(read.nodes) if node["ax_role"] == "AXWebArea"), None)
-    if at is None:
-        return None
-    page, inside = read.nodes[at], []
-    for node in read.nodes[at + 1 :]:
-        if node["depth"] <= page["depth"]:
-            break
-        if node["ax_role"] in _WORDS:
-            inside.append(read.refs[node["id"]])
-    top = page["bounds"]["y"]
-    height = page["bounds"]["height"]
+class _Page:
+    """The words and controls of a page in reading order, and where each one stands."""
 
-    def place(element: Any) -> tuple[int, float] | None:
+    def __init__(self, host: MacHost, pid: int, read: WindowRead, at: int) -> None:
+        self._host, self._pid = host, pid
+        page = read.nodes[at]
+        self._top = page["bounds"]["y"]
+        self.height = page["bounds"]["height"]
+        inside = itertools.takewhile(lambda node: node["depth"] > page["depth"], read.nodes[at + 1 :])
+        self.nodes = [node for node in inside if node["ax_role"] in _WORDS]
+        self.elements = [read.refs[node["id"]] for node in self.nodes]
+
+    @classmethod
+    def read(cls, host: MacHost, pid: int, window: Any) -> _Page | None:
+        read = WindowReader(host).read(pid, window, every_row=True)
+        at = next((i for i, node in enumerate(read.nodes) if node["ax_role"] == "AXWebArea"), None)
+        return None if at is None else cls(host, pid, read, at)
+
+    def place(self, element: Any) -> tuple[int, float] | None:
         """In view (0), above it (-1) or below it (1), and where. A far one is flat at the edge."""
         try:
-            box = host.box(element)
+            box = self._host.box(element)
         except MacAccessError:
             return None
         if box is None:
             return None
-        if box[1] + box[3] <= top + 2:
+        if box[1] + box[3] <= self._top + 2:
             return -1, box[1]
-        if box[1] >= top + height - 2:
+        if box[1] >= self._top + self.height - 2:
             return 1, box[1]
         return (0, box[1]) if box[3] > 2 else None
 
-    places = [place(element) for element in inside]
+    def show(self, element: Any) -> bool:
+        """Ask an element to come into view. False when it refused."""
+        if self._host.perform(element, "AXScrollToVisible") != 0:
+            return False
+        time.sleep(0.05)
+        self._host.touch(self._pid, self._host.pages[self._pid])  # a covered page has not reported it yet
+        return True
+
+    def in_view(self, element: Any) -> bool:
+        found = self.place(element)
+        return found is not None and found[0] == 0
+
+
+def _show_words(page: _Page, words: str, *, exact: bool, ignore_case: bool) -> bool:
+    def plain(text: Any) -> str:
+        said = " ".join(str(text or "").split())
+        return said.casefold() if ignore_case else said
+
+    wanted, ranked = plain(words), []
+    for index, node in enumerate(page.nodes):
+        said = [plain(node[key]) for key in ("label", "value", "description")]
+        if wanted in said:
+            ranked.append((0 if node["ax_role"] == "AXHeading" else 1, index))
+        elif not exact and any(wanted in text for text in said):
+            ranked.append((2, index))
+    for _, index in sorted(ranked)[:_TRIES]:
+        element = page.elements[index]
+        if page.show(element) and page.in_view(element):
+            return True
+    return False
+
+
+def reveal(
+    host: MacHost, pid: int, window: Any, words: str, *, exact: bool, ignore_case: bool, later: bool = True,
+    seconds: float = 20.0,
+) -> bool | None:
+    """Bring the part of a page that says ``words`` into view, however far away it is.
+
+    A page can load more once its end is reached, so the search goes on from there. False when
+    the page ended without these words, None when this page cannot be searched this way.
+    """
+    end, moved = time.monotonic() + seconds, False
+    while (page := _Page.read(host, pid, window)) is not None:
+        if _show_words(page, words, exact=exact, ignore_case=ignore_case):
+            return True
+        if time.monotonic() > end or not _to_end(page, later=later):
+            break
+        moved = True
+        time.sleep(0.25)
+    return False if moved else None
+
+
+def _to_end(page: _Page, *, later: bool) -> bool:
+    side, tried = 1 if later else -1, 0
+    for element in page.elements[::-1] if later else page.elements:
+        found = page.place(element)
+        if found is None or found[0] != side:
+            continue  # in view already, such as a header that stays while the page moves
+        if page.show(element) and page.in_view(element):
+            return True
+        tried += 1
+        if tried >= _TRIES:
+            break
+    return False
+
+
+def reveal_end(host: MacHost, pid: int, window: Any, *, later: bool) -> bool:
+    """Jump to the last or the first words of a page. False when nothing is left on that side."""
+    page = _Page.read(host, pid, window)
+    return page is not None and _to_end(page, later=later)
+
+
+def scroll_page(host: MacHost, pid: int, window: Any, *, later: bool) -> bool | None:
+    """Bring the next part of the page into view. False at its end, None when it did not react."""
+    page = _Page.read(host, pid, window)
+    if page is None:
+        return None
+    side, places = 1 if later else -1, [page.place(element) for element in page.elements]
     seen = [i for i, found in enumerate(places) if found is not None and found[0] == 0]
-    # Between long pictures or gaps nothing may be in view. Then what was passed tells the place.
-    passed = [i for i, found in enumerate(places) if found is not None and found[0] != (1 if later else -1)]
-    if later:
-        rest = inside[passed[-1] + 1 :] if passed else inside
-    else:
-        rest = inside[: passed[0]][::-1] if passed else inside[::-1]
+    last = max((i for i, found in enumerate(places) if found is not None and found[0] != 1), default=-1)
+    # A far part can have no place yet. It lies ahead when it follows everything passed so far.
+    rest = [
+        i for i, found in enumerate(places)
+        if (found is not None and found[0] == side) or (found is None and later and i > last)
+    ]
+    if not later:
+        rest.reverse()
     if not rest:
         return False
-    # The mark is what should travel to the far side of the view, but not all the way out.
-    mark = inside[seen[-1] if later else seen[0]] if seen else None
-    start = places[seen[-1] if later else seen[0]] if seen else None
+    marks = {i: found[1] for i in seen[:: max(1, len(seen) // 8)] if (found := places[i]) is not None}
+
+    def travelled() -> float:
+        """How far the page moved. Headers and side bars that stay in place do not count."""
+        now = {i: page.place(page.elements[i]) for i in marks}
+        return max((abs(found[1] - marks[i]) for i, found in now.items() if found is not None), default=0.0)
+
     moved = False
-    for element in rest[:_TRIES]:
-        if host.perform(element, "AXScrollToVisible") != 0:
+    # About half as many parts as are in view now, so that one step shows about one new page.
+    stride = max(1, _run(seen, rest[0], later) // 2)
+    for index in rest[stride - 1 :: stride][:_TRIES] or rest[-1:]:
+        if not page.show(page.elements[index]):
             continue
-        time.sleep(0.05)
-        host.touch(pid, host.pages[pid])  # a covered page has not reported the move yet
-        if mark is None or start is None:
-            now = place(element)
-            if now is not None and now[0] == 0:
+        if not marks:
+            if page.in_view(page.elements[index]):
                 return True
             continue
-        now = place(mark)
-        if now is None or now[0] != 0 or abs(now[1] - start[1]) >= 0.55 * height:
+        way = travelled()
+        moved = moved or way > 2
+        if way >= 0.55 * page.height:
+            first = page.place(page.elements[rest[0]])
+            if first is not None and first[0] == -side:
+                page.show(page.elements[rest[0]])  # too far: what comes next must be in view
             return True
-        moved = moved or abs(now[1] - start[1]) > 2
     return True if moved else None
 
 
-__all__ = ["in_page", "scroll_page", "set_value"]
+def _run(seen: list[int], edge: int, later: bool) -> int:
+    """How many parts in view follow one another right up to the edge."""
+    known, count = set(seen), 0
+    at = edge - 1 if later else edge + 1
+    while at in known:
+        count, at = count + 1, at - 1 if later else at + 1
+    return count
+
+
+__all__ = ["in_page", "reveal", "reveal_end", "scroll_page", "set_value"]

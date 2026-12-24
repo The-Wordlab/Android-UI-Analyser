@@ -64,6 +64,7 @@ class MacPlatform(PlatformAdapter):
             "ui.mouse_click",
             "ui.page_access",
             "ui.page_choice",
+            "ui.page_reveal",
             "ui.read_deadline",
             "ui.screenshot",
             "ui.scroll_container",

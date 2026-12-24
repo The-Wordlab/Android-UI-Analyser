@@ -2389,8 +2389,14 @@ def scroll(
     evidence: str | None = None
     unscrollable: str | None = None
     defer = _await_arrival and observe and self.platform.direct_arrival_wait
+    whole_page = (to_end or to_start) and from_id is None and not selector and d in ("up", "down")
     with self._acting(capture_pre_action=not defer, prefetch=not defer):
-        for _ in range(limit):
+        if whole_page and self.platform.supports("ui.page_reveal"):
+            pages_runtime = self.platform.runtime_capability("ui.page_reveal", self.device)
+            if pages_runtime.reveal_end(later=to_end):
+                steps, evidence, skipped = 1, "into-view", True  # the loop goes on from there
+                limit += 1
+        for _ in range(limit - steps):
             done = self._scroll_step(box, d, percent, real=real)
             if not done.moved:
                 if done.evidence == "container-unverified" or (
@@ -2591,7 +2597,15 @@ def scroll_to(
     unscrollable: str | None = None
     exhausted = True
     with self._acting():
-        for _ in range(max(1, max_swipes)):
+        jumps = anchor is None and query_field in ("text", "desc") and self.platform.supports("ui.page_reveal")
+        jumps = jumps and direction in ("up", "down")
+        jumped = self.platform.runtime_capability("ui.page_reveal", self.device).reveal(
+            query, match=mode, ignore_case=ignore_case, later=direction == "up"
+        ) if jumps else None
+        if jumped is not None:
+            found = locate()
+            steps, evidence = 1, "into-view"
+        for _ in range(max(1, max_swipes) if found is None and jumped is not False else 0):
             done = self._scroll_step(box, direction, percent, real=real)
             if done.evidence == "container-unverified":
                 evidence, unscrollable = done.evidence, done.hint

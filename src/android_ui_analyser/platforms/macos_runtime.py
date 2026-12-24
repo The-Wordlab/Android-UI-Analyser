@@ -35,7 +35,7 @@ from .macos_ax import MacAccessError
 from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential, split_chord
-from .macos_page import in_page, scroll_page
+from .macos_page import in_page, reveal, reveal_end, scroll_page
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
@@ -1717,6 +1717,27 @@ class MacRuntime(TargetRuntime):
                     return self._run_item(item, allow_destructive=False)
         self._press_key(key_chord(key))
         return None
+
+    def _page_window(self) -> tuple[MacHost, int, Any] | None:
+        """The window whose web page can be moved without the mouse, when there is one."""
+        read, host = self._gesture_frame().direct, self._maybe_host()
+        if read is None or host is None or read.pid not in host.pages:
+            return None
+        return host, read.pid, read.window
+
+    def reveal(self, words: str, *, match: MatchMode, ignore_case: bool, later: bool) -> bool | None:
+        found = self._page_window()
+        if found is None or match not in (MatchMode.contains, MatchMode.exact):
+            return None
+        self._acted()
+        return reveal(*found, words, exact=match is MatchMode.exact, ignore_case=ignore_case, later=later)
+
+    def reveal_end(self, *, later: bool) -> bool:
+        found = self._page_window()
+        if found is None:
+            return False
+        self._acted()
+        return reveal_end(*found, later=later)
 
     def choose_in_page(self, element: Element, choice: str) -> bool:
         observed = self._gesture_frame()

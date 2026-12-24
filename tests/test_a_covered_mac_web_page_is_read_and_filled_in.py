@@ -126,3 +126,47 @@ def test_a_page_goes_on_from_a_part_where_nothing_is_in_view(page: Node, host: F
     assert scroll_page(host, PID, host.window, later=True) is True and shown == [below]
     below.box = (20, 299, 90, 1)
     assert scroll_page(host, PID, host.window, later=False) is True and shown == [below, above]
+
+
+def test_a_far_part_is_reached_in_one_jump_and_a_heading_wins(page: Node, host: FakeHost) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import reveal, reveal_end
+
+    link = Node("AXLink", box=(20, 60, 90, 20), AXTitle="Sources")
+    note = Node("AXStaticText", box=(20, 299, 90, 1), AXValue="More Sources here")
+    head = Node("AXHeading", box=(20, 299, 90, 1), AXTitle="Sources")
+    page.kids[:] = [link, note, head]
+    asked: list[Node] = []
+
+    def perform(node: Node, action: str) -> int:
+        asked.append(node)
+        host.late.append(lambda: setattr(node, "box", (20, 150, 90, 20)))
+        return 0
+
+    host.perform = perform  # type: ignore[method-assign]
+    assert reveal(host, PID, host.window, "sources", exact=False, ignore_case=True) and asked == [head]
+    assert reveal(host, PID, host.window, "Harbour", exact=False, ignore_case=True, seconds=0) is None
+    assert asked == [head] and reveal_end(host, PID, host.window, later=True) is True and asked == [head, note]
+    assert reveal_end(host, PID, host.window, later=False) is False
+    link.box = (20, 40, 90, 1)
+    assert reveal_end(host, PID, host.window, later=False) is True and asked == [head, note, link]
+
+
+def test_a_header_that_stays_in_place_does_not_hide_the_way_up(page: Node, host: FakeHost) -> None:  # noqa: F811
+    header = Node("AXLink", box=(20, 45, 90, 10), AXTitle="Home")
+    lines = [Node("AXStaticText", box=(20, 60 + 40 * i - 400, 90, 20), AXValue=f"line {i}") for i in range(20)]
+    page.kids[:] = [header, *lines]
+
+    def perform(node: Node, action: str) -> int:
+        y = node.box[1]
+        down = y + 20 - 300 if y + 20 > 300 else y - 60 if y < 60 else 0
+        for line in lines:
+            place = (20, line.box[1] - down, 90, 20)
+            host.late.append(lambda line=line, place=place: setattr(line, "box", place))
+        return 0
+
+    host.perform = perform  # type: ignore[method-assign]
+    turns = 0
+    while scroll_page(host, PID, host.window, later=False):
+        turns += 1
+        assert turns < 12
+    assert lines[0].box[1] == 60 and turns
