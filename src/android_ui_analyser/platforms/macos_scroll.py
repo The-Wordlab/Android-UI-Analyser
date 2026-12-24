@@ -381,12 +381,30 @@ def changes_value_at(point: tuple[float, float], nodes: Sequence[dict[str, Any]]
     )
 
 
+def _overlaps(a: Rect, b: Rect) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
 def covered(
     point: tuple[float, float], button: dict[str, Any], nodes: Sequence[dict[str, Any]]
 ) -> bool:
     """Whether another control, one that does not hold this button, lies at the point too."""
     own = native_rect(button)
     x, y = point
+    # Rows that scrolled out of their list keep a frame, often under the buttons beside it.
+    views = [
+        rect
+        for node in nodes
+        if node.get("ax_role") == "AXScrollArea" and (rect := native_rect(node)) is not None
+    ]
+    lines = [
+        rect
+        for node in nodes
+        if node.get("ax_role") == "AXRow"
+        and (rect := native_rect(node)) is not None
+        and any(view[0] - _JITTER <= rect[0] and rect[2] <= view[2] + _JITTER for view in views)
+        and not any(_overlaps(rect, view) for view in views)
+    ]
     return own is not None and any(
         not (
             rect[0] <= own[0] and rect[1] <= own[1] and rect[2] >= own[2] and rect[3] >= own[3]
@@ -397,6 +415,13 @@ def covered(
         and (rect := native_rect(node)) is not None
         and rect[0] <= x <= rect[2]
         and rect[1] <= y <= rect[3]
+        and not any(
+            line[0] - _JITTER <= rect[0]
+            and line[1] - _JITTER <= rect[1]
+            and rect[2] <= line[2] + _JITTER
+            and rect[3] <= line[3] + _JITTER
+            for line in lines
+        )
     )
 
 

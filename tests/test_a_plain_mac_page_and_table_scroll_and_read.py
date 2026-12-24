@@ -77,3 +77,14 @@ def test_an_unnamed_scroll_area_keeps_its_identity_while_it_scrolls() -> None:
     first = identity([*table(), *page()])
     assert len(first) == 2
     assert identity([*table(top=-300), *page(top=-345)]) == first
+
+
+def test_rows_scrolled_out_of_their_list_do_not_cover_a_button() -> None:
+    button = node("ok", "AXButton", (20, 400, 120, 30), "Continue", is_actionable=True)
+    nodes = [*table(), button]
+    assert not macos_scroll.covered((80, 415), button, nodes)
+    # A row on show, and any other control on top, still count.
+    shown = node("in", "AXButton", (20, 200, 120, 30), "Below", is_actionable=True)
+    assert macos_scroll.covered((80, 215), shown, [*nodes, shown])
+    over = node("over", "AXButton", (60, 390, 60, 40), "Over", is_actionable=True)
+    assert macos_scroll.covered((80, 415), button, [*nodes, over])

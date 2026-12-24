@@ -50,6 +50,11 @@ FOCUS_OUTSIDE = {
     "target window bounds.",
     "mutation_dispatched": False,
 }
+FOCUS_ELSEWHERE = {
+    "code": "INVALID_INPUT",
+    "message": "Invalid input: Invalid target: Exact-window keyboard focus is not on the target "
+    "window at dispatch. Background keystrokes follow the application's own keyboard focus.",
+}
 MAYBE_SENT = {"code": "INTERACTION_FAILED", "message": "Lost the reply", "mutation_dispatched": True}
 
 
@@ -252,7 +257,9 @@ class ChatMac:
         return CommandResult(argv, 0, stdout, b"")
 
     def _data(self, argv: tuple[str, ...], data: dict[str, Any]) -> CommandResult:
-        return self._ok(argv, json.dumps({"success": True, "data": data}).encode())
+        # Peekaboo puts the receipt beside the data.
+        receipt = {key: data.pop(key) for key in ("target_receipt",) if key in data}
+        return self._ok(argv, json.dumps({"success": True, "data": data, **receipt}).encode())
 
     def _error(self, argv: tuple[str, ...], error: dict[str, Any]) -> CommandResult:
         body = json.dumps({"success": False, "error": error}).encode()
@@ -295,7 +302,7 @@ class ChatMac:
                     "logical_bounds": [list(WINDOW[:2]), list(WINDOW[2:])],
                     "window": {"window_id": WINDOW_ID},
                 },
-                "target_receipt": {"pid": PID, "window_id": WINDOW_ID, "bundle_id": APP_ID},
+                "target_receipt": {"pid": PID, "window_id": WINDOW_ID},
                 "ui_elements": self.nodes(),
                 "focused_element": self.focus,
             },

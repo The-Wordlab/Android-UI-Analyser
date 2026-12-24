@@ -16,6 +16,7 @@ from android_ui_analyser.errors import DeviceError, InterruptedInputError
 from android_ui_analyser.platforms import macos_events, macos_runtime, macos_scroll
 from android_ui_analyser.platforms.geometry import DisplayGeometry
 from fake_chat_mac import (
+    FOCUS_ELSEWHERE,
     HEADER,
     LIST_LEFT,
     MAYBE_SENT,
@@ -335,6 +336,20 @@ def test_an_uncertain_navigation_key_is_never_pressed_twice(tmp_path) -> None:
     with pytest.raises(InterruptedInputError):
         runtime(tmp_path, mac).press("pageup")
     assert len(mac.sent("press")) == 3 and mac.keys == []
+
+
+def test_a_refusal_because_the_focus_is_elsewhere_is_not_a_doubt(tmp_path) -> None:
+    mac = ChatMac()
+    mac.key_errors = [FOCUS_ELSEWHERE]
+    with pytest.raises(DeviceError) as refused:
+        runtime(tmp_path, mac).press("pageup")
+    assert not isinstance(refused.value, InterruptedInputError)
+    assert "No key was sent" in str(refused.value.hint) and len(mac.sent("press")) == 1
+
+    # Any other key could have a second meaning, so there the doubt stays.
+    mac.key_errors = [FOCUS_ELSEWHERE]
+    with pytest.raises(InterruptedInputError):
+        runtime(tmp_path, mac).press("enter")
 
 
 def test_a_retry_does_not_reach_a_control_the_key_would_change(tmp_path) -> None:

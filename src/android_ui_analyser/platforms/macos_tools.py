@@ -35,6 +35,7 @@ FOCUS_CHANGED = "macos_focus_changed"
 #: Peekaboo sent no key because the middle of the focused element is outside the window. A list
 #: that reports the frame of its whole content is almost always in that state.
 FOCUS_OUTSIDE = "macos_focus_outside_window"
+_ONLY_MOVES = frozenset({"pageup", "pagedown", "home", "end"})
 _EVENTS = Path(__file__).with_name("macos_events.py")
 # Command-line marks of a browser that a test tool started.
 _AUTOMATION = ("--remote-debugging-pipe", "--headless", "--enable-automation")
@@ -134,6 +135,22 @@ class MacTools:
             ) from None
         if not isinstance(payload, dict) or payload.get("success") is not True:
             error = payload.get("error") if isinstance(payload, dict) else None
+            if (
+                isinstance(error, dict)
+                and command == "press"
+                and args[1] in _ONLY_MOVES
+                and args[2:3] in ((), ("--snapshot",))
+                and error.get("mutation_dispatched") is None
+                and "keyboard focus is not on the target window"
+                in str(error.get("message")).casefold()
+            ):
+                # Peekaboo checks the focus before it sends, and its refusal carries no receipt.
+                raise DeviceError(
+                    "The keyboard focus is not in this window.",
+                    code="peekaboo_failed",
+                    hint="No key was sent. Scroll the list by its id instead: "
+                    "`scroll-and-analyze page-down --from <id>`.",
+                )
             if command in _INPUT and (
                 not isinstance(error, dict) or error.get("mutation_dispatched") is not False
             ):
@@ -182,7 +199,13 @@ class MacTools:
         data = payload.get("data")
         if command in _INPUT and (result.returncode != 0 or not isinstance(data, dict)):
             raise _interrupted()
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        receipt = payload.get("target_receipt")
+        if isinstance(receipt, dict):
+            # Which process and window answered stands beside the data, not in it.
+            data.setdefault("target_receipt", receipt)
+        return data
 
     def processes(self, app: str) -> list[dict[str, Any]]:
         """Running apps that ``app`` names by bundle id, name or ``PID:1234``."""

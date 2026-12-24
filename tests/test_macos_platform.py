@@ -120,7 +120,10 @@ class FakeMac:
         return CommandResult(argv=argv, returncode=0, stdout=stdout, stderr=b"")
 
     def _reply(self, argv: tuple[str, ...], data: dict[str, Any]) -> CommandResult:
-        return self._ok(argv, json.dumps({"success": True, "data": data}).encode())
+        # Peekaboo puts the receipt beside the data.
+        data = dict(data)
+        receipt = {key: data.pop(key) for key in ("target_receipt",) if key in data}
+        return self._ok(argv, json.dumps({"success": True, "data": data, **receipt}).encode())
 
     def _error(self, argv: tuple[str, ...], error: dict[str, Any]) -> CommandResult:
         return CommandResult(
