@@ -502,7 +502,7 @@ class MacRuntime(TargetRuntime):
             nodes = drawn_nodes(nodes, png, observed.geometry, self._read_caption)
             observed = replace(observed, png=png)
         self._last = replace(observed, elements=macos_tree.name_rows(nodes))
-        self.read_was_cut = read.partial
+        self.read_was_cut, self.window_title = read.partial, " ".join(read.title.split())[:120]
         # A browser that was asked for its page and shows none keeps it back while it is covered.
         self.page_is_missing = _shows_pages_on_request(host.bundle_id(read.pid)) and not read.sheet and not any(
             node["ax_role"] == "AXWebArea" for node in read.nodes
@@ -713,6 +713,7 @@ class MacRuntime(TargetRuntime):
         ):
             snapshot_id = ""
             nodes = [dict(node, is_actionable=False, is_enabled=False) for node in nodes]
+        self.window_title = ""  # this read does not say it, and an older one may be wrong
         self.read_was_cut = any(
             value is True for value in (data.get("truncation") or {}).values()
         )

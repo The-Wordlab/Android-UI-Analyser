@@ -513,6 +513,8 @@ class Meta(BaseModel):
     lossy_text: bool = False
     # The window holds more than one read could take, so something may be missing here.
     read_was_cut: bool = False
+    # The title of the window that was read, where the platform has windows with titles.
+    window_title: str | None = None
     lossy_hint: str | None = None
     # How many broken labels OCR successfully repaired in place on this analyze.
     ocr_repaired: int = 0

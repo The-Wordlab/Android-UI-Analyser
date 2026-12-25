@@ -319,7 +319,10 @@ def screen_lines(payload: dict[str, Any], told: Sequence[str] = ()) -> list[str]
     screen, meta = payload.get("screen") or {}, payload.get("meta") or {}
     elements = [el for el in payload.get("elements") or [] if isinstance(el, dict)]
     title = next((_said(el.get("text")) for el in elements if _is_page(el)), "")
-    head = [_said(meta.get("known_screen")), "" if title == "page" else title, _said(screen.get("package"))]
+    # The window's own title is a better name than one that AuA made up for its map.
+    named = _said(meta.get("known_screen")) if not meta.get("window_title") else ""
+    title = "" if title == "page" else title
+    head = [named, title or _said(meta.get("window_title")), _said(screen.get("package"))]
     size = f"{screen.get('width')}x{screen.get('height')}" if screen.get("width") else ""
     out = ["# " + " · ".join(part for part in (*head, size) if part)]
     for key in ("stale_risk", "screen_moved", "arrival_state"):

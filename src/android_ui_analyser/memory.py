@@ -1478,6 +1478,11 @@ def _short(text: str | None, tokens: int = 3) -> str:
 
 _GENERIC_TITLES = frozenset(
     {
+        # A desktop window's own buttons are on every window.
+        "close_button",
+        "minimize_button",
+        "zoom_button",
+        "full_screen_button",
         "create",
         "new",
         "details",

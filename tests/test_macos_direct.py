@@ -1350,3 +1350,16 @@ def test_copy_and_save_have_nothing_to_show(engine) -> None:
     hint = engine.platform.unanswered_command_hint
     assert not any(map(hint, ("copy", "cmd+C", "save", "Edit > Copy", "File > Save")))
     assert hint("cmd+f") and hint("File > Save As…")
+
+
+def test_the_text_starts_with_the_title_of_the_window(engine, host) -> None:
+    from android_ui_analyser.memory import propose_name
+    from android_ui_analyser.screen_text import render_text
+
+    def first() -> str:
+        return str(render_text(engine.analyze().model_dump(mode="json"))).splitlines()[0]
+
+    assert first().startswith("# Budget – Notes · ")
+    host.window.values["AXTitle"] = "Harbour box"  # only the title is new
+    assert first().startswith("# Harbour box · ")
+    assert propose_name(title="full screen button") != "full_screen_button"

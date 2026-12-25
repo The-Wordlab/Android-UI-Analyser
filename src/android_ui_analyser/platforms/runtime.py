@@ -201,6 +201,7 @@ class TargetRuntime(ABC):
 
     #: Whether the last read left something out because the window holds too much.
     read_was_cut: bool = False
+    window_title: str = ""
     #: Whether this is a browser window whose page could not be read.
     page_is_missing: bool = False
 

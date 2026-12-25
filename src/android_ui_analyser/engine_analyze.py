@@ -1169,6 +1169,7 @@ def _analyze_screen(
                             "unchanged": same_ids,
                             "fingerprint": xml_hash,
                             "known_screen": known,
+                            "window_title": getattr(device, "window_title", None) or None,
                             **learned,
                             # The marks are this call's request, not the tree's property:
                             # write them when asked, and never report an earlier call's file.
@@ -1377,6 +1378,7 @@ def _analyze_screen(
             path=path,
             providers_used=providers_used,
             known_screen=known_screen,
+            window_title=getattr(device, "window_title", None) or None,
             known_routes=hints.known_routes if hints else [],
             suggested_gotos=hints.suggested_gotos if hints else [],
             slow_controls=self._slow_controls_safe(known_screen, package=package),
@@ -1676,6 +1678,7 @@ def _finish_query(
             path=path,
             providers_used=providers_used,
             known_screen=known_screen,
+            window_title=getattr(device, "window_title", None) or None,
             known_routes=hints.known_routes if hints else [],
             suggested_gotos=hints.suggested_gotos if hints else [],
             slow_controls=self._slow_controls_safe(known_screen, package=package),
