@@ -80,6 +80,7 @@ class WindowReader:
         window = self.main_window(pid) if window is None else window
         rect = None if window is None else host.box(window)
         if window is None or rect is None:
+            host.check_unlocked()
             raise DeviceError(
                 "The app has no open window.", code="macos_no_window",
                 hint="Open one, for example `aua --platform macos key-and-analyze new-window`.",

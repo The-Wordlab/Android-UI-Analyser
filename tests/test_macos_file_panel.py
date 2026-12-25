@@ -71,6 +71,7 @@ class Panel:
 
     # MacHost, with its real way of borrowing the front window.
     in_front = MacHost.in_front
+    check_unlocked = staticmethod(lambda: None)
 
     def application(self, pid: int) -> Node:
         assert pid == APP

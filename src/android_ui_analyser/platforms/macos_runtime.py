@@ -544,6 +544,7 @@ class MacRuntime(TargetRuntime):
                 # followed: the person at this Mac may just have clicked it.
                 self._window = main
             elif not alive:
+                host.check_unlocked()  # Its window may well be there after the user unlocks the Mac.
                 self._window = fresh[0] if len(fresh) == 1 else None
                 if self._window is None and self._held:
                     self._held = False  # A window AuA only kept to by itself, such as a dialog.

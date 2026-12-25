@@ -209,6 +209,17 @@ class MacHost(Accessibility):
             q.CGEventSetFlags(event, flags)
             q.CGEventPostToPid(pid, event)
 
+    def locked(self) -> bool:
+        return bool((self._quartz.CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))
+
+    def check_unlocked(self) -> None:
+        """Behind the lock screen apps show no windows, which looks like a fault of the app."""
+        if self.locked():
+            raise DeviceError(
+                "The Mac is locked, so its windows cannot be used. Nothing was sent.", code="macos_locked",
+                hint="Ask the user to unlock it, then try again. AuA never unlocks a Mac.",
+            )
+
     def idle_seconds(self) -> float:
         q = self._quartz
         return float(q.CGEventSourceSecondsSinceLastEventType(
@@ -242,6 +253,7 @@ class MacHost(Accessibility):
 
         The user's first key or mouse move ends the spell: what they type belongs elsewhere.
         """
+        self.check_unlocked()
         previous, started, spell = self.front(), time.monotonic(), Front()
 
         def users_window() -> Any:

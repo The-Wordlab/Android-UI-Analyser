@@ -95,6 +95,10 @@ class FakeHost(MacHost):
         self.late: list[Any] = []  # changes a covered page has made and not reported yet
         self.pool = contextlib.nullcontext
         self.prompts: list[ScreenWindow] = []
+        self.screen_locked = False
+
+    def locked(self) -> bool:
+        return self.screen_locked
 
     # Accessibility.
     def application(self, pid: int) -> Node:
@@ -1390,3 +1394,20 @@ def test_keys_that_only_move_the_cursor_have_nothing_to_show(engine) -> None:
     hint = engine.platform.unanswered_command_hint
     assert not any(map(hint, ("cmd+a", "select-all", "Edit > Select All", "left", "shift+alt+right", "home")))
     assert hint("escape") and hint("return")
+
+
+def test_a_locked_mac_is_named_and_the_window_is_kept(runtime, host, tmp_path, mac) -> None:  # noqa: F811
+    runtime.select_window("ideas")
+    windows, main = host.windows[PID], host.main[PID]
+    host.windows[PID], host.main[PID], host.screen_locked = [], None, True
+    host.other.values["AXRole"] = None
+    runtime._acted()
+    with pytest.raises(DeviceError) as caught:
+        runtime.dump_hierarchy()
+    assert caught.value.code == "macos_locked"
+    with pytest.raises(DeviceError) as caught, host.in_front(PID, host.window):
+        pass
+    assert caught.value.code == "macos_locked" and host.front() != PID
+    host.windows[PID], host.main[PID], host.screen_locked = windows, main, False
+    host.other.values["AXRole"] = "AXWindow"
+    assert "Second" in runtime.dump_hierarchy()

@@ -106,6 +106,8 @@ class BrowserWindows:
         """Stop when a window belongs to another profile: the address would open under that account."""
         shown = "" if window is None else self._title(window).rsplit(" - ", 1)[-1]
         others = {item.path[-1] for item in self._profile_items()} - {name}
+        if window is None:
+            self._host.check_unlocked()
         if window is None or shown in others:
             raise DeviceError(
                 f"No window of the profile {name!r} came up"

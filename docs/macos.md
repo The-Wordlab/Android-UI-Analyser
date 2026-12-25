@@ -124,6 +124,7 @@ those AuA waits until nobody has typed or moved the mouse for three seconds, bri
 for about a tenth of a second, checks that the right window is active, runs the command and gives
 the front back. The result says so. If the user keeps working, or starts to type or moves the mouse
 during that moment, AuA gives the front back at once and stops with `macos_user_busy`.
+On a locked Mac apps show no windows. AuA then stops with `macos_locked` and never unlocks it.
 
 Text goes only into the field that was clicked: the cursor must be there, and the text is read back
 afterwards. AuA never types into a password field and never sends a plain Return as a line break, because
