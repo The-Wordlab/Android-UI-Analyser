@@ -65,6 +65,7 @@ notes, so you can check for a newer version — and read what changed — withou
 - `escape` and `tab` reach a covered Mac browser whose cursor is outside the page, as in its find bar.
 - `--format text` starts with the Mac window's own title, also as `meta.window_title`. A window's green
   button no longer names a screen.
+- Date and time fields that allow only some days, months or hours can be filled in on a Mac too.
 - Two number boxes, sliders or lists with the same value in a Mac window are told apart by their names, and
   keep their ids when the value changes.
 - Sliders on web pages take large numbers exactly, work when they run from right to left, and never send

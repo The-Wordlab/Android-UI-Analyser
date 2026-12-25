@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import calendar
 import ctypes
+import itertools
+import math
 import re
 import time
 from collections.abc import Callable
@@ -56,33 +58,40 @@ def _when(text: str) -> tuple[int | None, ...] | None:
 def _date_keys(tops: list[float], when: tuple[int | None, ...]) -> list[str] | None:
     """What to type in each part of a date field, told apart by the highest number a part takes.
 
-    Their order and names follow the user's language. None when the parts do not fit the date.
+    Their order and names follow the user's language, and a page can allow less than a whole month
+    or year. None when the parts do not fit the date, or fit it in more than one way.
     """
-    year, month, day, hour, minute, second = when
-    twelve = 2.0 in tops
-    left: dict[str, int | None] = {
-        "year": year, "month": month, "day": day, "hour": hour, "minute": minute, "second": second,
-    }
-    keys: list[str] = []
-    for top in tops:
-        if top == 2 and hour is not None:
-            keys.append("a" if hour < 12 else "p")
+    names = ("year", "month", "day", "hour", "minute", "second")
+    given = {name: value for name, value in zip(names, when, strict=True) if value is not None}
+    halves: list[int | None] = [at for at, top in enumerate(tops) if top == 2 and "hour" in given]
+    ways: list[list[str]] = []
+    # Morning or afternoon also ends at 2, as a month up to February does.
+    for half in halves or [None]:
+        rest = [top for at, top in enumerate(tops) if at != half]
+        wanted = dict(given)
+        if len(rest) == len(wanted) - 1 and wanted.get("second") == 0:
+            del wanted["second"]  # Most fields show no seconds.
+        if len(rest) != len(wanted):
             continue
-        name = (
-            "year" if top > 999 else "day" if 28 <= top <= 31 else "hour" if top == 23
-            else ("month" if left["month"] is not None else "hour") if top in {11, 12}
-            else ("minute" if left["minute"] is not None else "second") if top == 59 else ""
-        )
-        value = left.get(name)
-        if value is None or value > (23 if name == "hour" else top):
-            return None
-        left[name] = None
-        if name == "hour" and twelve:
-            value = value % 12 or (0 if top == 11 else 12)
-        keys.append(f"{value:04d}" if name == "year" else f"{value:02d}")
-    if left["second"] == 0:
-        left["second"] = None  # Most fields show no seconds.
-    return keys if all(value is None for value in left.values()) else None
+        most = {"year": math.inf, "month": 12, "day": 31, "hour": 23 if half is None else 12, "minute": 59, "second": 59}
+        for order in itertools.permutations(wanted):
+            clock = [name for name in order if name in names[3:]]
+            if order[len(order) - len(clock):] != tuple(clock) or clock != [name for name in names if name in clock]:
+                continue  # Everywhere the date comes before the time, and hours before minutes.
+            keys = []
+            for name, top in zip(order, rest, strict=True):
+                value = wanted[name]
+                if name == "hour" and half is not None:
+                    value = value % 12 or (0 if top == 11 else 12)
+                if value > top or top > most[name] or (name == "year") != (top > 999):
+                    break
+                keys.append(f"{value:04d}" if name == "year" else f"{value:02d}")
+            else:
+                if half is not None:
+                    keys.insert(half, "a" if given["hour"] < 12 else "p")
+                if keys not in ways:
+                    ways.append(keys)
+    return ways[0] if len(ways) == 1 else None
 
 
 class Typist:

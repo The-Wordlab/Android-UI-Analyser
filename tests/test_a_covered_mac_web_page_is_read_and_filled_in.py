@@ -504,3 +504,19 @@ def test_two_number_boxes_with_one_value_are_told_apart_by_name(page, engine, ho
     after = seen()
     for name in ("Price", "Count"):  # a new value is still the same control
         assert after[name].handle == first[name].handle and stable_key(after[name]) == stable_key(first[name])
+
+
+def test_a_page_that_allows_only_some_days_still_gets_a_certain_date() -> None:
+    early, year = _when("2027-03-04"), 2027.0
+    assert _date_keys([6.0, 31.0, year], early) == ["03", "04", "2027"]  # months up to June
+    assert _date_keys([20.0, 12.0, year], early) == ["04", "03", "2027"]  # days up to the 20th
+    assert _date_keys([4.0, 3.0, year], early) == ["04", "03", "2027"]  # 4 fits only the day
+    for unclear in ([12.0, 6.0, year], [6.0, 12.0, year]):
+        assert _date_keys(unclear, early) is None  # either could be the month, so nothing is typed
+    assert _date_keys([12.0, 6.0, year], _when("2027-03-03")) == ["03", "03", "2027"]  # the same both ways
+    both = _when("2027-03-04T21:05")
+    assert _date_keys([12.0, 31.0, 275760.0, 12.0, 59.0, 2.0], both) == ["03", "04", "2027", "09", "05", "p"]
+    assert _date_keys([2.0, 12.0, 59.0], _when("21:05:00")) == ["p", "09", "05"]  # some languages put it first
+    assert _date_keys([23.0, 59.0, 59.0], _when("21:05:07")) == ["21", "05", "07"]
+    assert _date_keys([18.0, 59.0], _when("09:45")) == ["09", "45"]  # opening hours
+    assert _date_keys([23.0, 59.0], _when("21:05:07")) is None  # the seconds would be lost
