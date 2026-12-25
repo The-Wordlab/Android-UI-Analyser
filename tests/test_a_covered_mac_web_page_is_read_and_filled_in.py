@@ -592,6 +592,15 @@ def test_an_emptied_rich_text_box_still_shows_one_line_and_is_empty(page, board,
     assert typist.type(PID, host.window, "Wind", clear=True) is True and told[-1] == "Wind"
 
 
+def test_an_invisible_mark_in_an_empty_box_is_not_text(page, board, host) -> None:  # noqa: F811
+    told, typist = _rich(host, board), Typist(host)
+    host.set(host.email, "AXValue", "\ufeff\n")
+    assert typist.clear(PID, host.window) is True and 51 not in board.keys
+    assert typist.type(PID, host.window, "Calm", clear=True) is True and "Calm" in told[-1]
+    host.set(host.email, "AXValue", "می\u200cروم")  # the mark inside a Persian word is text
+    assert typist.clear(PID, host.window) is True and told[-1] == "\n"
+
+
 def test_a_chat_that_sends_at_a_line_break_does_not_get_the_rest(page, board, host) -> None:  # noqa: F811
     _rich(host, board, sends=True)
     with pytest.raises(InterruptedInputError, match="went away"):

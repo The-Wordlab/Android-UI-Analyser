@@ -39,6 +39,11 @@ def _units(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def _blank(text: str) -> bool:
+    """Whether a rich text box shows nothing: only its first line, or a mark nobody can see."""
+    return text.strip("\ufeff\u200b") in {"", "\n"}
+
+
 def _letters(text: str) -> str:
     return "".join(char for char in text.casefold() if char.isalnum())
 
@@ -159,18 +164,25 @@ class Typist:
         if not old:
             return True
         web = in_page(host, field)
-        if web and old == "\n" and not self._select(field, (0, 1)):
+        empty = web and _blank(old)
+        if empty and not self._select(field, (0, _units(old))):
             return True  # Only the empty line that a rich text box begins with.
         if not self._select_all(pid, field, old) or not host.same(self.focus(pid, window), field):
             return False
         post = self._poster()
         for down in (True, False):
             post(pid, self._event(KEY_CODES["delete"], down))
-        if web and old == "\n":
+        if empty:
             # An empty rich text box shows the line it would begin with, and keeps it.
             until(lambda: not host.get(field, "AXValue"), 0.3)
-            return (host.get(field, "AXValue") or "") in {"", "\n"}
-        if until(lambda: (host.get(field, "AXValue") or "") in ({"", "\n"} if web else {""}), 1.0):
+            return _blank(host.get(field, "AXValue") or "")
+
+
+        def gone() -> bool:
+            now = host.get(field, "AXValue") or ""
+            return _blank(now) if web else not now
+
+        if until(gone, 1.0):
             return True
         raise InterruptedInputError(
             "The field was told to empty itself, but it still shows text.",
@@ -289,11 +301,11 @@ class Typist:
                         return True
                     raise doubt("The field changed while AuA was about to type. Nothing more was sent.")
                 whole = place == (0, _units(old))
-                if old in {"", "\n"} or (
+                if _blank(old) or (
                     self._select_all(pid, field, old) if whole else self._select(field, place)
                 ):
                     front.leave_to_user()
-                    if whole and old not in {"", "\n"} and _letters(old) == _letters(expected):
+                    if whole and not _blank(old) and _letters(old) == _letters(expected):
                         # The same text again proves nothing, so the old one has to go first.
                         if not self.clear(pid, window):
                             raise doubt("The field did not empty itself. Nothing was typed.")
