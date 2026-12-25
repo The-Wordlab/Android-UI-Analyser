@@ -520,3 +520,92 @@ def test_a_page_that_allows_only_some_days_still_gets_a_certain_date() -> None:
     assert _date_keys([23.0, 59.0, 59.0], _when("21:05:07")) == ["21", "05", "07"]
     assert _date_keys([18.0, 59.0], _when("09:45")) == ["09", "45"]  # opening hours
     assert _date_keys([23.0, 59.0], _when("21:05:07")) is None  # the seconds would be lost
+
+
+def _rich(host: FakeHost, board: Keyboard, *, sends: bool = False) -> list[str]:  # noqa: F811
+    """A rich text box: it shows a value it was given, and only keys tell its page. Returns what the page knows."""
+    box, told, plain, post = host.email, [], host.set, board.post
+    box.values.update(AXRole="AXTextArea", AXValue="")
+
+    def parts() -> None:
+        value = box.values["AXValue"]
+        box.kids[:] = [Node("AXStaticText", AXValue=value)] if value.strip("\n") else []
+
+    def put(node: Node, name: str, value: Any) -> None:
+        if name == "AXSelectedTextRange" and sum(value) > len(box.values["AXValue"].replace("\n", "")):
+            return  # The breaks between paragraphs are no places to a browser.
+        plain(node, name, value)
+        parts()
+
+    def key(pid: int, event: dict[str, Any]) -> None:
+        shift, event["flags"] = event["flags"], 0
+        if "text" in event and box.values["AXValue"] == "\n":
+            box.values.update(AXValue="", AXSelectedTextRange=(0, 0))
+        if event["down"] and event["code"] == 0 and "text" not in event:
+            assert shift == 9, "without Command this is a letter"
+            text = box.values["AXValue"]
+            box.values.update(AXSelectedTextRange=(0, len(text)), AXSelectedText=text.replace("\n", ""))
+            return
+        post(pid, event)
+        if event["down"] and event["code"] == 36:
+            assert shift == 7, "Return alone sends"
+            text = "" if sends else box.values["AXValue"] + "\n"
+            box.values.update(AXValue=text, AXSelectedTextRange=(len(text), 0))
+        elif event["down"] and event["code"] == 51:
+            box.values["AXValue"] = "\n"
+        parts()
+        if event["down"]:
+            told.append(box.values["AXValue"])
+
+    host._quartz.kCGEventFlagMaskShift, host._quartz.kCGEventFlagMaskCommand = 7, 9
+    host.set, board.post = put, key  # type: ignore[method-assign]
+    return told
+
+
+def test_the_page_of_a_rich_text_box_is_told_what_was_typed(page, board, host) -> None:  # noqa: F811
+    told, front = _rich(host, board), host.front()
+    typist = Typist(host)
+    # Empty it looks like a plain field, then it is known, and the same words again are typed too.
+    for text in ("Calm sea today", "Wind later", "Wind later", "one\ntwo", "a\n\nb"):
+        told.clear()
+        assert typist.type(PID, host.window, text, clear=True) is True
+        assert told[-1] == host.email.values["AXValue"] == text
+    assert typist.type(PID, host.window, " more", clear=False) is True and told[-1] == "a\n\nb more"
+    assert host.front() == front
+
+
+def test_text_that_cannot_be_selected_is_not_typed_over(page, board, host, monkeypatch) -> None:  # noqa: F811
+    _rich(host, board)
+    host.set(host.email, "AXValue", "one\ntwo")
+    monkeypatch.setattr(Typist, "_held", lambda *_: None)
+    with pytest.raises(DeviceError, match="Nothing was typed"):
+        Typist(host).type(PID, host.window, "Calm", clear=True)
+    assert board.keys == [] and host.email.values["AXValue"] == "one\ntwo"
+
+
+def test_an_emptied_rich_text_box_still_shows_one_line_and_is_empty(page, board, host) -> None:  # noqa: F811
+    told = _rich(host, board)
+    typist = Typist(host)
+    assert typist.type(PID, host.window, "Calm", clear=True) is True
+    for _ in range(2):  # and emptying it once more is no failure
+        assert typist.clear(PID, host.window) is True and told[-1] == "\n"
+    assert typist.type(PID, host.window, "Wind", clear=True) is True and told[-1] == "Wind"
+
+
+def test_a_chat_that_sends_at_a_line_break_does_not_get_the_rest(page, board, host) -> None:  # noqa: F811
+    _rich(host, board, sends=True)
+    with pytest.raises(InterruptedInputError, match="went away"):
+        Typist(host).type(PID, host.window, "one\ntwo", clear=True)
+    assert "two" not in board.keys
+
+
+def test_text_the_page_does_not_know_of_is_never_called_typed(page, board, host, monkeypatch) -> None:  # noqa: F811
+    _rich(host, board)
+
+    def busy(*_: Any) -> Any:
+        raise DeviceError("The user is busy.", code="macos_user_busy")
+
+    monkeypatch.setattr(host, "in_front", busy)
+    with pytest.raises(InterruptedInputError, match="does not know"):
+        Typist(host).type(PID, host.window, "Calm", clear=True)
+    assert board.keys == []

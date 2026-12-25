@@ -126,8 +126,8 @@ the front back. The result says so. If the user keeps working, or starts to type
 during that moment, AuA gives the front back at once and stops with `macos_user_busy`.
 
 Text goes only into the field that was clicked: the cursor must be there, and the text is read back
-afterwards. AuA never types into a password field and never sends a line break as a key, because
-that can send a message.
+afterwards. AuA never types into a password field and never sends a plain Return as a line break, because
+that can send a message. A rich text box of a page gets Shift+Return, which only breaks the line.
 
 Quitting, deleting, sending, paying, emptying the trash and undo in Finder return
 `destructive_step_refused` until you pass `--allow-destructive` (MCP `allow_destructive`). The
@@ -367,7 +367,7 @@ Known limits:
   left as it is. For long forms `--platform chrome` or `--platform web` is still the better tool.
 - A browser page behind other windows can be read, tapped, scrolled and filled in. Text goes in as a
   value, and sliders and number boxes take their number. Dates and times are written as `2027-03-04` and
-  `09:45`. A date, a list of choices, a single key and a field that refuses values need the front for a moment;
+  `09:45`. A date, a list of choices, a single key, a rich text box (chat, mail) and a field that refuses values need the front for a moment;
   AuA waits for a pause in typing and gives it back.
 - With two copies of one browser running, a plain `open-and-analyze ADDRESS` stops, because macOS
   would pick the copy. `--in PROFILE` works: it uses the copy that a person started.

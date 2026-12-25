@@ -88,6 +88,10 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: typing, scrolling and choosing from a list work in a covered browser page. Text goes in as a
   value, without keys. Only a list of choices, a single key and a field that refuses values borrow the
   front for a moment.
+- macOS: a rich text box of a page, as chats and mail editors use, is typed into with real keys while
+  the browser is in front for a moment. Given as a value the text was shown, but the page was never told
+  and could send nothing. Line breaks go in as Shift+Return, and `clear` there no longer reports a
+  failure after it worked.
 - macOS: sliders, number boxes, dates, times and lists that a page draws itself work in a covered
   browser page. A date is typed part by part in the page's own order and read back. `type 5 into Crew`
   and `type 2027-03-04 into Leaves on` are enough.

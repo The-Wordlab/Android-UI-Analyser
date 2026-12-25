@@ -24,6 +24,7 @@ from .macos_page import in_page, set_value
 FIELD_ROLES = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"})
 _SKYLIGHT = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
 _CHUNK = 16  # letters per event; macOS cuts longer ones
+_KEY_A = 0
 KEY_CODES = {
     "return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53, "forwarddelete": 117,
     "left": 123, "right": 124, "down": 125, "up": 126,
@@ -157,12 +158,19 @@ class Typist:
             return False
         if not old:
             return True
-        if not self._select(field, (0, _units(old))) or not host.same(self.focus(pid, window), field):
+        web = in_page(host, field)
+        if web and old == "\n" and not self._select(field, (0, 1)):
+            return True  # Only the empty line that a rich text box begins with.
+        if not self._select_all(pid, field, old) or not host.same(self.focus(pid, window), field):
             return False
         post = self._poster()
         for down in (True, False):
             post(pid, self._event(KEY_CODES["delete"], down))
-        if until(lambda: not host.get(field, "AXValue"), 1.0):
+        if web and old == "\n":
+            # An empty rich text box shows the line it would begin with, and keeps it.
+            until(lambda: not host.get(field, "AXValue"), 0.3)
+            return (host.get(field, "AXValue") or "") in {"", "\n"}
+        if until(lambda: (host.get(field, "AXValue") or "") in ({"", "\n"} if web else {""}), 1.0):
             return True
         raise InterruptedInputError(
             "The field was told to empty itself, but it still shows text.",
@@ -189,8 +197,27 @@ class Typist:
             raw[: 2 * place[0]] + text.encode("utf-16-le") + raw[2 * (place[0] + place[1]) :]
         ).decode("utf-16-le", "replace")
         if web:
+            if host.children(field):
+                return self._type_in_front(pid, window, field, text, old, expected, place)
             # A browser takes keys only while it is the front app. A value it takes always.
             arrived = set_value(host, pid, field, expected)
+            if arrived is not None and host.children(field):
+                # Empty, a rich text box looks like any other. It shows the text, but its page knows nothing.
+                old = str(host.get(field, "AXValue") or "")
+                try:
+                    if self._type_in_front(pid, window, field, expected, old, expected, (0, _units(old))):
+                        return True
+                except InterruptedInputError:
+                    raise
+                except DeviceError as error:
+                    raise InterruptedInputError(
+                        f"The text stands in the field, but the page does not know of it yet. {error}",
+                        hint="Type the same text into this field again, with clear, before you send it.",
+                    ) from error
+                raise InterruptedInputError(
+                    "The text stands in the field, but the page does not know of it.",
+                    hint="Look at the window before continuing.",
+                )
             if arrived is None:
                 return self._type_in_front(pid, window, field, text, old, expected, place)
             if arrived or _letters(str(host.get(field, "AXValue") or "")) == _letters(expected):
@@ -230,36 +257,66 @@ class Typist:
     def _type_in_front(
         self, pid: int, window: Any, field: Any, text: str, old: str, expected: str, place: tuple[int, int]
     ) -> bool:
-        """Real keys for a part of a page that takes no value, such as a message box."""
+        """Real keys for a part of a page that takes no value, such as a message box.
+
+        A rich text box takes a value and shows it, but its page is never told: a chat would send
+        nothing. Only keys count there. Such a box has parts inside, which a plain field never has.
+        """
         host = self._host
-        if any(ord(char) < 32 for char in text):
+        lines = text.replace("\r\n", "\n").split("\n")
+        if any(ord(char) < 32 for line in lines for char in line) or (len(lines) > 1 and not host.children(field)):
             return False
 
         def shown() -> str:
             return str(host.get(field, "AXValue") or "")
 
+        def holds(letters: str) -> bool:
+            return letters in _letters(shown())
+
+        def differs(before: str) -> bool:
+            return shown() != before
+
+        def doubt(message: str) -> InterruptedInputError:
+            return InterruptedInputError(
+                message, hint="Look at the window before continuing. Do not type it again."
+            )
+
         with host.in_front(pid, window) as front:
             if front.ready and until(lambda: host.same(self.focus(pid, window), field), 0.5):
                 # In front the page catches up, and the value it was given can arrive after all.
                 if until(lambda: shown() != old, 0.3):
-                    if _letters(shown()) == _letters(expected):
+                    if _letters(shown()) == _letters(expected) and not host.children(field):
                         return True
-                    raise InterruptedInputError(
-                        "The field changed while AuA was about to type. Nothing more was sent.",
-                        hint="Look at the window before continuing. Do not type it again.",
-                    )
-                if not old or self._select(field, place):
+                    raise doubt("The field changed while AuA was about to type. Nothing more was sent.")
+                whole = place == (0, _units(old))
+                if old in {"", "\n"} or (
+                    self._select_all(pid, field, old) if whole else self._select(field, place)
+                ):
                     front.leave_to_user()
-                    self.letters(pid, text)
-
+                    if whole and old not in {"", "\n"} and _letters(old) == _letters(expected):
+                        # The same text again proves nothing, so the old one has to go first.
+                        if not self.clear(pid, window):
+                            raise doubt("The field did not empty itself. Nothing was typed.")
+                        old = shown()
+                    for at, line in enumerate(lines):
+                        if at:
+                            # Return alone sends in many chats. With Shift it is only a line break.
+                            typed = _letters("".join(lines[:at]))
+                            if not until(partial(holds, typed), 1.0):
+                                raise doubt("Only a part of the text arrived. The rest was not typed.")
+                            before = shown()
+                            self._soft_break(pid)
+                            until(partial(differs, before), 0.5)
+                            if not holds(typed):
+                                raise doubt("The text went away at a line break. The rest was not typed.")
+                        if line:
+                            self.letters(pid, line)
                     if until(
-                        lambda: shown() != old and _letters(text) in _letters(shown()), 1.0 + len(text) / 1000
+                        lambda: shown() != old and holds(_letters("".join(lines))),
+                        1.0 + len(text) / 1000,
                     ):
                         return True
-                    raise InterruptedInputError(
-                        "The text was sent, but the field shows something else.",
-                        hint="Look at the window before continuing. Do not type it again.",
-                    )
+                    raise doubt("The text was sent, but the field shows something else.")
         raise DeviceError(
             "This part of the page did not take the text. Nothing was typed.", code="input_not_sent",
             hint="Tap into the field and try again, or use `--platform chrome` for this page.",
@@ -328,6 +385,16 @@ class Typist:
             hint="Try again, or use `--platform chrome` for this page.",
         )
 
+    def _soft_break(self, pid: int) -> None:
+        self._held(pid, KEY_CODES["return"], self._host._quartz.kCGEventFlagMaskShift)
+
+    def _held(self, pid: int, code: int, modifier: int) -> None:
+        """Press a key together with a modifier."""
+        for down in (True, False):
+            event = self._event(code, down)
+            self._host._quartz.CGEventSetFlags(event, modifier)
+            self._poster()(pid, event)
+
     def letters(self, pid: int, text: str) -> None:
         post = self._poster()
         for start in range(0, len(text), _CHUNK):
@@ -352,6 +419,20 @@ class Typist:
         ax = self._host.ax
         self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
         return until(lambda: self._cursor(field) == wanted, 0.4)
+
+    def _select_all(self, pid: int, field: Any, shown: str) -> bool:
+        """Select the whole text and read back that it is selected. A page must be in front."""
+        host = self._host
+        if self._select(field, (0, _units(shown))):
+            return True
+        if not in_page(host, field):
+            return False
+        # Between paragraphs the text has line breaks that a browser does not count as places.
+        self._held(pid, _KEY_A, host._quartz.kCGEventFlagMaskCommand)
+        wanted = "".join(shown.split())
+        return bool(wanted) and until(
+            lambda: "".join(str(host.get(field, "AXSelectedText") or "").split()) == wanted, 0.5
+        )
 
     def takes(self, focused: Any, key: str) -> bool:
         """Whether a key does there what it says. Elsewhere Page Down can change a value."""
