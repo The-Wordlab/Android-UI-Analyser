@@ -415,3 +415,30 @@ def test_a_number_is_read_the_way_the_page_wrote_it(value: float, words: str) ->
     from android_ui_analyser.platforms.macos_reader import _words
 
     assert _words(value) == words
+
+
+def test_a_real_second_window_never_gets_that_escape(page, board, host) -> None:  # noqa: F811
+    host.focused = Node("AXTextField", AXWindow=host.other)
+    typist = Typist(host)
+    assert typist.press(PID, host.window, "escape", bars=True) is False  # a normal window, not a bar
+    host.focused = Node("AXTextField", AXWindow=Node("AXWindow", AXSubrole="AXUnknown"))
+    assert typist.press(PID, host.window, "escape") is False
+    host.main[PID] = host.other  # a bar, but over another window
+    assert typist.press(PID, host.window, "escape", bars=True) is False and board.keys == []
+
+
+@pytest.mark.parametrize("key", ["escape", "return"])
+def test_a_covered_browser_that_lost_its_cursor_still_takes_escape(page, board, host, runtime, key) -> None:  # noqa: F811
+    bar = Node("AXWindow", AXSubrole="AXUnknown", AXTitle="Find in page")
+    find_bar = Node("AXTextField", box=(200, 10, 90, 20), AXParent=bar, AXWindow=bar)
+    host.focused, host.pages[PID] = None, (200.0, 170.0)
+    plain, before = host.activate, host.front()
+
+    def activate(pid: int) -> None:
+        plain(pid)
+        host.focused = find_bar if pid == PID else None
+
+    host.activate = activate  # type: ignore[method-assign]
+    took = runtime._press_in_page((Typist(host), PID, host.window), key)
+    assert took is (key == "escape") and bool(board.keys) is took and host.front() == before
+    assert bool(host.log) is took  # Return could send something, so it does not even come forward

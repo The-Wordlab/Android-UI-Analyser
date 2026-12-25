@@ -111,11 +111,21 @@ class Typist:
         quartz.CGEventSetFlags(event, 0)  # no modifier, even if the user holds one
         return event
 
-    def focus(self, pid: int, window: Any) -> Any:
-        """The control with the keyboard focus, when it is in ``window``. Never a password."""
+    def focus(self, pid: int, window: Any, *, bars: bool = False) -> Any:
+        """The control with the keyboard focus, when it is in ``window``. Never a password.
+
+        A browser's find bar is a small window of its own. ``bars`` counts it as part of ``window``.
+        """
         host = self._host
-        element = host.get(host.application(pid), "AXFocusedUIElement")
-        if element is None or not host.same(host.get(element, "AXWindow"), window):
+        app = host.application(pid)
+        element = host.get(app, "AXFocusedUIElement")
+        if element is None:
+            return None
+        inside = host.get(element, "AXWindow")
+        if not host.same(inside, window) and not (
+            bars and inside is not None and host.get(inside, "AXSubrole") == "AXUnknown"
+            and host.same(host.get(app, "AXFocusedWindow"), window)
+        ):
             return None
         if "Secure" in f"{host.get(element, 'AXSubrole')}{host.get(element, 'AXRole')}":
             raise DeviceError(
@@ -340,10 +350,10 @@ class Typist:
             return True
         return self._host.get(focused, "AXRole") in FIELD_ROLES | _LISTS
 
-    def press(self, pid: int, window: Any, key: str) -> bool:
+    def press(self, pid: int, window: Any, key: str, *, bars: bool = False) -> bool:
         """Press one plain key. False when it was not sent."""
         code = KEY_CODES.get(key)
-        focused = self.focus(pid, window) if code is not None else None
+        focused = self.focus(pid, window, bars=bars) if code is not None else None
         if code is None or focused is None:
             return False
         if not self.takes(focused, key):

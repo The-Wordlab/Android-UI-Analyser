@@ -1851,12 +1851,20 @@ class MacRuntime(TargetRuntime):
         """A browser page takes keys only in the front, so it gets the front for that moment."""
         host, (typist, pid, window) = self._host(), hands
         focused = typist.focus(pid, window)
-        if host.front() == pid or not in_page(host, focused) or not typist.takes(focused, chord):
+        # A covered browser forgets where its cursor is, for example in its own find bar. Escape and
+        # Tab may go to a place that is only known once it is in front. Return could send something.
+        lost = focused is None and pid in host.pages and chord in {"escape", "tab"}
+        if host.front() == pid or not (lost or in_page(host, focused) and typist.takes(focused, chord)):
             return False
+
+        def there() -> bool:
+            now = typist.focus(pid, window, bars=lost)
+            return now is not None and (lost or in_page(host, now))
+
         with host.in_front(pid, window) as front:
-            if front.ready and until(lambda: in_page(host, typist.focus(pid, window)), 0.5):
+            if front.ready and until(there, 0.5):
                 front.leave_to_user()
-                if typist.press(pid, window, chord):
+                if typist.press(pid, window, chord, bars=lost):
                     time.sleep(0.05)
                     return True
         raise DeviceError(
