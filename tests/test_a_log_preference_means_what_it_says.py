@@ -34,6 +34,7 @@ runner = CliRunner()
 
 def _engine(**cfg: Any) -> tuple[Engine, FakeDevice]:
     device = FakeDevice(package=APP, activity=".Main")
+    device.log_delay_ms = 100
     sections: dict[str, Any] = {"memory": {"enabled": False}, "lease": {"enabled": False}}
     for section, values in cfg.items():
         sections[section] = {**sections.get(section, {}), **values}

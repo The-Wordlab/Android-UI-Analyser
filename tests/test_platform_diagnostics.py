@@ -211,6 +211,7 @@ def test_public_log_aliases_consume_the_selected_platform_window() -> None:
 def test_android_adapter_parses_logcat_into_normalized_evidence() -> None:
     cfg = make_config(memory={"enabled": False}, lease={"enabled": False})
     runtime = FakeDevice(package="com.example.app")
+    runtime.log_delay_ms = 100
     platform = AndroidPlatform(cfg)
     platform.mark_diagnostics(runtime, "before")
     fatal = runtime.log_now(

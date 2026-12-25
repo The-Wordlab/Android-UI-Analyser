@@ -404,6 +404,7 @@ def test_a_platform_that_cannot_serve_logs_costs_the_action_nothing() -> None:
 
 def _engine(**cfg: object) -> tuple[Engine, FakeDevice]:
     device = FakeDevice(package=APP, activity=".Main")
+    device.log_delay_ms = 100
     engine = Engine(
         make_config(memory={"enabled": False}, lease={"enabled": False}, **cfg),
         device=device,

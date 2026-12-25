@@ -16,6 +16,7 @@ APP = "com.example.notes"
 
 def _engine() -> tuple[Engine, FakeDevice]:
     device = FakeDevice(package=APP, activity=".Main")
+    device.log_delay_ms = 100
     engine = Engine(
         make_config(memory={"enabled": False}, lease={"enabled": False}),
         device=device,

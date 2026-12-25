@@ -175,6 +175,9 @@ class FakeDevice(Device):
         # host - device, so a positive skew means the host runs ahead (the emulator case).
         self.clock_skew_ms = clock_skew_ms
         self.utc_offset = utc_offset
+        # How long after the moment of the call a line is stamped. On a busy host the measured skew is
+        # off by some milliseconds, and a line stamped right at a mark can then fall before it.
+        self.log_delay_ms = 0
         self._clock_ms: int | None = None
         # MAIN+LAUNCHER Activities returned by ``launcher_activities`` (empty = unknown).
         self._launcher_activities: list[str] = []
@@ -390,7 +393,7 @@ class FakeDevice(Device):
         tag: str = "Test",
         msg: str = "hello",
         *,
-        offset_ms: int = 0,
+        offset_ms: int | None = None,
         priority: str = "I",
         pid: str = "1234",
     ) -> str:
@@ -400,7 +403,7 @@ class FakeDevice(Device):
         filter keeps must be able to write one. It defaults to ``I`` because that is what this
         helper has always emitted.
         """
-        device_ms = (self.get_clock_ms() or 0) + offset_ms
+        device_ms = (self.get_clock_ms() or 0) + (self.log_delay_ms if offset_ms is None else offset_ms)
         local = datetime.fromtimestamp(device_ms / 1000.0 + self.utc_offset * 60, tz=UTC)
         line = (
             f"{local.month:02d}-{local.day:02d} {local.hour:02d}:{local.minute:02d}:"
