@@ -75,6 +75,9 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: typing, scrolling and choosing from a list work in a covered browser page. Text goes in as a
   value, without keys. Only a list of choices, a single key and a field that refuses values borrow the
   front for a moment.
+- macOS: sliders, number boxes, dates, times and lists that a page draws itself work in a covered
+  browser page. A date is typed part by part in the page's own order and read back. `type 5 into Crew`
+  and `type 2027-03-04 into Leaves on` are enough.
 - macOS: an address opened with `--in PROFILE` never lands under another profile, and also works in a
   browser that has a single profile. A page that a covered window keeps back is reported as missing.
 - macOS: driving another app is no longer refused while an undo for the first one waits.

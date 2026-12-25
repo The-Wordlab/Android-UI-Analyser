@@ -29,7 +29,7 @@ SCROLL_ROLES = frozenset(
 _TOGGLE_ROLES = frozenset(
     {"AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle", "AXDisclosureTriangle"}
 )
-_FIELDS = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"})
+_FIELDS = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXDateField", "AXTimeField"})
 _HOLDS_VALUE = frozenset({"AXPopUpButton", "AXSlider", "AXIncrementor", "AXStepper", "AXMenuButton"})
 _BAR_PARTS = frozenset({"AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"})
 # Window chrome whose only text is a number: rulers and scroll bar positions.

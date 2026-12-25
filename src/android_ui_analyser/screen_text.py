@@ -19,6 +19,7 @@ _SHORT_ID = 7
 _KINDS = (
     ("password", "password"),
     ("textfield", "field"), ("textarea", "field"), ("searchfield", "field"), ("edittext", "field"),
+    ("datefield", "date"), ("timefield", "time"), ("incrementor", "number"), ("stepper", "number"),
     ("combobox", "choice"), ("popupbutton", "choice"), ("spinner", "choice"), ("select", "choice"),
     ("radio", "option"), ("checkbox", "check"), ("switch", "switch"), ("toggle", "switch"),
     ("link", "link"), ("heading", "heading"), ("tab", "tab"),

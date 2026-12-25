@@ -35,12 +35,12 @@ from .macos_ax import MacAccessError
 from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential, split_chord
-from .macos_page import in_page, reveal, reveal_end, scroll_page
+from .macos_page import in_page, reveal, reveal_end, scroll_page, set_number
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
 from .macos_tools import FOCUS_CHANGED, FOCUS_OUTSIDE, MacTools, process_id
-from .macos_typing import KEY_CODES, Typist
+from .macos_typing import DATE_ROLES, KEY_CODES, Typist
 from .macos_visibility import CaptionReader, drawn_nodes, overlapping
 from .runtime import ListRow, Opened, ScrollStep, TargetRuntime
 
@@ -986,23 +986,35 @@ class MacRuntime(TargetRuntime):
 
     def adjust(self, element: Element, value: float) -> None:
         observed = self._gesture_frame()
-        node = self._resolved(observed, element)
+        self._adjust(observed, self._resolved(observed, element), value)
+
+    def _adjust(self, observed: _Observation, node: dict[str, Any], value: float) -> None:
         if observed.direct is None or node.get("ax_role") not in {"AXSlider", "AXIncrementor", "AXStepper"}:
             raise UsageError("only a slider or a stepper takes a number", code="unsafe_action_target")
         host, ref = self._host(), observed.direct.refs[str(node["id"])]
         low, high = host.get(ref, "AXMinValue"), host.get(ref, "AXMaxValue")
         if (low is not None and value < low) or (high is not None and value > high):
-            raise UsageError(f"{element.text or 'this control'} goes from {low:g} to {high:g}")
+            raise UsageError(f"{node.get('label') or 'this control'} goes from {low:g} to {high:g}")
         self._acted()
-        host.set(ref, "AXValue", value)
+        if in_page(host, ref):
+            stands = set_number(host, observed.direct.pid, ref, float(value))
+
+            def now() -> Any:
+                return stands
+        else:
+            host.set(ref, "AXValue", value)
+
+            def now() -> Any:
+                return host.get(ref, "AXValue")
+
         span = float(high) - float(low) if low is not None and high is not None else 0.0
         # A slider with stops settles on the nearest one. Half a stop, or a hundredth of its way.
         step = float(host.get(ref, "AXValueIncrement") or 0)
         near = max(step / 2, span / 100, 1e-6)
-        if not until(lambda: abs(float(host.get(ref, "AXValue") or 0) - value) <= near, 1.0):
-            raise DeviceError(
-                f"It stands at {host.get(ref, 'AXValue')}, not {value:g}.", code="no_change"
-            )
+        if node.get("ax_role") != "AXSlider" and in_page(host, ref):
+            near = 1e-6  # a number box holds exactly what it is given
+        if not until(lambda: now() is not None and abs(float(now()) - value) <= near, 1.0):
+            raise DeviceError(f"It stands at {now()}, not {value:g}.", code="no_change")
 
     def _press_direct(self, observed: _Observation, node: dict[str, Any]) -> bool:
         """Act on the observed element itself. False when it takes no such action."""
@@ -1020,7 +1032,11 @@ class MacRuntime(TargetRuntime):
                 "The control moved, changed or is disabled. No input was sent.",
                 code="unsafe_action_target", hint="Choose it again from a fresh observation.",
             )
-        if role in {"AXRow", "AXTextField", "AXTextArea", "AXComboBox"}:
+        # A page can draw its own list and call it a combo box. It opens when it is pressed.
+        drawn = role == "AXComboBox" and "AXPress" in host.actions(ref) and in_page(host, ref)
+        if drawn:
+            host.set(ref, "AXFocused", True)
+        elif role in {"AXRow", "AXTextField", "AXTextArea", "AXComboBox"}:
             wanted = "AXSelected" if role == "AXRow" else "AXFocused"
             if wanted == "AXFocused":
                 host.set(read.window, "AXMain", True)
@@ -1630,11 +1646,47 @@ class MacRuntime(TargetRuntime):
         return Typist(self._host()), observed.direct.pid, observed.direct.window
 
     def input_text(self, x: int, y: int, text: str, *, clear: bool = True, submit: bool = False) -> None:
+        if self._fill_control(x, y, text, submit=submit):
+            return
         self._aimed_at = self._current().geometry.to_native((x, y))
         try:
             super().input_text(x, y, text, clear=clear, submit=submit)
         finally:
             self._aimed_at = None
+
+    def _fill_control(self, x: int, y: int, text: str, *, submit: bool) -> bool:
+        """Fill in a number box or a date field, which hold no text to type over."""
+        observed = self._gesture_frame()
+        point, read = observed.geometry.to_native((x, y)), observed.direct
+        if read is None:
+            return False
+        aimed: dict[str, dict[str, Any]] = {}
+        for node in observed.elements:
+            rect = macos_tree.native_rect(node)
+            if rect and abs((rect[0] + rect[2]) / 2 - point[0]) <= 2 and abs((rect[1] + rect[3]) / 2 - point[1]) <= 2:
+                aimed.setdefault(str(node.get("ax_role")), node)
+        # The middle part of a date can sit in the middle of the whole field, which is what was meant.
+        role = next((name for name in ("AXDateField", "AXTimeField", "AXIncrementor") if name in aimed), None)
+        if role is None:
+            return False
+        node, host = aimed[role], self._host()
+        ref = read.refs[str(node["id"])]
+        if role in DATE_ROLES and not in_page(host, ref):
+            return False
+        self._check_point(observed, x, y)
+        if submit:
+            raise UsageError(
+                "This field is not confirmed with Return. Nothing was typed.",
+                code="unsafe_action_target", hint="Fill it in without submit, then tap the button.",
+            )
+        if role in DATE_ROLES:
+            self._acted()
+            Typist(host).fill_date(read.pid, read.window, ref, text)
+            return True
+        if not re.fullmatch(r"-?\d+(\.\d+)?", text.strip()):
+            raise UsageError(f"{node.get('label') or 'this field'} takes a number, not {text!r}")
+        self._adjust(observed, node, float(text))
+        return True
 
     def _check_cursor(self, hands: tuple[Typist, int, Any] | None) -> None:
         """After a click into a field, the cursor must be there. Else the text lands elsewhere."""

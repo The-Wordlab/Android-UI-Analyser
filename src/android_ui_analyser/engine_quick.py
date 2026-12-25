@@ -183,7 +183,7 @@ def _key_is_safe(self: Engine, key: str) -> bool:
 
 
 _FIELD = re.compile(
-    r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$"
+    r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$|^datefield$|^timefield$|^incrementor$"
 )
 
 

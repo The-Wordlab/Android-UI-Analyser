@@ -7,11 +7,15 @@ from the control itself. When something cannot be proven beforehand, nothing is 
 
 from __future__ import annotations
 
+import calendar
 import ctypes
+import re
+import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
-from ..errors import DeviceError, InterruptedInputError
+from ..errors import DeviceError, InterruptedInputError, UsageError
 from .macos_host import MacHost, until
 from .macos_page import in_page, set_value
 
@@ -23,6 +27,8 @@ KEY_CODES = {
     "left": 123, "right": 124, "down": 125, "up": 126,
     "home": 115, "pageup": 116, "end": 119, "pagedown": 121,
 }
+DATE_ROLES = frozenset({"AXDateField", "AXTimeField"})
+_WHEN = re.compile(r"(?:(\d{4,6})-(\d\d?)(?:-(\d\d?))?)?(?:(?:^|[T ])(\d\d?):(\d\d)(?::(\d\d)(?:\.0+)?)?)?")
 _LISTS = frozenset({"AXList", "AXTable", "AXOutline", "AXBrowser", "AXScrollArea"})
 
 
@@ -32,6 +38,51 @@ def _units(text: str) -> int:
 
 def _letters(text: str) -> str:
     return "".join(char for char in text.casefold() if char.isalnum())
+
+
+def _when(text: str) -> tuple[int | None, ...] | None:
+    """Year, month, day, hour, minute and second of a date, a month or a time. None when it is none."""
+    found = _WHEN.fullmatch(text.strip())
+    if found is None or not any(found.groups()):
+        return None
+    year, month, day, hour, minute, second = (None if part is None else int(part) for part in found.groups())
+    if year is not None and month is not None and (
+        not 1 <= month <= 12 or (day is not None and not 1 <= day <= calendar.monthrange(year, month)[1])
+    ):
+        return None  # A page empties itself of the 31st of February without a word.
+    return year, month, day, hour, minute, (second or 0) if hour is not None else None
+
+
+def _date_keys(tops: list[float], when: tuple[int | None, ...]) -> list[str] | None:
+    """What to type in each part of a date field, told apart by the highest number a part takes.
+
+    Their order and names follow the user's language. None when the parts do not fit the date.
+    """
+    year, month, day, hour, minute, second = when
+    twelve = 2.0 in tops
+    left: dict[str, int | None] = {
+        "year": year, "month": month, "day": day, "hour": hour, "minute": minute, "second": second,
+    }
+    keys: list[str] = []
+    for top in tops:
+        if top == 2 and hour is not None:
+            keys.append("a" if hour < 12 else "p")
+            continue
+        name = (
+            "year" if top > 999 else "day" if 28 <= top <= 31 else "hour" if top == 23
+            else ("month" if left["month"] is not None else "hour") if top in {11, 12}
+            else ("minute" if left["minute"] is not None else "second") if top == 59 else ""
+        )
+        value = left.get(name)
+        if value is None or value > (23 if name == "hour" else top):
+            return None
+        left[name] = None
+        if name == "hour" and twelve:
+            value = value % 12 or 12
+        keys.append(f"{value:04d}" if name == "year" else f"{value:02d}")
+    if left["second"] == 0:
+        left["second"] = None  # Most fields show no seconds.
+    return keys if all(value is None for value in left.values()) else None
 
 
 class Typist:
@@ -195,6 +246,69 @@ class Typist:
             hint="Tap into the field and try again, or use `--platform chrome` for this page.",
         )
 
+    def fill_date(self, pid: int, window: Any, field: Any, text: str) -> None:
+        """Give a date or time field of a page its value. It takes only real keys, part by part."""
+        host, when = self._host, _when(text)
+        parts: list[Any] = []
+        look = host.children(field)
+        for _ in range(3):  # the parts sit in a group or two
+            parts += [each for each in look if host.get(each, "AXRole") == "AXIncrementor"]
+            look = [kid for each in look for kid in host.children(each)]
+        keys = None if when is None else _date_keys([float(host.get(p, "AXMaxValue") or 0) for p in parts], when)
+        if not keys:
+            raise UsageError(
+                f"This field does not take {text!r}. Nothing was typed.",
+                hint="Write a date as 2027-03-04, a time as 09:45, both as 2027-03-04T09:45.",
+            )
+
+        def shown() -> str:
+            return str(host.get(field, "AXValue") or "")
+
+        numbers = [{"a": 1, "p": 2}.get(each) or int(each) for each in keys]
+
+        def arrived() -> bool:
+            # The parts are right at once. The value of the whole field can stay behind for long.
+            return [host.get(part, "AXValue") for part in parts] == numbers
+
+        if arrived():
+            return
+        if host.front() == pid and not until(lambda: host.idle_seconds() >= 1.0, 8.0):
+            raise DeviceError(
+                "The user is typing in this browser right now. Nothing was typed.",
+                code="macos_user_busy", hint="Try again in a moment.",
+            )
+        sent = False
+
+        def has_focus(part: Any) -> bool:
+            return host.same(host.get(host.application(pid), "AXFocusedUIElement"), part)
+
+        with host.in_front(pid, window) as front:
+            for part, digits in zip(parts, keys, strict=True):
+                host.set(part, "AXFocused", True)
+                if not front.ready or not until(
+                    partial(has_focus, part), 0.6
+                ):
+                    break
+                if sent and front.touched():
+                    break  # Half a date is there, and that has to be said.
+                front.leave_to_user()
+                sent = True
+                for digit in digits:
+                    self.letters(pid, digit)
+                    time.sleep(0.02)
+            else:
+                if until(arrived, 1.0):
+                    return
+        if sent:
+            raise InterruptedInputError(
+                f"The date was sent, but the field shows {shown() or 'nothing'}.",
+                hint="Look at the window before continuing.",
+            )
+        raise DeviceError(
+            "The date field did not take the keyboard. Nothing was typed.", code="input_not_sent",
+            hint="Try again, or use `--platform chrome` for this page.",
+        )
+
     def letters(self, pid: int, text: str) -> None:
         post = self._poster()
         for start in range(0, len(text), _CHUNK):
@@ -240,4 +354,4 @@ class Typist:
         return True
 
 
-__all__ = ["FIELD_ROLES", "KEY_CODES", "Typist"]
+__all__ = ["DATE_ROLES", "FIELD_ROLES", "KEY_CODES", "Typist"]

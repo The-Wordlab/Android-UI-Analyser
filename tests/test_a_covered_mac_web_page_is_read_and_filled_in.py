@@ -9,8 +9,8 @@ import pytest
 from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
 from android_ui_analyser.platforms.macos_page import scroll_page
 from android_ui_analyser.platforms.macos_reader import WindowReader
-from android_ui_analyser.platforms.macos_typing import Typist
-from test_macos_direct import PID, FakeHost, Node, host, runtime  # noqa: F401
+from android_ui_analyser.platforms.macos_typing import Typist, _date_keys, _when
+from test_macos_direct import PID, FakeHost, Node, _elements, host, runtime  # noqa: F401
 from test_macos_platform import mac  # noqa: F401
 from test_macos_typing import Keyboard, board  # noqa: F401
 
@@ -249,3 +249,160 @@ def test_a_list_that_keeps_only_near_rows_is_not_called_searched(page: Node, hos
     host.perform = perform  # type: ignore[method-assign]
     assert reveal(host, PID, host.window, "row 50", exact=True, ignore_case=False) is None
     assert state["at"] < 50  # back before the rows that the jump skipped
+
+
+def _steps(host: FakeHost, control: Node, size: float) -> list[str]:  # noqa: F811
+    """A control that moves one step at a time and is seen to move only when asked."""
+    asked: list[str] = []
+    state = {"now": control.values["AXValue"]}
+
+    def perform(node: Node, action: str) -> int:
+        asked.append(action)
+        low, high = control.values["AXMinValue"], control.values["AXMaxValue"]
+        state["now"] = min(high, max(low, state["now"] + (size if action == "AXIncrement" else -size)))
+        host.late.append(lambda now=state["now"]: control.values.update(AXValue=now))
+        return 0
+
+    host.perform = perform  # type: ignore[method-assign]
+    return asked
+
+
+def test_a_covered_slider_walks_to_its_number(page: Node, host: FakeHost) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import set_number
+
+    _refuses(host)
+    speed = Node("AXSlider", box=(20, 60, 90, 20), AXValue=3.0, AXMinValue=0.0, AXMaxValue=10.0, AXParent=page)
+    asked = _steps(host, speed, 1.0)
+    assert set_number(host, PID, speed, 7.0) == 7.0 and asked == ["AXIncrement"] * 4
+    assert set_number(host, PID, speed, 2.0) == 2.0 and asked[4:] == ["AXDecrement"] * 5
+    assert set_number(host, PID, speed, 2.0) == 2.0 and len(asked) == 9  # already there
+    _steps(host, speed, 4.0)
+    assert set_number(host, PID, speed, 5.0) == 6.0  # the nearest stop, and it says so
+
+
+def test_a_number_box_of_a_page_gets_text_because_a_number_empties_it(page, host) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import set_number
+
+    crew = Node("AXIncrementor", box=(20, 60, 30, 20), AXValue=2.0, AXMinValue=0.0, AXMaxValue=9.0, AXParent=page)
+    plain = host.set
+
+    def put(node: Node, name: str, value: Any) -> None:
+        taken = float(value) if isinstance(value, str) else ""
+        host.late.append(lambda: plain(node, name, taken))
+
+    host.set = put
+    asked = _steps(host, crew, 1.0)
+    assert set_number(host, PID, crew, 5.0) == 5.0 and asked == []
+
+
+def test_a_list_the_page_drew_itself_opens_when_it_is_tapped(page, board, host, runtime, tmp_path, mac) -> None:  # noqa: F811
+    port = Node("AXComboBox", box=(20, 60, 90, 20), AXTitle="Port", AXValue="Choose", AXEnabled=True,
+                actions=("AXPress",), AXParent=page)
+    page.kids.append(port)
+    found = next(el for el in _elements(runtime, tmp_path, mac) if el.content_desc == "Port")
+    runtime.click_element(found, *found.center)
+    assert port.presses == 1
+    port.values["AXParent"] = host.window  # an app's own combo box only gets the cursor
+    runtime.dump_hierarchy()
+    runtime.click_element(found, *found.center)
+    assert port.presses == 1
+
+
+def _date_field(page: Node, host: FakeHost, board: Keyboard, tops: dict[str, float], shape: str) -> Node:  # noqa: F811
+    """A date field as Chromium builds it: parts in a group, and one value made of all of them."""
+    parts = {
+        name: Node("AXIncrementor", box=(20 + 30 * i, 62, 20, 16), AXDescription=f"{name} Leaves on", AXValue=0.0,
+                   AXMaxValue=top, AXEnabled=True)
+        for i, (name, top) in enumerate(tops.items())
+    }
+    middle = Node("AXGroup", *parts.values(), box=(20, 61, 100, 18), AXParent=page)
+    field = Node("AXDateField", Node("AXGroup", middle, box=(20, 61, 100, 18)), box=(20, 60, 100, 20),
+                 AXDescription="Leaves on", AXValue="", AXEnabled=True, AXParent=page)
+    page.kids.append(field)
+
+    def post(pid: int, event: dict[str, Any]) -> None:
+        if event["down"] and not board.deaf:
+            assert host.front() == PID
+            board.keys.append(event["text"])
+            part = host.focused.values
+            part["AXValue"] = part["AXValue"] * 10 + int(event["text"])
+            if all(each.values["AXValue"] for each in parts.values()):
+                field.values["AXValue"] = shape.format(**{n: int(e.values["AXValue"]) for n, e in parts.items()})
+
+    board.post = post  # type: ignore[method-assign]
+    return field
+
+
+@pytest.mark.parametrize("order", [("d", "m", "y"), ("m", "d", "y"), ("y", "m", "d")])
+def test_a_date_is_typed_part_by_part_in_the_order_of_the_page(  # noqa: PLR0913
+    page, board, host, runtime, tmp_path, mac, monkeypatch, order,  # noqa: F811
+) -> None:
+    tops = {"d": 31.0, "m": 12.0, "y": 275760.0}
+    field = _date_field(page, host, board, {name: tops[name] for name in order}, "{y:04d}-{m:02d}-{d:02d}")
+    monkeypatch.setattr(Typist, "_poster", lambda self: board.post)
+    before = host.front()
+    seen = next(el for el in _elements(runtime, tmp_path, mac) if el.type == "DateField")
+    assert seen.content_desc == "Leaves on"
+    runtime.input_text(*seen.center, "2027-03-04")
+    assert field.values["AXValue"] == "2027-03-04" and host.front() == before
+    typed = len(board.keys)
+    runtime.dump_hierarchy()
+    runtime.input_text(*seen.center, "2027-03-04")  # it is there already
+    assert len(board.keys) == typed
+    for wrong in ("tomorrow", "09:45", "2027-03", "2027-02-31", "2027-13-01"):
+        runtime.dump_hierarchy()
+        with pytest.raises(UsageError, match="Nothing was typed"):
+            runtime.input_text(*seen.center, wrong)
+    board.deaf = True
+    runtime.dump_hierarchy()
+    with pytest.raises(InterruptedInputError):
+        runtime.input_text(*seen.center, "2028-01-02")
+    assert len(board.keys) == typed and host.front() == before
+
+
+def test_the_parts_of_a_date_or_time_are_told_apart() -> None:
+    day, month, year, hour, minute = 31.0, 12.0, 275760.0, 23.0, 59.0
+    both = _when("2027-03-04T09:45")
+    assert both == _when("2027-03-04 9:45:00") and both is not None
+    assert _date_keys([month, day, year, hour, minute], both) == ["03", "04", "2027", "09", "45"]
+    evening = _when("21:05")
+    assert evening is not None and _date_keys([12.0, minute, 2.0], evening) == ["09", "05", "p"]
+    midnight = _when("00:00")
+    assert midnight is not None and _date_keys([hour, minute], midnight) == ["00", "00"]
+    assert _date_keys([12.0, minute, 2.0], midnight) == ["12", "00", "a"]
+    assert _date_keys([day, month, year], both) is None  # the time would be lost
+    whole_day = _when("2027-03-04T00:00")
+    assert whole_day is not None and _date_keys([day, month, year], whole_day) is None
+    assert _when("2027-3") == (2027, 3, None, None, None, None)
+    assert _when("") is None and _when("4 March") is None and _when("2027-03-0409:45") is None
+
+
+def test_a_number_goes_into_the_number_box_that_was_named(page, board, host, runtime, tmp_path, mac) -> None:  # noqa: F811
+    crew = Node("AXIncrementor", box=(20, 60, 30, 20), AXDescription="Crew", AXValue=2.0, AXMinValue=0.0,
+                AXMaxValue=900.0, AXEnabled=True, AXParent=page)
+    page.kids.append(crew)
+    plain = host.set
+    host.set = lambda node, name, value: plain(node, name, float(value) if name == "AXValue" else value)
+    seen = next(el for el in _elements(runtime, tmp_path, mac) if el.type == "Incrementor")
+    runtime.input_text(*seen.center, "5")
+    assert crew.values["AXValue"] == 5.0 and board.keys == []
+    for wrong in ("many", "901", "nan"):
+        runtime.dump_hierarchy()
+        with pytest.raises(UsageError):
+            runtime.input_text(*seen.center, wrong)
+    host.set = lambda node, name, value: None
+    runtime.dump_hierarchy()
+    with pytest.raises(DeviceError, match="stands at 5"):  # close is not good enough for a number box
+        runtime.input_text(*seen.center, "6")
+
+
+def test_a_date_and_a_number_box_count_as_fields_when_text_is_typed_into_them() -> None:
+    from types import SimpleNamespace
+
+    from android_ui_analyser.engine_quick import _is_field
+    from android_ui_analyser.screen_text import _kind
+
+    kinds = [_kind({"type": name, "clickable": True}) for name in ("DateField", "TimeField", "Incrementor")]
+    assert kinds == ["date", "time", "number"]
+    known = {name: _is_field(SimpleNamespace(type=name)) for name in ("DateField", "TimeField", "Incrementor", "Slider")}
+    assert known == {"DateField": True, "TimeField": True, "Incrementor": True, "Slider": False}

@@ -363,7 +363,8 @@ Known limits:
   one, and undoes that when the lease ends. A browser that a screen reader has asked already is
   left as it is. For long forms `--platform chrome` or `--platform web` is still the better tool.
 - A browser page behind other windows can be read, tapped, scrolled and filled in. Text goes in as a
-  value. A list of choices, a single key and a field that refuses values need the front for a moment;
+  value, and sliders and number boxes take their number. Dates and times are written as `2027-03-04` and
+  `09:45`. A date, a list of choices, a single key and a field that refuses values need the front for a moment;
   AuA waits for a pause in typing and gives it back.
 - With two copies of one browser running, a plain `open-and-analyze ADDRESS` stops, because macOS
   would pick the copy. `--in PROFILE` works: it uses the copy that a person started.

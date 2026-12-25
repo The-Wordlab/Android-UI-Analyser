@@ -18,6 +18,7 @@ from .macos_reader import WindowRead, WindowReader
 
 _WORDS = frozenset({"AXStaticText", "AXLink", "AXButton", "AXHeading", "AXImage", "AXTextField"})
 _TRIES = 12
+_STEPS = 1000  # a slider with more stops than this is not walked to its end
 
 
 def in_page(host: MacHost, element: Any) -> bool:
@@ -53,6 +54,66 @@ def set_value(host: MacHost, pid: int, field: Any, text: str) -> bool | None:
         return None if shown() == before else False
     except MacAccessError:
         return False  # The page replaced the field meanwhile.
+
+
+def _number(host: MacHost, pid: int, control: Any) -> float | None:
+    """Where a slider or number box of a page stands now, after the page caught up."""
+    box = host.box(control)
+    if box is not None:
+        host.touch(pid, (box[0] + box[2] / 2, box[1] + box[3] / 2))
+    try:
+        return float(host.get(control, "AXValue"))
+    except (TypeError, ValueError):
+        return None  # An empty number box.
+
+
+def set_number(host: MacHost, pid: int, control: Any, value: float) -> float | None:
+    """Bring a control of a page to a number, and say where it stands afterwards.
+
+    A covered slider ignores a new value and still takes single steps. A number box takes its
+    value as text only: given as a number it empties itself.
+    """
+
+    def stands() -> float | None:
+        return _number(host, pid, control)
+
+    def there(now: float | None) -> bool:
+        return now is not None and abs(now - value) < 1e-6
+
+    def left_from(before: float) -> bool:
+        return until(lambda: stands() != before, 0.6)
+
+    def reached(goal: float, near: float, steps: int) -> bool:
+        return until(lambda: abs((stands() or 0.0) - goal) < near, 1.0 + steps / 100)
+
+    now = stands()
+    if there(now):
+        return now
+    if host.get(control, "AXRole") == "AXIncrementor":
+        host.set(control, "AXValue", str(int(value)) if value.is_integer() else repr(value))
+        if until(lambda: there(stands()), 1.0):
+            return stands()
+        if stands() != now or now is None:
+            return stands()
+    left = _STEPS
+    while now is not None and not there(now) and left > 0:
+        before, action = now, "AXIncrement" if value > now else "AXDecrement"
+        if host.perform(control, action) != 0 or not left_from(before):
+            return stands()
+        now, left = stands(), left - 1
+        if now is None:
+            return None
+        size = abs(now - before)
+        if abs(value - now) <= size / 2 or (value > before) != (value > now):
+            return now  # The nearest stop this control has.
+        steps = min(int(abs(value - now) / size + 1e-6), left)
+        goal = now + (steps * size if value > now else -steps * size)
+        for _ in range(steps):
+            host.perform(control, action)
+        left -= steps
+        reached(goal, size / 2, steps)
+        now = stands()
+    return now
 
 
 class _Page:

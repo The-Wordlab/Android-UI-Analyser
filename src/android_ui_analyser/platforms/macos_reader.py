@@ -22,7 +22,7 @@ _READ = (
 _PRESSED = frozenset({
     "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink",
     "AXDisclosureTriangle", "AXIncrementor", "AXSlider", "AXComboBox", "AXTextField", "AXTextArea",
-    "AXColorWell", "AXSwitch", "AXToggle", "AXMenuItem", "AXTab",
+    "AXColorWell", "AXDateField", "AXTimeField", "AXSwitch", "AXToggle", "AXMenuItem", "AXTab",
 })
 # Asking what an element can do costs a call, so only ask roles that vary between apps.
 _ASK = frozenset({"AXGroup", "AXImage", "AXCell", "AXStaticText", "AXUnknown"})

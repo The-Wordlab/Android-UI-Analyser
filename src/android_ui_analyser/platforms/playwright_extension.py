@@ -723,7 +723,8 @@ class PlaywrightExtensionConnection(CdpConnection):
         # tab survives. Another page at the same URL is not proof of ownership.
         connected = self._browser.is_connected()
         frame_hint = (
-            " A restricted frame from another extension can cause this."
+            " A restricted frame from another extension can cause this. On a Mac, "
+            "`aua --platform macos open-and-analyze ADDRESS --in PROFILE` reads the page without the debugger."
             if self._frame_before_close else ""
         )
         if self._saw_dialog and self._route_clicked:
