@@ -10,7 +10,7 @@ from android_ui_analyser.errors import DeviceError, InterruptedInputError, Usage
 from android_ui_analyser.platforms.macos_page import scroll_page
 from android_ui_analyser.platforms.macos_reader import WindowReader
 from android_ui_analyser.platforms.macos_typing import Typist, _date_keys, _when
-from test_macos_direct import PID, FakeHost, Node, _elements, host, runtime  # noqa: F401
+from test_macos_direct import PID, FakeHost, Node, _elements, engine, host, runtime  # noqa: F401
 from test_macos_platform import mac  # noqa: F401
 from test_macos_typing import Keyboard, board  # noqa: F401
 
@@ -480,3 +480,27 @@ def test_a_slider_that_lags_gets_no_second_burst(page, host) -> None:  # noqa: F
     with pytest.raises(InterruptedInputError):
         set_number(host, PID, speed, 50.0)
     assert len(asked) == 50
+
+
+def test_two_number_boxes_with_one_value_are_told_apart_by_name(page, engine, host) -> None:  # noqa: F811
+    from android_ui_analyser.identity import stable_key
+
+    boxes = [
+        Node("AXIncrementor", box=(20, 60 + 40 * at, 60, 20), AXTitle=name, AXValue=2.0, AXMinValue=0.0,
+             AXMaxValue=1e9, AXEnabled=True, AXParent=page)
+        for at, name in enumerate(("Price", "Count"))
+    ]
+    page.kids.extend(boxes)
+    plain = host.set
+    host.set = lambda node, name, value: plain(node, name, float(value) if name == "AXValue" else value)
+
+    def seen() -> dict[str, Any]:
+        return {str(el.text): el for el in engine.analyze().elements if el.type == "Incrementor"}
+
+    first = seen()
+    assert first["Price"].id_reusable is not False and first["Price"].handle != first["Count"].handle
+    done = engine.do_steps(["type 149.99 into Price", "type 7 into Count"])
+    assert done.ok and [box.values["AXValue"] for box in boxes] == [149.99, 7.0], done.detail
+    after = seen()
+    for name in ("Price", "Count"):  # a new value is still the same control
+        assert after[name].handle == first[name].handle and stable_key(after[name]) == stable_key(first[name])

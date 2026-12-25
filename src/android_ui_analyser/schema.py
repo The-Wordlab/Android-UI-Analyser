@@ -223,6 +223,9 @@ class Element(BaseModel):
     # A runtime may prove the identity of a control *and its owning context*.
     # This transient binding never becomes a selector, a saved flow or a wire field.
     runtime_binding: str | None = Field(default=None, exclude=True, repr=False)
+    # Set when ``text`` is the control's name and ``content_desc`` only its current value, as on a
+    # Mac slider. A value changes and can repeat, so it is not part of the control's identity.
+    desc_is_value: bool = Field(default=False, exclude=True, repr=False)
     # False means this frame cannot establish a reusable identity. The explicit selector
     # addresses the current screen (including its reading-order index), not a durable item.
     id_reusable: bool | None = None

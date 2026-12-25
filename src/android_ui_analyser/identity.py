@@ -70,7 +70,7 @@ def stable_key(el: Element | dict) -> str:
         rid = el.resource_id
         typ = el.type or "?"
         text = el.text
-        desc = el.content_desc
+        desc = None if el.desc_is_value else el.content_desc
         bounds = tuple(el.bounds)
 
     tail = id_tail(rid)
@@ -191,7 +191,7 @@ def needs_visual_stable_key(el: Element | dict) -> bool:
     else:
         rid = el.resource_id
         text = el.text
-        desc = el.content_desc
+        desc = None if el.desc_is_value else el.content_desc
         bounds = tuple(el.bounds)
         actionable = any((el.clickable, el.long_clickable, el.checkable, el.scrollable))
     x1, y1, x2, y2 = bounds

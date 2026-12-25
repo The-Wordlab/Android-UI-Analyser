@@ -68,8 +68,12 @@ def _editable(element: Element) -> bool:
     }
 
 
+def _description(element: Element) -> str | None:
+    return None if element.desc_is_value else element.content_desc
+
+
 def _context_label(element: Element) -> str:
-    value = _label(element.content_desc) or _label(element.text)
+    value = _label(_description(element)) or _label(element.text)
     if not value:
         return ""
     if not element.content_desc and element.type.casefold() in {"chronometer", "textclock"}:
@@ -97,7 +101,7 @@ def selector_alternative(
         available = drop_redundant_ocr(elements)
     for field, value in (
         ("rid", element.resource_id),
-        ("desc", element.content_desc),
+        ("desc", _description(element)),
         ("text", None if _editable(element) else element.text),
     ):
         if not value:
@@ -166,7 +170,7 @@ def descriptors(elements: list[Element]) -> list[str]:
         if el.id in visited:
             return []
         labels = [] if _editable(el) else [
-            identity_label(el, el.content_desc), identity_label(el, el.text)
+            identity_label(el, _description(el)), identity_label(el, el.text)
         ]
         for child in children.get(el.id, []):
             labels.extend(subtree_labels(child, visited | {el.id}))
@@ -175,7 +179,7 @@ def descriptors(elements: list[Element]) -> list[str]:
     own: dict[ElementId, str] = {}
     for el in elements:
         # Full resource names retain package namespaces; a resource-id tail is a selector.
-        label = identity_label(el, el.content_desc) or (
+        label = identity_label(el, _description(el)) or (
             "" if _editable(el) else identity_label(el, el.text)
         )
         anchor: Any = label

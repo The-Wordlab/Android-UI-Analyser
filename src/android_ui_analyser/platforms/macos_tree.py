@@ -290,7 +290,7 @@ def _element(
         label = None
     value = _text(node.get("value"))
     description = _text(node.get("description"))
-    toggle = ax_role in _TOGGLE_ROLES
+    toggle, holds = ax_role in _TOGGLE_ROLES, False
     actionable = bool(node.get("is_actionable"))
     scrollable = ax_role in SCROLL_ROLES
     text = label or (None if toggle else value)
@@ -300,7 +300,7 @@ def _element(
         # What is in the field, and what the field is called.
         text, description = value if value != label else None, label
     elif ax_role in _HOLDS_VALUE and label is not None and value not in (None, label):
-        description = value
+        description, holds = value, True
     if text is None and description is None and not actionable and not scrollable:
         return None
     if description is None and text is None and actionable:
@@ -314,6 +314,7 @@ def _element(
         text=text,
         resource_id=identifier,
         content_desc=description if description != text else None,
+        desc_is_value=holds,
         bounds=bounds,
         center=center_of(bounds),
         clickable=actionable,
