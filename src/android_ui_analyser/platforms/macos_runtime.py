@@ -1059,15 +1059,21 @@ class MacRuntime(TargetRuntime):
                 len(host.children(window)) for window in windows
             )
 
-        before = shape()
+        before, focus = shape(), host.get(app, "AXFocusedUIElement")
+
+        def moved() -> bool:
+            """The cursor went to another place, as when a search button opens its field."""
+            now = host.get(app, "AXFocusedUIElement")
+            return None not in (focus, now) and not host.same(now, focus) and not host.same(now, ref)
+
         error = host.perform(ref, "AXPress")
         if error in (0, _INVALID_ELEMENT):
             # A button that closes its own window is gone before it can answer.
             return True
         if error in _NOT_OFFERED:
             return False  # Nothing was pressed, so a click may stand in.
-        if before is not None and until(lambda: shape() not in (before, None), 1.0):
-            return True  # A menu or dialog that keeps the app busy is the answer.
+        if before is not None and until(lambda: shape() not in (before, None) or moved(), 1.0):
+            return True  # A menu or dialog that keeps the app busy, or a new focus, is the answer.
         # Some views report an error for a press they do perform. A second one could undo it.
         raise InterruptedInputError(
             "The press was sent, but the app did not confirm it.",

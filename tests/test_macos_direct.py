@@ -267,6 +267,27 @@ def test_an_unanswered_press_is_uncertain_unless_something_opened(runtime, host,
     assert host.go.presses == 1
 
 
+@pytest.mark.parametrize("goes_to,sure", [("field", True), ("button", False), ("nowhere", False)])
+def test_an_unanswered_press_counts_when_the_cursor_goes_to_a_new_field(
+    runtime, host, tmp_path, mac, monkeypatch, goes_to, sure  # noqa: F811
+) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
+    button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
+    app, old, search = host.application(PID), Node("AXTextArea"), Node("AXTextField")
+    app.values["AXFocusedUIElement"] = old
+    monkeypatch.setattr(host, "application", lambda pid: app)
+    place = {"field": search, "button": host.go, "nowhere": old}[goes_to]
+    host.go.error, host.go.then = -25200, lambda: app.values.update(AXFocusedUIElement=place)
+    if sure:
+        runtime.click_element(button, *button.center)
+    else:
+        with pytest.raises(InterruptedInputError):
+            runtime.click_element(button, *button.center)
+    assert host.go.presses == 1
+
+
 def test_typing_is_pinned_to_the_window_that_was_read(runtime, host, tmp_path, mac, monkeypatch) -> None:  # noqa: F811
     _elements(runtime, tmp_path, mac)
     monkeypatch.setattr(Typist, "type", lambda self, *args, **kw: False)  # as where a field hides its text

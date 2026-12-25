@@ -60,6 +60,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A Mac button that opens a search field, but does not answer AuA, no longer counts as uncertain when
+  the cursor has moved to that field.
 - After a tap on a name that is not there, the next command could be given the words read off the
   picture instead of the controls. It now always gets the controls.
 - `--format text` keeps a grade, a size or a minus sign that was read from the picture.
