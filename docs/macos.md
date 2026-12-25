@@ -232,6 +232,9 @@ If a second press would do no harm, `tap-and-analyze <id> --mouse` (MCP `mouse: 
 middle of the same button the way a mouse would. The real pointer does not move. It works only for
 an enabled, plain button whose middle is in the window and not under another control.
 
+A key or a menu command that leaves the window as it was gets a `hint` that says so. AuA can only tell
+when it read the window before. Copy and save get none, because they show nothing when they work.
+
 ## What counts as on the screen
 
 Some apps leave a folded panel in the accessibility tree at its old place, for example a call bar
