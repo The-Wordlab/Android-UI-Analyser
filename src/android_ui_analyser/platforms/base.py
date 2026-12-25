@@ -296,6 +296,14 @@ class PlatformAdapter(ABC):
 
         return None
 
+    def unanswered_command_hint(self, command: str) -> str | None:
+        """What to say when a key or menu ``command`` was sent and the screen stayed the same.
+
+        None, the default, says nothing, as on a platform where that is ordinary.
+        """
+
+        return None
+
     def lease_conflict_hint(self) -> str | None:
         """Optional platform-specific recovery advice when no eligible target is free."""
 

@@ -10,6 +10,7 @@ Peekaboo needs Screen Recording and Accessibility for the process that runs AuA
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -199,6 +200,16 @@ class MacPlatform(PlatformAdapter):
             "The app accepted the accessibility press, but nothing in the window changed so far. "
             "Some controls ignore it. If a second press would do no harm, send a mouse click to "
             "the same button: `tap-and-analyze <id> --mouse` (MCP: mouse=true)."
+        )
+
+    def unanswered_command_hint(self, command: str) -> str | None:
+        words = command.casefold().replace(" ", "")
+        if words in {"copy", "save", "cmd+c", "cmd+s"} or re.search(r"[>/](copy|save)$", words):
+            return None  # These do their work without anything to see.
+        return (
+            f"{command} was sent, but nothing to read in the window changed so far. It can depend on "
+            "what has the focus. Look again, then tap the place it belongs to, or find the app's "
+            "own command with `menu-and-analyze --find <word>`."
         )
 
     def lease_conflict_hint(self) -> str:

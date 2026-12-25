@@ -2687,7 +2687,7 @@ def key(
     self._record_action_safe(step)
     return self._observe(
         ActionResult(ok=True, action="key", detail=ran or candidate), observe, with_image,
-        defer_until=defer,
+        defer_until=defer, unchanged_hint=self.platform.unanswered_command_hint(name),
     )
 
 
@@ -2721,6 +2721,7 @@ def menu(
         raise
     return self._observe(
         ActionResult(ok=True, action="menu", detail=ran), observe, with_image, defer_until=defer,
+        unchanged_hint=self.platform.unanswered_command_hint(path),
     )
 
 

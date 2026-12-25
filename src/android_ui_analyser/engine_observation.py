@@ -843,8 +843,12 @@ def _observe(
             result.change = change
             if unchanged_hint and not getattr(
                 self.device, "read_was_cut", False
-            ) and _tap_changed_nothing(before_state, obs, ready, change):
-                result.detail = "no-change"
+            ) and _tap_changed_nothing(before_state, obs, ready, change) and (
+                result.action == "tap"
+                or change is not None and change.get("changed") is False
+            ):
+                if result.action == "tap":  # elsewhere the detail names what ran
+                    result.detail = "no-change"
                 result.hint = unchanged_hint
             if caveat:
                 obs.meta.stale_risk = caveat

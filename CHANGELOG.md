@@ -60,6 +60,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A key or menu command that changes nothing in a Mac window now says so, with what to try next, also
+  at the end of `aua do`. Copy and save stay quiet.
 - A slider at 0.2 on a web page in a Mac browser reads `0.2`, not `0.20000000298023224`.
 - A Mac button that opens a search field, but does not answer AuA, no longer counts as uncertain when
   the cursor has moved to that field.

@@ -1319,3 +1319,34 @@ def test_a_busy_mac_that_cannot_name_a_running_app_is_asked_again(runtime, host,
     monkeypatch.setattr(macos_runtime, "_exists", lambda pid: False)
     with pytest.raises(DeviceError):
         runtime._pid(f"PID:{PID}")
+
+
+def test_a_command_that_changed_nothing_says_so_and_keeps_its_name(engine, host) -> None:
+    assert engine.key("cmd+n").hint is None  # nobody looked before, so nobody can tell
+    for quiet in (engine.key("cmd+n"), engine.menu("File > New Note")):
+        assert quiet.ok and quiet.detail == "File > New Note (cmd+n)"
+        assert "nothing to read in the window changed" in quiet.hint and "--find" in quiet.hint
+    last = engine.do_steps(["key cmd+n"])
+    assert last.ok and last.detail.endswith("nothing to read changed after the last key") and last.hint
+    assert host.new.presses == 4  # each call sent it once
+
+
+@pytest.mark.parametrize("change", ["adds", "removes", "moves the cursor"])
+def test_a_command_that_changed_something_has_nothing_to_explain(engine, host, change) -> None:
+    def then() -> None:
+        if change == "adds":
+            host.window.kids.append(Node("AXTextField", box=(20, 270, 80, 20), AXDescription="Search", AXEnabled=True))
+        elif change == "removes":
+            host.window.kids.remove(host.go)
+        else:
+            host.email.values["AXFocused"] = True
+
+    engine.analyze()
+    host.new.then = then
+    assert engine.key("cmd+n").hint is None
+
+
+def test_copy_and_save_have_nothing_to_show(engine) -> None:
+    hint = engine.platform.unanswered_command_hint
+    assert not any(map(hint, ("copy", "cmd+C", "save", "Edit > Copy", "File > Save")))
+    assert hint("cmd+f") and hint("File > Save As…")

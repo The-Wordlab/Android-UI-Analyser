@@ -444,12 +444,16 @@ def _run_plan(
             # A last step that saw what it waited for has settled the screen already.
             settle=plan[-1].verb not in {"wait", "see", "wait gone"},
         )
-        hint = self.platform.ignored_tap_hint(mouse=False) if plan[-1].verb == "tap" else None
+        last, hint = plan[-1], None
+        if last.verb == "tap":
+            hint = self.platform.ignored_tap_hint(mouse=False)
+        elif last.verb in {"key", "menu"}:
+            hint = self.platform.unanswered_command_hint(last.what)
         if (
             hint and result.change and result.change.get("changed") is False
             and not getattr(self.device, "read_was_cut", False)
         ):
-            result.detail, result.hint = f"{said}, but nothing to read changed after the last tap", hint
+            result.detail, result.hint = f"{said}, but nothing to read changed after the last {last.verb}", hint
         return result
     failed = plan[done]
     left = "; ".join(str(step) for step in plan[done + 1:])
