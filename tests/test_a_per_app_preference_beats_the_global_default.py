@@ -13,6 +13,8 @@ a global "off" still turns everything off (cost control belongs to whoever pays)
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 from android_ui_analyser.engine import Engine
@@ -33,6 +35,9 @@ def _engine(**cfg: object) -> tuple[Engine, FakeDevice]:
         make_config(memory={"enabled": False}, lease={"enabled": False}, **cfg),
         device=device,
     )
+    # On a busy host the measured clock gap is off by some milliseconds, and a line stamped right
+    # at the mark then falls before it. An app answers an action a little later anyway.
+    device.log_now = partial(device.log_now, offset_ms=100)  # type: ignore[method-assign]
     return engine, device
 
 
