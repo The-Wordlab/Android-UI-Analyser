@@ -12,9 +12,10 @@ import time
 from collections import Counter
 from typing import Any
 
+from ..errors import InterruptedInputError
 from .macos_ax import MacAccessError
 from .macos_host import MacHost, until
-from .macos_reader import WindowRead, WindowReader
+from .macos_reader import WindowRead, WindowReader, single
 
 _WORDS = frozenset({"AXStaticText", "AXLink", "AXButton", "AXHeading", "AXImage", "AXTextField"})
 _TRIES = 12
@@ -67,6 +68,11 @@ def _number(host: MacHost, pid: int, control: Any) -> float | None:
         return None  # An empty number box.
 
 
+def same_number(shown: float | None, wanted: float) -> bool:
+    """A browser reports 149.99 as 149.99000549316406."""
+    return shown is not None and (abs(shown - wanted) < 1e-6 or shown == single(wanted))
+
+
 def set_number(host: MacHost, pid: int, control: Any, value: float) -> float | None:
     """Bring a control of a page to a number, and say where it stands afterwards.
 
@@ -78,7 +84,7 @@ def set_number(host: MacHost, pid: int, control: Any, value: float) -> float | N
         return _number(host, pid, control)
 
     def there(now: float | None) -> bool:
-        return now is not None and abs(now - value) < 1e-6
+        return same_number(now, value)
 
     def left_from(before: float) -> bool:
         return until(lambda: stands() != before, 0.6)
@@ -86,10 +92,10 @@ def set_number(host: MacHost, pid: int, control: Any, value: float) -> float | N
     def reached(goal: float, near: float, steps: int) -> bool:
         return until(lambda: abs((stands() or 0.0) - goal) < near, 1.0 + steps / 100)
 
-    now = stands()
-    if there(now):
+    now, box = stands(), host.get(control, "AXRole") == "AXIncrementor"
+    if there(now) and (not box or now == value):
         return now
-    if host.get(control, "AXRole") == "AXIncrementor":
+    if box:  # Written even when it looks the same: 123456788 and 123456789 are reported alike.
         host.set(control, "AXValue", str(int(value)) if value.is_integer() else repr(value))
         if until(lambda: there(stands()), 1.0):
             return stands()
@@ -111,7 +117,12 @@ def set_number(host: MacHost, pid: int, control: Any, value: float) -> float | N
         for _ in range(steps):
             host.perform(control, action)
         left -= steps
-        reached(goal, size / 2, steps)
+        if not reached(goal, size / 2, steps):
+            # More steps on top of those still on their way would go past the number.
+            raise InterruptedInputError(
+                f"The slider was moved, but does not stand where it should yet. It shows {stands()}.",
+                hint="Look at it again before you set it another time.",
+            )
         now = stands()
     return now
 

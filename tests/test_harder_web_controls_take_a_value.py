@@ -61,7 +61,12 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Any:
         <div id=drawn role=slider tabindex=0 aria-valuenow=2 aria-valuemin=0 aria-valuemax=9
           onkeydown="let n=+this.getAttribute('aria-valuenow')+({ArrowRight:1,ArrowLeft:-1}[event.key]||0);
                      this.setAttribute('aria-valuenow',Math.max(0,Math.min(9,n)))">drawn</div>
-        <input id=word><input id=day type=date max=2030-01-01>""")
+        <input id=word><input id=day type=date max=2030-01-01>
+        <input id=big type=range min=0 max=2000000 value=3>
+        <div id=mirror role=slider tabindex=0 aria-valuenow=4
+          onkeydown="let n=+this.getAttribute('aria-valuenow')+({ArrowRight:-1,ArrowLeft:1}[event.key]||0);
+                     this.setAttribute('aria-valuenow',Math.max(0,Math.min(9,n)))">mirror</div>
+        <div id=numb role=slider aria-valuenow=4>numb</div>""")
     try:
         conn = PlaywrightLauncher().launch(path.as_uri(), WebLaunchOptions(browser="chromium"))
     except DeviceError as exc:
@@ -134,3 +139,21 @@ def test_a_date_that_does_not_fit_leaves_the_old_one_alone() -> None:
     assert log == ["whole", "whole"]
     runtime.send_text("plain")
     assert log[2:] == ["whole", "clear", "type"]
+
+
+def test_big_numbers_mirrored_sliders_and_ones_without_keys(page: Any) -> None:
+    def at(name: str) -> Any:
+        box = page._call(lambda: page._page.evaluate(
+            f"(r => [r.left, r.top, r.right, r.bottom])(document.getElementById('{name}').getBoundingClientRect())"
+        ))
+        return SimpleNamespace(bounds=tuple(round(edge) for edge in box))
+
+    page.adjust(at("big"), 1500001)
+    assert _value(page, "big") == "1500001"
+    for wanted in (7, 1):
+        page.adjust(at("mirror"), wanted)
+        assert _value(page, "mirror") == str(wanted)
+    page.adjust(at("drawn"), 5)  # it keeps the keyboard
+    with pytest.raises(UsageError):
+        page.adjust(at("numb"), 6)
+    assert _value(page, "drawn") == "5"

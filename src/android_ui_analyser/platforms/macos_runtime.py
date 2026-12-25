@@ -35,7 +35,7 @@ from .macos_ax import MacAccessError
 from .macos_browser import BrowserWindows
 from .macos_host import MacHost, matches, until
 from .macos_menu import MenuBar, MenuItem, command_name, consequential, split_chord
-from .macos_page import in_page, reveal, reveal_end, scroll_page, set_number
+from .macos_page import in_page, reveal, reveal_end, same_number, scroll_page, set_number
 from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
@@ -1014,8 +1014,10 @@ class MacRuntime(TargetRuntime):
         near = max(step / 2, span / 100, 1e-6)
         if node.get("ax_role") != "AXSlider" and in_page(host, ref):
             near = 1e-6  # a number box holds exactly what it is given
-        if not until(lambda: now() is not None and abs(float(now()) - value) <= near, 1.0):
-            raise DeviceError(f"It stands at {now()}, not {value:g}.", code="no_change")
+        if not until(lambda: now() is not None and (
+            abs(float(now()) - value) <= near or in_page(host, ref) and same_number(float(now()), value)
+        ), 1.0):
+            raise DeviceError(f"It stands at {now()}, not {value}.", code="no_change")
 
     def _press_direct(self, observed: _Observation, node: dict[str, Any]) -> bool:
         """Act on the observed element itself. False when it takes no such action."""
@@ -1065,7 +1067,12 @@ class MacRuntime(TargetRuntime):
         def moved() -> bool:
             """The cursor went to another place, as when a search button opens its field."""
             now = host.get(app, "AXFocusedUIElement")
-            return None not in (focus, now) and not host.same(now, focus) and not host.same(now, ref)
+            return (
+                not host.same(now, focus) and not host.same(now, ref)
+                # Within this one window. Otherwise the window itself came forward, which says nothing.
+                and all(host.same(host.get(one, "AXWindow"), read.window) for one in (focus, now) if one is not None)
+                and None not in (focus, now)
+            )
 
         error = host.perform(ref, "AXPress")
         if error in (0, _INVALID_ELEMENT):

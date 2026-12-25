@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .consequences import consequence, consequence_of_id
+from .engine_support import proved_unchanged
 from .errors import (
     AuaError,
     ElementNotFoundError,
@@ -450,7 +451,7 @@ def _run_plan(
         elif last.verb in {"key", "menu"}:
             hint = self.platform.unanswered_command_hint(last.what)
         if (
-            hint and result.change and result.change.get("changed") is False
+            hint and proved_unchanged(result.change)
             and not getattr(self.device, "read_was_cut", False)
         ):
             result.detail, result.hint = f"{said}, but nothing to read changed after the last {last.verb}", hint

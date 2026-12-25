@@ -370,6 +370,7 @@ def test_the_parts_of_a_date_or_time_are_told_apart() -> None:
     midnight = _when("00:00")
     assert midnight is not None and _date_keys([hour, minute], midnight) == ["00", "00"]
     assert _date_keys([12.0, minute, 2.0], midnight) == ["12", "00", "a"]
+    assert _date_keys([11.0, minute, 2.0], midnight) == ["00", "00", "a"]
     assert _date_keys([day, month, year], both) is None  # the time would be lost
     whole_day = _when("2027-03-04T00:00")
     assert whole_day is not None and _date_keys([day, month, year], whole_day) is None
@@ -442,3 +443,40 @@ def test_a_covered_browser_that_lost_its_cursor_still_takes_escape(page, board, 
     took = runtime._press_in_page((Typist(host), PID, host.window), key)
     assert took is (key == "escape") and bool(board.keys) is took and host.front() == before
     assert bool(host.log) is took  # Return could send something, so it does not even come forward
+
+
+@pytest.mark.parametrize("value", [149.99, 100.1, 123456789.0])
+def test_a_number_box_that_reports_32_bits_is_right_and_stays_right(page, host, value) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import set_number
+    from android_ui_analyser.platforms.macos_reader import single
+
+    price = Node("AXIncrementor", box=(20, 60, 30, 20), AXValue=2.0, AXMinValue=0.0, AXMaxValue=1e9, AXParent=page)
+    asked = _steps(host, price, 1.0)
+    plain, written = host.set, []
+
+    def put(node: Node, name: str, text: Any) -> None:
+        written.append(text)
+        host.late.append(lambda: plain(node, name, single(float(text))))
+
+    host.set = put
+    for _ in range(2):  # the second time it is there already
+        assert set_number(host, PID, price, value) == single(value)
+    assert asked == [] and [float(text) for text in written] == [value, value]
+
+
+def test_a_slider_that_lags_gets_no_second_burst(page, host) -> None:  # noqa: F811
+    from android_ui_analyser.platforms.macos_page import set_number
+
+    speed = Node("AXSlider", box=(20, 60, 90, 20), AXValue=0.0, AXMinValue=0.0, AXMaxValue=100.0, AXParent=page)
+    asked: list[str] = []
+
+    def perform(node: Node, action: str) -> int:
+        asked.append(action)
+        if len(asked) == 1:
+            host.late.append(lambda: node.values.update(AXValue=1.0))
+        return 0  # the rest is taken and not shown yet
+
+    host.perform = perform
+    with pytest.raises(InterruptedInputError):
+        set_number(host, PID, speed, 50.0)
+    assert len(asked) == 50

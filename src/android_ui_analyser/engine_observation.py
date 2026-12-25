@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import read_budget
 from .config import PerfCfg
-from .engine_support import _hierarchy_fingerprint, _label, logger
+from .engine_support import _hierarchy_fingerprint, _label, logger, proved_unchanged
 from .errors import AuaError, JobCancelledError, TargetClosedError
 from .memory import _id_tail
 from .schema import ActionResult, AnalyzeResult, AppContext, Element, Source
@@ -845,7 +845,7 @@ def _observe(
                 self.device, "read_was_cut", False
             ) and (
                 _tap_changed_nothing(before_state, obs, ready, change) if result.action == "tap"
-                else change is not None and change.get("changed") is False
+                else proved_unchanged(change)
             ):
                 if result.action == "tap":  # elsewhere the detail names what ran
                     result.detail = "no-change"
@@ -1832,6 +1832,9 @@ def _change_summary(
                         break
             if changes:
                 out["state_changed"] = changes
+    title = obs.meta.window_title if obs.meta is not None else None
+    if title and before.get("window_title") and title != before["window_title"]:
+        out["window_title"] = title
     focus_moved = before["focused"] != after_focus
     out.update(
         {
@@ -1844,7 +1847,7 @@ def _change_summary(
     )
     out["changed"] = bool(
         out["activity_changed"] or added or removed or out["node_count_delta"] or focus_moved
-        or out.get("state_changed")
+        or out.get("state_changed") or out.get("window_title")
     )
     if not out["changed"]:
         out["detail"] = (

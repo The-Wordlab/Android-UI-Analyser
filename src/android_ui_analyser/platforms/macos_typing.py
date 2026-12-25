@@ -78,7 +78,7 @@ def _date_keys(tops: list[float], when: tuple[int | None, ...]) -> list[str] | N
             return None
         left[name] = None
         if name == "hour" and twelve:
-            value = value % 12 or 12
+            value = value % 12 or (0 if top == 11 else 12)
         keys.append(f"{value:04d}" if name == "year" else f"{value:02d}")
     if left["second"] == 0:
         left["second"] = None  # Most fields show no seconds.

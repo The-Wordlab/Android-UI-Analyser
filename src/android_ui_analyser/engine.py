@@ -2360,6 +2360,7 @@ class Engine:
         app_context = self._last_app_context or self._read_app_context()
         return {
             "count": len(cached.elements),
+            "window_title": cached.meta.window_title if cached.meta is not None else None,
             "source_frame": cached if (
                 self.config.perf.differential or self.platform.direct_arrival_wait
             ) else None,

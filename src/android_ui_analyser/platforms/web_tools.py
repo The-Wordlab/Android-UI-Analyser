@@ -1679,7 +1679,10 @@ class PlaywrightConnection:
 
     def adjust(self, element: Element, value: float) -> None:
         """Set a slider: a native one as a whole, a drawn one with its arrow keys."""
-        wanted = f"{value:g}"
+        def plain(number: float) -> str:
+            return str(int(number)) if float(number).is_integer() else repr(float(number))
+
+        wanted = plain(value)
 
         def read(handle: Any) -> float | None:
             raw = handle.evaluate("e => e.tagName === 'INPUT' ? e.value : e.getAttribute('aria-valuenow')")
@@ -1723,19 +1726,26 @@ class PlaywrightConnection:
                     control.fill(wanted, timeout=self._options.action_timeout_ms)
                 else:
                     control.focus()
+                    if not control.evaluate("e => e.getRootNode().activeElement === e"):
+                        raise UsageError("this slider does not take the keyboard", hint="Nothing was changed.")
                     now = read(control)
-                    for _ in range(_SLIDER_STEPS):
+                    more, less = "ArrowRight", "ArrowLeft"
+                    for turn in range(_SLIDER_STEPS):
                         if now is None or now == value:
                             break
-                        self._page.keyboard.press("ArrowRight" if now < value else "ArrowLeft")
+                        self._page.keyboard.press(more if now < value else less)
                         after = read(control)
                         passed = after is not None and after != value and (after > value) != (now > value)
                         if after is None or after == now or passed:
                             break  # at its limit, or the value lies between two of its steps
+                        if abs(after - value) > abs(now - value):
+                            if turn:
+                                break  # it runs away from the value
+                            more, less = less, more  # it reads from right to left
                         now = after
                 shown = read(control)
                 if shown != value:
-                    raise UsageError(f"the slider stands at {shown:g}" if shown is not None else "no value to read",
+                    raise UsageError(f"the slider stands at {plain(shown)}" if shown is not None else "no value to read",
                                      code="no_change", hint="Look at the slider before you set it again.")
             finally:
                 for handle in handles:

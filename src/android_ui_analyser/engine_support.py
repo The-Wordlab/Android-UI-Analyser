@@ -20,6 +20,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger("android_ui_analyser.engine")
 
 
+def proved_unchanged(change: dict[str, Any] | None) -> bool:
+    """Whether a screen from before the action was there to compare, and is the same now."""
+    return bool(change and change.get("changed") is False and change.get("node_count_before") is not None)
+
+
 def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
     """Compare app labels, IDs and selections on both sides of an action."""
     parts: list[str] = []

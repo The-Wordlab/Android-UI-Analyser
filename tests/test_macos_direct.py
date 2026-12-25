@@ -267,7 +267,7 @@ def test_an_unanswered_press_is_uncertain_unless_something_opened(runtime, host,
     assert host.go.presses == 1
 
 
-@pytest.mark.parametrize("goes_to,sure", [("field", True), ("button", False), ("nowhere", False)])
+@pytest.mark.parametrize("goes_to,sure", [("field", True), ("window", False), ("button", False), ("nowhere", False)])
 def test_an_unanswered_press_counts_when_the_cursor_goes_to_a_new_field(
     runtime, host, tmp_path, mac, monkeypatch, goes_to, sure  # noqa: F811
 ) -> None:
@@ -275,10 +275,11 @@ def test_an_unanswered_press_counts_when_the_cursor_goes_to_a_new_field(
 
     monkeypatch.setattr(macos_runtime, "until", lambda check, seconds: check())
     button = next(el for el in _elements(runtime, tmp_path, mac) if el.text == "Continue")
-    app, old, search = host.application(PID), Node("AXTextArea"), Node("AXTextField")
+    app, old = host.application(PID), Node("AXTextArea", AXWindow=host.other if goes_to == "window" else host.window)
+    search = Node("AXTextField", AXWindow=host.window)
     app.values["AXFocusedUIElement"] = old
     monkeypatch.setattr(host, "application", lambda pid: app)
-    place = {"field": search, "button": host.go, "nowhere": old}[goes_to]
+    place = {"field": search, "window": search, "button": host.go, "nowhere": old}[goes_to]
     host.go.error, host.go.then = -25200, lambda: app.values.update(AXFocusedUIElement=place)
     if sure:
         runtime.click_element(button, *button.center)
@@ -1363,3 +1364,29 @@ def test_the_text_starts_with_the_title_of_the_window(engine, host) -> None:
     host.window.values["AXTitle"] = "Harbour box"  # only the title is new
     assert first().startswith("# Harbour box · ")
     assert propose_name(title="full screen button") != "full_screen_button"
+
+
+def test_a_command_with_nothing_to_compare_against_is_not_called_ignored(engine, host) -> None:
+    def another() -> None:
+        host.window.kids.append(Node("AXTextField", box=(20, 200 + 20 * host.new.presses, 80, 18),
+                                     AXDescription=f"Note {host.new.presses}", AXEnabled=True))
+
+    engine.analyze()
+    host.new.then = another
+    done = engine.do_steps(["key cmd+n", "key cmd+n"])
+    assert done.ok and done.hint is None and done.detail == "2 of 2 steps done"
+    engine.key("cmd+n", observe=False)
+    assert engine.key("cmd+n").hint is None and host.new.presses == 4
+
+
+def test_a_new_window_title_is_a_change(engine, host) -> None:
+    engine.analyze()
+    host.new.then = lambda: host.window.values.update(AXTitle="Draft 2")
+    result = engine.key("cmd+n")
+    assert result.hint is None and result.change["changed"] and result.change["window_title"] == "Draft 2"
+
+
+def test_keys_that_only_move_the_cursor_have_nothing_to_show(engine) -> None:
+    hint = engine.platform.unanswered_command_hint
+    assert not any(map(hint, ("cmd+a", "select-all", "Edit > Select All", "left", "shift+alt+right", "home")))
+    assert hint("escape") and hint("return")

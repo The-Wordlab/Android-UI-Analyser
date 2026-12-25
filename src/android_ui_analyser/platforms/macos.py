@@ -206,6 +206,10 @@ class MacPlatform(PlatformAdapter):
         words = command.casefold().replace(" ", "")
         if words in {"copy", "save", "cmd+c", "cmd+s"} or re.search(r"[>/](copy|save)$", words):
             return None  # These do their work without anything to see.
+        if words in {"select-all", "selectall", "cmd+a"} or re.search(r"[>/]selectall$", words) or re.fullmatch(
+            r"(?:(?:cmd|shift|alt|option|ctrl)\+)*(?:left|right|up|down|home|end)", words
+        ):
+            return None  # They move the cursor or the selection inside a field, which is not read.
         return (
             f"{command} was sent, but nothing to read in the window changed so far. It can depend on "
             "what has the focus. Look again, then tap the place it belongs to, or find the app's "
