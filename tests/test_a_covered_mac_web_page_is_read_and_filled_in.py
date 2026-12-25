@@ -406,3 +406,12 @@ def test_a_date_and_a_number_box_count_as_fields_when_text_is_typed_into_them() 
     assert kinds == ["date", "time", "number"]
     known = {name: _is_field(SimpleNamespace(type=name)) for name in ("DateField", "TimeField", "Incrementor", "Slider")}
     assert known == {"DateField": True, "TimeField": True, "Incrementor": True, "Slider": False}
+
+
+@pytest.mark.parametrize("value,words", [
+    (0.20000000298023224, "0.2"), (7.0, "7"), (0.5, "0.5"), (0.1, "0.1"), (1234567.891, "1234567.891"), (-2.5, "-2.5"),
+])
+def test_a_number_is_read_the_way_the_page_wrote_it(value: float, words: str) -> None:
+    from android_ui_analyser.platforms.macos_reader import _words
+
+    assert _words(value) == words

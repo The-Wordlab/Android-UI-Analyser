@@ -60,6 +60,7 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A slider at 0.2 on a web page in a Mac browser reads `0.2`, not `0.20000000298023224`.
 - A Mac button that opens a search field, but does not answer AuA, no longer counts as uncertain when
   the cursor has moved to that field.
 - After a tap on a name that is not there, the next command could be given the words read off the

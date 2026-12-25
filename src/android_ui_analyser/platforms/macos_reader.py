@@ -5,6 +5,7 @@ Each element keeps its live reference, so an action reaches exactly what was obs
 
 from __future__ import annotations
 
+import struct
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -218,6 +219,10 @@ class WindowReader:
         return node
 
 
+def _single(value: float) -> float:
+    return float(struct.unpack("f", struct.pack("f", value))[0])
+
+
 def _words(value: Any) -> str | None:
     if value is None or isinstance(value, (bytes, bytearray)):
         return None
@@ -225,6 +230,9 @@ def _words(value: Any) -> str | None:
         return "1" if value else "0"
     if isinstance(value, float) and value.is_integer():
         value = int(value)
+    if isinstance(value, float) and abs(value) < 1e30 and value == _single(value):
+        # Browsers keep a slider's number in 32 bits, so 0.2 arrives as 0.20000000298023224.
+        return next(short for digits in range(1, 10) if _single(float(short := f"{value:.{digits}g}")) == value)
     if not isinstance(value, (str, int, float)):
         return None
     text = str(value).strip()
