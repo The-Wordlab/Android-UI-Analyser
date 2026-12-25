@@ -80,6 +80,7 @@ notes, so you can check for a newer version — and read what changed — withou
   and `type 2027-03-04 into Leaves on` are enough.
 - macOS: an address opened with `--in PROFILE` never lands under another profile, and also works in a
   browser that has a single profile. A page that a covered window keeps back is reported as missing.
+- `aua do` says so when its last tap was accepted but changed nothing on the screen.
 - macOS: driving another app is no longer refused while an undo for the first one waits.
 - macOS: `clear` empties only the field that was named.
 - macOS: `scroll-to`, `--to-end` and `--to-start` jump straight there in a long browser page instead of

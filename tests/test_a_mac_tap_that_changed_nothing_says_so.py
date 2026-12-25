@@ -56,6 +56,19 @@ def test_a_press_that_worked_has_nothing_to_explain(tmp_path) -> None:
     assert build_observation_contract(result.model_dump(mode="json"), command="tap")["action_succeeded"] is True
 
 
+def test_several_steps_do_not_hide_a_last_tap_that_did_nothing(tmp_path) -> None:
+    mac = ChatMac(top=500)
+    eng = engine(tmp_path, mac)
+    worked = eng.do_steps(["tap Go to newest"])
+    assert worked.ok and worked.detail == "1 of 1 steps done" and worked.hint is None
+    mac.top, mac.press_works = 500, False
+    eng.analyze()
+    assert eng.do_steps(["tap Go to newest", "see Go to newest"]).hint is None  # the caller checks itself
+    ignored = eng.do_steps(["tap Go to newest"])
+    assert "nothing to read changed" in ignored.detail and "--mouse" in ignored.hint
+    assert mac.presses == ["elem_30"] * 3 and mac.gestures == []
+
+
 def test_the_mouse_option_clicks_the_middle_of_that_button_once(tmp_path) -> None:
     mac = ChatMac(top=500)
     mac.press_works = False

@@ -437,12 +437,20 @@ def _run_plan(
             break
         done += 1
     if trouble is None:
-        return self._observe(
-            ActionResult(ok=True, action="do", detail=f"{done} of {len(plan)} steps done"),
+        said = f"{done} of {len(plan)} steps done"
+        result = self._observe(
+            ActionResult(ok=True, action="do", detail=said),
             observe, with_image,
             # A last step that saw what it waited for has settled the screen already.
             settle=plan[-1].verb not in {"wait", "see", "wait gone"},
         )
+        hint = self.platform.ignored_tap_hint(mouse=False) if plan[-1].verb == "tap" else None
+        if (
+            hint and result.change and result.change.get("changed") is False
+            and not getattr(self.device, "read_was_cut", False)
+        ):
+            result.detail, result.hint = f"{said}, but nothing to read changed after the last tap", hint
+        return result
     failed = plan[done]
     left = "; ".join(str(step) for step in plan[done + 1:])
     result = ActionResult(
