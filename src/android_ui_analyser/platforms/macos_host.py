@@ -122,6 +122,10 @@ class MacHost(Accessibility):
         # Some views report an error for a change they do make. Callers read the result back.
         self.ax.AXUIElementSetAttributeValue(element, name, value)
 
+    def settable(self, element: Any, name: str) -> bool:
+        error, found = self.ax.AXUIElementIsAttributeSettable(element, name, None)
+        return not error and bool(found)
+
     def touch(self, pid: int, point: tuple[float, float]) -> None:
         """Ask an app what is at a point. Nothing changes, but a covered web page catches up.
 

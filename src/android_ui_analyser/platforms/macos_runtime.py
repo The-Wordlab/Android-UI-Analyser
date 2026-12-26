@@ -894,11 +894,11 @@ class MacRuntime(TargetRuntime):
         ]
         return found[0] if len(found) == 1 else None
 
-    def _inside(self, observed: _Observation, node: dict[str, Any], field: dict[str, Any]) -> bool:
-        """Whether a control is a part of the field, and not something that lies over it."""
+    def _inside(self, observed: _Observation, node: dict[str, Any], holder: dict[str, Any]) -> bool:
+        """Whether one control is a part of the other, and not something that lies over it."""
         host, read = self._host(), observed.direct
         assert read is not None
-        wanted, look = read.refs[str(field["id"])], read.refs[str(node["id"])]
+        wanted, look = read.refs[str(holder["id"])], read.refs[str(node["id"])]
         for _ in range(30):
             if look is None or host.same(look, wanted):
                 return look is not None
@@ -1188,7 +1188,9 @@ class MacRuntime(TargetRuntime):
             self._check_point(current, x, y)
             node = at = self._element_at(current, x, y)
             field = self._field_around(current, x, y)
-            if field is not None and (at is None or self._inside(current, at, field)):
+            if field is not None and (
+                at is None or self._inside(current, at, field) or self._inside(current, field, at)
+            ):
                 node = field
             if node is not None and self._press_direct(current, node):
                 return

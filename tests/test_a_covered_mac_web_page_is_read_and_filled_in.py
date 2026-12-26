@@ -605,7 +605,7 @@ def test_an_invisible_mark_in_an_empty_box_is_not_text(page, board, host) -> Non
 def test_a_hint_inside_the_box_is_never_selected_and_counts_as_empty(page, board, host) -> None:  # noqa: F811
     box, typist = host.email, Typist(host)
     box.values.update(AXRole="AXTextArea", AXValue="Write here\n\ufeff\n", AXSelectedTextRange=(0, 0))
-    hint, mark = Node("AXStaticText", AXValue="Write here"), Node("AXStaticText", AXValue="\ufeff")
+    hint, mark = Node("AXStaticText", AXValue="Write here", fixed=("AXValue",)), Node("AXStaticText", AXValue="\ufeff")
     box.kids[:] = [Node("AXGroup", hint, mark)]
     assert typist.clear(PID, host.window) is True and board.keys == []
     chosen, post = [], board.post
@@ -623,6 +623,18 @@ def test_a_hint_inside_the_box_is_never_selected_and_counts_as_empty(page, board
     for kids in ([hint], [hint, Node("AXLink"), mark], [hint, Node("AXStaticText", AXValue="more")]):
         box.kids[:] = [Node("AXGroup", *kids)]
         assert typist._hint_only(box) is False
+    # The same shape with text that somebody wrote.
+    box.kids[:] = [Node("AXGroup", Node("AXStaticText", AXValue="Write here"), mark)]
+    assert typist._hint_only(box) is False
+
+
+def test_a_box_that_fills_a_clickable_frame_gets_the_cursor(page, board, host, runtime) -> None:  # noqa: F811
+    box = host.email
+    frame = Node("AXGroup", box, box=box.box, actions=("AXPress",), AXEnabled=True, AXTitle="frame", AXParent=page)
+    page.kids[:], box.values["AXParent"], host.focused = [frame], frame, None
+    x, y, width, height = box.box
+    runtime.input_text(int(x + width / 2), int(y + height / 2), "Calm", clear=True)
+    assert host.focused is box and frame.presses == 0 and box.values["AXValue"] == "Calm"
 
 
 @pytest.mark.parametrize("reach", ["", "Write here"])

@@ -534,6 +534,7 @@ class Typist:
         return (
             len(look) == 2 and all(host.get(each, "AXRole") == "AXStaticText" for each in look)
             and str(host.get(look[1], "AXValue") or "").strip("\n") in set(_MARKS)
+            and not host.settable(look[0], "AXValue")  # text that was written can be changed
         )
 
     def takes(self, focused: Any, key: str) -> bool:

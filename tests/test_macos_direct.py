@@ -109,6 +109,9 @@ class FakeHost(MacHost):
     def children(self, node: Node) -> list[Node]:
         return list(node.kids)
 
+    def settable(self, node: Node, name: str) -> bool:
+        return name not in node.values.get("fixed", ())
+
     def get(self, node: Node, name: str) -> Any:
         if name == "AXChildren":
             return node.kids

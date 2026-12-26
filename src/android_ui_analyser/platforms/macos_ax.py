@@ -13,7 +13,7 @@ _AX_NAMES = (
     "AXIsProcessTrusted", "AXUIElementCopyActionNames", "AXUIElementCopyAttributeValue",
     "AXUIElementCopyElementAtPosition",
     "AXUIElementCopyMultipleAttributeValues", "AXUIElementCreateApplication",
-    "AXUIElementGetPid", "AXUIElementPerformAction", "AXUIElementSetAttributeValue",
+    "AXUIElementGetPid", "AXUIElementIsAttributeSettable", "AXUIElementPerformAction", "AXUIElementSetAttributeValue",
     "AXUIElementSetMessagingTimeout", "AXValueCreate", "AXValueGetType", "AXValueGetTypeID", "AXValueGetValue",
     "CFEqual", "CFGetTypeID", "kAXPressAction", "kAXValueAXErrorType", "kAXValueCFRangeType", "kAXValueCGPointType",
     "kAXValueCGSizeType",
