@@ -318,11 +318,14 @@ def _wait_gone(self: Engine, what: str) -> None:
         time.sleep(0.2)
 
 
-def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> None:
+def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> str | None:
+    """Do one step. Says something when it led to a place that only the user may work in."""
     verb, what = step.verb, step.what
     if verb == "open":
         where: dict[str, Any] = {"profile": step.into} if step.into else {}
-        self.open_link(what, observe=False, **where)
+        opened = self.open_link(what, observe=False, **where)
+        if opened.not_for_agents:
+            return opened.detail
     elif verb == "tap":
         _until_found(lambda: self.tap(
             **_named(what), observe=False, _before_input=lambda el: guard.element(step, el)
@@ -388,6 +391,7 @@ def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> No
         )
         if not moved.ok:
             raise UsageError(f"it did not scroll: {moved.detail}", code="scroll_no_movement")
+    return None
 
 
 def do_steps(
@@ -425,11 +429,11 @@ def do_steps(
 def _run_plan(
     self: Engine, plan: list[QuickStep], guard: _Guard, observe: bool, with_image: bool | str | None
 ) -> ActionResult:
-    done, trouble = 0, None
+    done, trouble, left_to_user = 0, None, None
     for step in plan:
         try:
             self.device.hold_window(True)
-            _run(
+            left_to_user = _run(
                 self, step, guard=guard,
                 patience=_APPEAR_S if done else _FIRST_S,
             )
@@ -437,11 +441,18 @@ def _run_plan(
             trouble = exc
             break
         done += 1
+        if left_to_user is not None and done < len(plan):
+            # The next step would land in whatever was there before.
+            trouble = UsageError(
+                f"the step before it left the screen to the user. {left_to_user}",
+                hint="Open that place in the last step, or on its own.",
+            )
+            break
     if trouble is None:
-        said = f"{done} of {len(plan)} steps done"
+        said = f"{done} of {len(plan)} steps done" + (f". {left_to_user}" if left_to_user else "")
         result = self._observe(
             ActionResult(ok=True, action="do", detail=said),
-            observe, with_image,
+            observe and left_to_user is None, with_image,
             # A last step that saw what it waited for has settled the screen already.
             settle=plan[-1].verb not in {"wait", "see", "wait gone"},
         )

@@ -2569,7 +2569,9 @@ def open_link(
         # The runtime waited for the destination itself, and no app chooser is involved.
         self._record_action_safe(step)
         return self._observe(
-            ActionResult(ok=True, action="open-link", detail=opened.detail),
+            ActionResult(
+                ok=True, action="open-link", detail=opened.detail, not_for_agents=not opened.observe
+            ),
             observe and opened.observe, with_image, settle=not opened.settled,
         )
     time.sleep(0.35)  # chooser / activity settle

@@ -301,6 +301,9 @@ def _element(
         text, description = value if value != label else None, label
     elif ax_role in _HOLDS_VALUE and label is not None and value not in (None, label):
         description, holds = value, True
+    elif ax_role == "AXStaticText" and label is not None and value not in (None, label):
+        # What is written there, and what the app calls it: "42", "Result".
+        text, description = value, label
     if text is None and description is None and not actionable and not scrollable:
         return None
     if description is None and text is None and actionable:

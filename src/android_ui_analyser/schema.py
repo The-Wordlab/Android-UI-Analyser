@@ -881,6 +881,8 @@ class ActionResult(BaseModel):
     id: ElementId | None = None
     target: list[int] | None = None  # coords or bounds acted on
     detail: str | None = None
+    # Opened for the user only: the screen agents work on is still the one before.
+    not_for_agents: bool = Field(default=False, exclude=True, repr=False)
     # ``--submit`` dispatches an IME action, but many apps keep the text in the composer and
     # expose their own semantic Send/Confirm control. Distinguish "text was typed" from "the
     # app accepted a submission" so a caller never reports a sent message from the IME call

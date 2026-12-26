@@ -88,6 +88,11 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: typing, scrolling and choosing from a list work in a covered browser page. Text goes in as a
   value, without keys. Only a list of choices, a single key and a field that refuses values borrow the
   front for a moment.
+- macOS: a text that also has a name shows both, such as `42 (Result)`. Before, only the name was there
+  and the number was lost.
+- macOS: a single letter, digit or sign can be pressed as a key in every app, also in the background.
+- `aua do` says when a step opened a place that is left to the user, such as System Settings, and stops
+  there. Before, the next step went to the app from before.
 - macOS: AuA no longer takes its own key presses for the user's. Steps that borrow the front could wait
   up to three seconds for nothing, or stop because "the user started typing".
 - macOS: a locked Mac is named as the reason (`macos_locked`). Before, AuA said that the app had no

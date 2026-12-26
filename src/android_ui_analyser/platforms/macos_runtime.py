@@ -40,7 +40,7 @@ from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
 from .macos_tools import FOCUS_CHANGED, FOCUS_OUTSIDE, MacTools, process_id
-from .macos_typing import DATE_ROLES, FIELD_ROLES, KEY_CODES, Typist
+from .macos_typing import DATE_ROLES, FIELD_ROLES, Typist, plain_key
 from .macos_visibility import CaptionReader, drawn_nodes, overlapping
 from .runtime import ListRow, Opened, ScrollStep, TargetRuntime
 
@@ -1926,7 +1926,7 @@ class MacRuntime(TargetRuntime):
                     hint="Run the menu command by name, or tap the button.",
                 )
         self._expect_windows()
-        hands = self._hands() if chord in KEY_CODES else None
+        hands = self._hands() if plain_key(chord) else None
         if hands is not None and self._press_in_page(hands, chord):
             return
         if hands is not None and hands[0].press(hands[1], hands[2], chord):

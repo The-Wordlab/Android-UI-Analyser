@@ -299,3 +299,15 @@ def test_an_id_is_searched_for_every_risky_word(engine: Any, monkeypatch) -> Non
     for key in ("space", "dpad_center", "KEYCODE_DPAD_CENTER", "23"):
         assert not engine.do_steps([f"key {key}"]).ok
     assert engine.calls == []
+
+
+def test_a_place_only_for_the_user_ends_the_steps(engine: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def opened(self: Engine, *args: Any, **kwargs: Any) -> ActionResult:
+        return ActionResult(ok=True, action="open-link", detail="Settings is open.", not_for_agents=True)
+
+    monkeypatch.setattr(type(engine), "open_link", opened)
+    alone = engine.do_steps(["open settings:displays"])
+    assert alone.ok and "Settings is open." in alone.detail and "not_for_agents" not in alone.model_dump()
+    more = engine.do_steps(["open settings:displays", "tap New"])
+    assert not more.ok and "step 2 of 2" in more.detail and "left the screen to the user" in more.detail
+    assert engine.calls == []

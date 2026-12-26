@@ -31,6 +31,13 @@ KEY_CODES = {
     "left": 123, "right": 124, "down": 125, "up": 126,
     "home": 115, "pageup": 116, "end": 119, "pagedown": 121,
 }
+
+
+def plain_key(key: str) -> bool:
+    """A key AuA can send by itself: a named one, or one letter, digit or sign."""
+    return key in KEY_CODES or (len(key) == 1 and key.isprintable() and key != " ")
+
+
 DATE_ROLES = frozenset({"AXDateField", "AXTimeField"})
 _WHEN = re.compile(r"(?:(\d{4,6})-(\d\d?)(?:-(\d\d?))?)?(?:(?:^|[T ])(\d\d?):(\d\d)(?::(\d\d)(?:\.0+)?)?)?")
 _LISTS = frozenset({"AXList", "AXTable", "AXOutline", "AXBrowser", "AXScrollArea"})
@@ -545,16 +552,17 @@ class Typist:
 
     def press(self, pid: int, window: Any, key: str, *, bars: bool = False) -> bool:
         """Press one plain key. False when it was not sent."""
+        focused = self.focus(pid, window, bars=bars) if plain_key(key) else None
+        if focused is None or not self.takes(focused, key):
+            return False
         code = KEY_CODES.get(key)
-        focused = self.focus(pid, window, bars=bars) if code is not None else None
-        if code is None or focused is None:
-            return False
-        if not self.takes(focused, key):
-            return False
+        if code is None:
+            self.letters(pid, key)
+            return True
         post = self._poster()
         for down in (True, False):
             post(pid, self._event(code, down))
         return True
 
 
-__all__ = ["DATE_ROLES", "FIELD_ROLES", "KEY_CODES", "Typist"]
+__all__ = ["DATE_ROLES", "FIELD_ROLES", "KEY_CODES", "Typist", "plain_key"]

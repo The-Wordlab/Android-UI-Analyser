@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from android_ui_analyser.errors import DeviceError, InterruptedInputError, UsageError
-from android_ui_analyser.platforms import macos_runtime, macos_typing
+from android_ui_analyser.platforms import macos_runtime, macos_tree, macos_typing
 from android_ui_analyser.platforms.macos_typing import Typist
 from test_macos_direct import PID, FakeHost, Node, host, runtime  # noqa: F401
 from test_macos_platform import mac  # noqa: F401
@@ -121,9 +121,10 @@ def test_plain_keys_go_to_the_focus_and_page_keys_only_where_they_move(board: Ke
     hands = Typist(host)
     assert hands.press(PID, host.window, "return") and board.keys == [36]
     assert hands.press(PID, host.window, "f13") is False
+    assert hands.press(PID, host.window, "9") and board.keys == [36, "9"]
     host.go.values["AXWindow"] = host.window
     host.focused = host.go  # type: ignore[attr-defined]
-    assert hands.press(PID, host.window, "pagedown") is False and board.keys == [36]
+    assert hands.press(PID, host.window, "pagedown") is False and board.keys == [36, "9"]
 
 
 def test_a_field_is_emptied_and_a_list_never_is(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
@@ -184,3 +185,15 @@ def test_line_breaks_put_in_as_text_are_judged_by_what_the_field_shows(board, ho
             hands.type(PID, host.window, "two\nlines", clear=True)
     else:
         assert hands.type(PID, host.window, "two\nlines", clear=True) is (outcome == "typed")
+
+
+def test_a_text_with_a_name_shows_what_is_written() -> None:
+    def shown(**parts: str) -> tuple[str | None, str | None]:
+        node = {"ax_role": "AXStaticText", "role_description": "text", **parts}
+        element = macos_tree._element(node, (0, 0, 9, 9), "app")
+        assert element is not None
+        return element.text, element.content_desc
+
+    assert shown(label="Result", description="Result", value="42") == ("42", "Result")
+    assert shown(label="42", value="42") == ("42", None)
+    assert shown(label="Result", description="Result") == ("Result", None)
