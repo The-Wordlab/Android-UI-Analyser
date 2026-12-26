@@ -63,6 +63,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A wait longer than the idle limit no longer loses its browser or Mac to another agent. Waiting
+  now counts as using it.
 - A key or menu command that changes nothing in a Mac window now says so, with what to try next, also
   at the end of `aua do`. Copy and save stay quiet.
 - `escape` and `tab` reach a covered Mac browser whose cursor is outside the page, as in its find bar.

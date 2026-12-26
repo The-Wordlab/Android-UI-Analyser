@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 import pytest
 
 from android_ui_analyser import leases
+from android_ui_analyser.engine import Engine
 from android_ui_analyser.errors import DeviceLeasedError
 from android_ui_analyser.platforms import macos_runtime
 from android_ui_analyser.platforms.identity import target_ref
@@ -106,6 +108,25 @@ def test_an_agent_that_comes_back_to_a_free_mac_carries_on(tmp_path, monkeypatch
     assert leases.release(registry, "mac", owner=owner, platform="macos")
     with pytest.raises(DeviceLeasedError, match="no longer leased"):
         eng.begin_device_use("mac")
+
+
+def test_a_long_wait_keeps_the_mac(tmp_path, monkeypatch) -> None:
+    owner = _live("first")
+    _as(monkeypatch, owner)
+    eng = _mac(tmp_path)
+    eng._lease_device()
+    waits = sys.modules[Engine._job_sleep.__module__]
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(waits.time, "monotonic", lambda: clock["now"])
+
+    def nap(seconds: float) -> None:
+        clock["now"] += seconds
+        _quiet_for(tmp_path, seconds)
+
+    monkeypatch.setattr(waits.time, "sleep", nap)
+    eng._job_sleep(3 * 3600)
+    assert clock["now"] == pytest.approx(1000 + 3 * 3600)
+    assert leases.holder(tmp_path / "leases", "mac", platform="macos") == owner
 
 
 def test_the_idle_limit_can_be_turned_off(tmp_path, monkeypatch) -> None:

@@ -58,6 +58,8 @@ from .selectors import (
 if TYPE_CHECKING:
     from .engine import Engine
 
+_LEASE_HEARTBEAT_S = 30.0
+
 
 def _unconfirmed_await_term(term: _AwaitTerm, reason: str = "not_observed") -> dict[str, Any]:
     """No completed read proves presence or absence, even when its budget expired."""
@@ -305,11 +307,21 @@ def _job_sleep(self: Engine, seconds: float) -> None:
     if budget is not None:
         seconds = min(seconds, budget.remaining())
     event = self._current_job_cancel_event()
-    if event is None:
-        time.sleep(seconds)
-        return
-    if event.wait(max(0.0, seconds)):
-        raise JobCancelledError("background wait cancelled")
+    remaining = seconds
+    while True:
+        # Waiting is using the target: an idle limit must not end the lease under a long wait.
+        now = time.monotonic()
+        if now - self._lease_heartbeat_at >= _LEASE_HEARTBEAT_S:
+            self._lease_heartbeat_at = now
+            self.renew_lease()
+        nap = min(remaining, _LEASE_HEARTBEAT_S)
+        if event is None:
+            time.sleep(nap)
+        elif event.wait(max(0.0, nap)):
+            raise JobCancelledError("background wait cancelled")
+        remaining -= nap
+        if remaining <= 0:
+            return
 
 
 def _job_requires_warm_transport(self: Engine) -> None:

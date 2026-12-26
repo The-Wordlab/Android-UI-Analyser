@@ -264,6 +264,7 @@ class Engine:
         # Generation fences cached observations even when a lease leaves and later returns to
         # the same long-lived process identity (so owner equality alone cannot detect the gap).
         self._lease_generation_resolved: str | None = None
+        self._lease_heartbeat_at = 0.0
         # Unlike caller lease metadata, this survives release/reclaim and owner adoption while
         # a warm runtime remains connected. Browser contexts must not cross that boundary.
         self._runtime_lease_generation: str | None = None
