@@ -40,7 +40,7 @@ from .macos_panel import FilePanel
 from .macos_reader import WindowRead, WindowReader
 from .macos_save import SavePanel
 from .macos_tools import FOCUS_CHANGED, FOCUS_OUTSIDE, MacTools, process_id
-from .macos_typing import DATE_ROLES, KEY_CODES, Typist
+from .macos_typing import DATE_ROLES, FIELD_ROLES, KEY_CODES, Typist
 from .macos_visibility import CaptionReader, drawn_nodes, overlapping
 from .runtime import ListRow, Opened, ScrollStep, TargetRuntime
 
@@ -883,6 +883,17 @@ class MacRuntime(TargetRuntime):
                     best = (area, node)
         return best[1] if best else None
 
+    def _field_around(self, observed: _Observation, x: int, y: int) -> dict[str, Any] | None:
+        """The text field whose middle this is. Text, a link or a button in it is not what was meant."""
+        px, py = observed.geometry.to_native((x, y))
+        found = [
+            node for node in observed.elements
+            if node.get("ax_role") in FIELD_ROLES and node.get("is_actionable")
+            and (rect := macos_tree.native_rect(node)) is not None
+            and abs((rect[0] + rect[2]) / 2 - px) <= 1 and abs((rect[1] + rect[3]) / 2 - py) <= 1
+        ]
+        return found[0] if len(found) == 1 else None
+
     def _window_point(self, observed: _Observation, x: int, y: int) -> str:
         native_x, native_y = observed.geometry.to_native((x, y))
         return f"{native_x - observed.window[0]:.0f},{native_y - observed.window[1]:.0f}"
@@ -1164,7 +1175,7 @@ class MacRuntime(TargetRuntime):
         current = self._current()
         if current.direct is not None and not extra:
             self._check_point(current, x, y)
-            node = self._element_at(current, x, y)
+            node = self._field_around(current, x, y) or self._element_at(current, x, y)
             if node is not None and self._press_direct(current, node):
                 return
             if node is None and self._mouse(self._gesture_frame(), x, y, 1):

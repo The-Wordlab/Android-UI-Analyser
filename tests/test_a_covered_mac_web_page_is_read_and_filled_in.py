@@ -601,6 +601,74 @@ def test_an_invisible_mark_in_an_empty_box_is_not_text(page, board, host) -> Non
     assert typist.clear(PID, host.window) is True and told[-1] == "\n"
 
 
+def test_a_hint_inside_the_box_is_never_selected_and_counts_as_empty(page, board, host) -> None:  # noqa: F811
+    box, typist = host.email, Typist(host)
+    box.values.update(AXRole="AXTextArea", AXValue="Write here\n\ufeff\n", AXSelectedTextRange=(0, 0))
+    hint, mark = Node("AXStaticText", AXValue="Write here"), Node("AXStaticText", AXValue="\ufeff")
+    box.kids[:] = [Node("AXGroup", hint, mark)]
+    assert typist.clear(PID, host.window) is True and board.keys == []
+    chosen, post = [], board.post
+    typist._select = lambda field, wanted: chosen.append(wanted) or True  # type: ignore[method-assign]
+
+    def key(pid: int, event: dict[str, Any]) -> None:
+        if event["down"]:
+            box.values.update(AXValue="", AXSelectedTextRange=(0, 0))  # the first letter takes the hint away
+            box.kids[:] = [Node("AXStaticText", AXValue=event["text"])]
+        post(pid, event)
+
+    board.post = key  # type: ignore[method-assign]
+    assert typist.type(PID, host.window, "Calm", clear=True) is True
+    assert box.values["AXValue"] == "Calm" and chosen == []
+    for kids in ([hint], [hint, Node("AXLink"), mark], [hint, Node("AXStaticText", AXValue="more")]):
+        box.kids[:] = [Node("AXGroup", *kids)]
+        assert typist._hint_only(box) is False
+
+
+@pytest.mark.parametrize("reach", ["", "Write here"])
+def test_a_hint_the_page_only_draws_counts_as_empty(page, board, host, reach) -> None:  # noqa: F811
+    """Some editors draw the hint with a style rule. The Mac reports it as text, but nobody can select it."""
+    told, typist, box = _rich(host, board), Typist(host), host.email
+    put, key, hint = host.set, board.post, "Write here\n"
+
+    def draw() -> None:
+        box.values.update(AXValue=hint, AXSelectedTextRange=(0, 0), AXSelectedText="")
+        box.kids[:] = [Node("AXStaticText", AXValue="Write here")]
+
+    def choose(node: Node, name: str, value: Any) -> None:
+        if name == "AXSelectedTextRange" and box.values["AXValue"] == hint:
+            box.values["AXSelectedText"] = ""
+        else:
+            put(node, name, value)
+
+    def press(pid: int, event: dict[str, Any]) -> None:
+        drawn, letters = box.values["AXValue"] == hint, "text" in event
+        if drawn and letters and event["down"]:
+            box.values.update(AXValue="", AXSelectedTextRange=(0, 0))
+        elif drawn and not letters:
+            if event["down"] and event["code"] == 0:
+                box.values["AXSelectedText"] = reach  # one editor says it is selected, another one does not
+            return
+        key(pid, event)
+        if box.values["AXValue"] == "\n":
+            draw()
+
+    host.set, board.post = choose, press  # type: ignore[method-assign]
+    draw()
+    assert typist.clear(PID, host.window) is True and told == []
+    for _ in range(2):
+        assert typist.type(PID, host.window, "Calm", clear=True) is True and told[-1] == "Calm"
+    assert typist.clear(PID, host.window) is True and box.values["AXValue"] == hint
+
+
+def test_text_that_stays_after_clearing_is_not_called_a_hint(page, board, host) -> None:  # noqa: F811
+    _rich(host, board)
+    host.set(host.email, "AXValue", "one\ntwo")
+    key = board.post
+    board.post = lambda pid, event: None if event["code"] == 51 else key(pid, event)  # type: ignore[method-assign]
+    with pytest.raises(InterruptedInputError, match="still shows text"):
+        Typist(host).clear(PID, host.window)
+
+
 def test_a_chat_that_sends_at_a_line_break_does_not_get_the_rest(page, board, host) -> None:  # noqa: F811
     _rich(host, board, sends=True)
     with pytest.raises(InterruptedInputError, match="went away"):
@@ -618,3 +686,19 @@ def test_text_the_page_does_not_know_of_is_never_called_typed(page, board, host,
     with pytest.raises(InterruptedInputError, match="does not know"):
         Typist(host).type(PID, host.window, "Calm", clear=True)
     assert board.keys == []
+
+
+def test_typing_never_presses_a_link_in_the_middle_of_the_box(page, board, host, runtime, tmp_path, mac) -> None:  # noqa: F811
+    x, y, width, height = host.email.box
+    link = Node("AXLink", box=(x + width / 2 - 20, y + 4, 40, height - 8), actions=("AXPress",), AXEnabled=True,
+                AXTitle="our site", AXParent=host.email)
+    page.kids.append(link)
+    host.focused = None
+    middle = (int(x + width / 2), int(y + height / 2))
+    runtime.input_text(*middle, "Calm", clear=True)
+    assert host.focused is host.email and link.presses == 0 and host.email.values["AXValue"] == "Calm"
+    runtime.click(*middle)
+    runtime.clear_text()
+    assert link.presses == 0 and host.email.values["AXValue"] == ""
+    runtime.click(middle[0] - 10, middle[1])  # a tap beside the middle still means the link
+    assert link.presses == 1

@@ -25,6 +25,7 @@ FIELD_ROLES = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchFie
 _SKYLIGHT = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
 _CHUNK = 16  # letters per event; macOS cuts longer ones
 _KEY_A = 0
+_MARKS = "\ufeff\u200b"  # editors put these in an empty line, so that the cursor has a place
 KEY_CODES = {
     "return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53, "forwarddelete": 117,
     "left": 123, "right": 124, "down": 125, "up": 126,
@@ -41,7 +42,7 @@ def _units(text: str) -> int:
 
 def _blank(text: str) -> bool:
     """Whether a rich text box shows nothing: only its first line, or a mark nobody can see."""
-    return text.strip("\ufeff\u200b") in {"", "\n"}
+    return text.strip(_MARKS) in {"", "\n"}
 
 
 def _letters(text: str) -> str:
@@ -164,6 +165,8 @@ class Typist:
         if not old:
             return True
         web = in_page(host, field)
+        if web and self._hint_only(field):
+            return True
         empty = web and _blank(old)
         if empty and not self._select(field, (0, _units(old))):
             return True  # Only the empty line that a rich text box begins with.
@@ -177,12 +180,13 @@ class Typist:
             until(lambda: not host.get(field, "AXValue"), 0.3)
             return _blank(host.get(field, "AXValue") or "")
 
-
         def gone() -> bool:
             now = host.get(field, "AXValue") or ""
-            return _blank(now) if web else not now
+            if not web:
+                return not now
+            return _blank(now) or self._hint_only(field) or (now != old and self._drawn(field, now))
 
-        if until(gone, 1.0):
+        if until(gone, 1.0) or (web and self._drawn(field, old)):
             return True
         raise InterruptedInputError(
             "The field was told to empty itself, but it still shows text.",
@@ -301,11 +305,12 @@ class Typist:
                         return True
                     raise doubt("The field changed while AuA was about to type. Nothing more was sent.")
                 whole = place == (0, _units(old))
-                if _blank(old) or (
+                empty = _blank(old) or self._hint_only(field)
+                if empty or (
                     self._select_all(pid, field, old) if whole else self._select(field, place)
                 ):
                     front.leave_to_user()
-                    if whole and not _blank(old) and _letters(old) == _letters(expected):
+                    if whole and not empty and _letters(old) == _letters(expected):
                         # The same text again proves nothing, so the old one has to go first.
                         if not self.clear(pid, window):
                             raise doubt("The field did not empty itself. Nothing was typed.")
@@ -441,9 +446,42 @@ class Typist:
             return False
         # Between paragraphs the text has line breaks that a browser does not count as places.
         self._held(pid, _KEY_A, host._quartz.kCGEventFlagMaskCommand)
-        wanted = "".join(shown.split())
-        return bool(wanted) and until(
-            lambda: "".join(str(host.get(field, "AXSelectedText") or "").split()) == wanted, 0.5
+
+        def plain(text: str) -> str:
+            return "".join(char for char in text if not char.isspace() and char not in _MARKS)
+
+        wanted = plain(shown)
+        if not wanted:
+            return False
+        if until(lambda: plain(str(host.get(field, "AXSelectedText") or "")) == wanted, 0.5):
+            return True
+        return self._drawn(field, shown)
+
+    def _drawn(self, field: Any, shown: str) -> bool:
+        """Whether the text shown is a hint that the page only draws. None of it can be selected.
+
+        Real text always lets its first letter be selected, even where the whole of it does not.
+        """
+        for wanted in ((0, 1), (0, _units(shown))):
+            if self._select(field, wanted):
+                return False
+            chosen = self._host.get(field, "AXSelectedText")
+            if not isinstance(chosen, str) or not _blank(chosen):
+                return False
+        return True
+
+    def _hint_only(self, field: Any) -> bool:
+        """Whether the text in a rich text box is only its grey hint, such as "Type a message".
+
+        Some editors put the hint into the box itself, right before the mark of an empty line. It
+        looks like text that was written, and an editor whose hint gets selected takes no more keys.
+        """
+        host, look = self._host, self._host.children(field)
+        while len(look) == 1:
+            look = host.children(look[0])
+        return (
+            len(look) == 2 and all(host.get(each, "AXRole") == "AXStaticText" for each in look)
+            and str(host.get(look[1], "AXValue") or "").strip("\n") in set(_MARKS)
         )
 
     def takes(self, focused: Any, key: str) -> bool:
