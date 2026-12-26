@@ -45,6 +45,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- A Mac nobody has used for 20 minutes is free for the next agent, even while the agent that held it
+  still runs. If nobody took it, that agent carries on without an error.
+  `teardown.virtual_target_idle_stop_s` changes the time and `0` turns it off.
 - Commands start faster on every platform. AuA builds only the command you run and no longer
   starts `ps` some twenty times on a Mac to find its caller. A warm read of a web page fell
   from 0.36 s to 0.19 s.

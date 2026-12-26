@@ -432,6 +432,10 @@ class Engine:
         from . import leases
 
         platform_name = self.platform.name
+        if self.platform.single_target_id:
+            # There is no other target this agent could have meant, so a quiet spell that cost
+            # nobody anything should not cost it an error either.
+            leases.resume_idle(self._lease_registry_dir, target, owner=owner, platform=platform_name)
         guard = leases.device_command(
             self._lease_registry_dir,
             target,

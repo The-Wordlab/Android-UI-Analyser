@@ -1356,6 +1356,30 @@ def _renew_unlocked(
     return True
 
 
+def resume_idle(
+    cache_dir: str | Path, serial: TargetLike, *, owner: str, platform: str = LEGACY_PLATFORM
+) -> bool:
+    """Give a lease that only its idle limit ended back to its owner, if nobody took it since.
+
+    A released or taken lease is never revived: then the record is gone or names someone else.
+    """
+    ref = target_ref(serial, platform=platform)
+    path = _lease_path(cache_dir, ref)
+    with _lease_guard(cache_dir, ref):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(entry, dict) or target_from_metadata(entry) != ref:
+            return False
+        only_idle = _expired(entry) and not _expired({**entry, "idle_expiry_s": 0})
+        if not only_idle or not _entry_matches_owner(entry, owner):
+            return False
+        entry["last_activity"] = _now()
+        _write(path, entry)
+        return True
+
+
 def forget_predating(
     cache_dir: str | Path,
     serial: TargetLike,

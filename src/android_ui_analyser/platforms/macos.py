@@ -216,14 +216,25 @@ class MacPlatform(PlatformAdapter):
             "own command with `menu-and-analyze --find <word>`."
         )
 
+    def lease_idle_expiry_s(self) -> float | None:
+        # Every agent shares this one Mac, so a forgotten lease would block all of them for as
+        # long as the forgetful agent's process lives.
+        idle_s = self.config.teardown.effective_virtual_target_idle_stop_s()
+        return idle_s if idle_s > 0 else None
+
     def lease_conflict_hint(self) -> str:
+        idle_s = self.lease_idle_expiry_s()
+        quiet = (
+            f"A lease its agent has not used for {idle_s / 60:g} min frees by itself."
+            if idle_s
+            else "A holder that is still running keeps its lease however long it is quiet."
+        )
         return (
             "One agent at a time uses this Mac, whichever app or process it names. Wait with "
             "`aua --platform macos session start --goal <goal> --wait-for-lease 60`, or ask the "
             "user or that agent to hand it over: the holder runs "
             f"`aua --platform macos lease transfer {TARGET_ID}` and gives you the one-time token "
-            "for `aua --platform macos lease accept <token>`. A holder that is still running keeps "
-            "its lease however long it is quiet. Never take it with --force."
+            f"for `aua --platform macos lease accept <token>`. {quiet} Never take it with --force."
         )
 
     def begin_observation(self, runtime: TargetRuntime) -> tuple[int, int]:

@@ -262,7 +262,10 @@ after a macOS update can take several seconds while macOS prepares the model.
 All agents on this Mac share the one `mac` target, and one holds it at a time. A refusal says who
 has it and when it was last used. Wait with `session start --goal … --wait-for-lease 60`, or ask
 for it: the holder runs `aua --platform macos lease transfer mac` and passes on the one-time token
-for `aua --platform macos lease accept <token>`. AuA never takes a lease from a running holder.
+for `aua --platform macos lease accept <token>`. AuA never takes a lease that is in use.
+A lease its agent has not used for `teardown.emulator_idle_stop_s` (20 minutes by default,
+`teardown.virtual_target_idle_stop_s` overrides it, `0` turns it off) frees by itself, so a forgotten
+one does not block the others. If nobody took the Mac meanwhile, the first agent simply carries on.
 The lease covers the whole Mac, so naming another app or pinning one process does not get around it.
 
 ## Pick files in an Open window

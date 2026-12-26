@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
+
 import pytest
 
 from android_ui_analyser import leases
 from android_ui_analyser.errors import DeviceLeasedError
 from android_ui_analyser.platforms import macos_runtime
+from android_ui_analyser.platforms.identity import target_ref
 from fake_chat_mac import ChatMac, engine
 
 
@@ -43,6 +47,75 @@ def test_the_hint_fits_a_single_shared_mac(tmp_path, monkeypatch, explicit: bool
     # Nothing was read from the Mac, and the lease is untouched.
     assert not mac.sent("see")
     assert leases.holder(registry, "mac", platform="macos") == "agent-one"
+
+
+def _mac(tmp_path, *, idle_stop_s: float | None = None):
+    teardown = {} if idle_stop_s is None else {"virtual_target_idle_stop_s": idle_stop_s}
+    lease = {"enabled": True, "registry_dir": str(tmp_path / "leases")}
+    return engine(tmp_path, ChatMac(), lease=lease, device={"platform": "macos"}, teardown=teardown)
+
+
+def _live(name: str) -> str:
+    return f"{name}-{os.getpid()}-{leases._proc_started(os.getpid())}"
+
+
+def _as(monkeypatch, owner: str) -> None:
+    monkeypatch.setattr(leases, "resolve_owner", lambda *_: owner)
+
+
+def _quiet_for(tmp_path, seconds: float) -> None:
+    path = leases._lease_path(tmp_path / "leases", target_ref("mac", platform="macos"))
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    entry["last_activity"] -= seconds
+    path.write_text(json.dumps(entry), encoding="utf-8")
+
+
+def test_a_forgotten_mac_frees_itself_for_the_next_agent(tmp_path, monkeypatch) -> None:
+    first, second = _live("first"), _live("second")
+    _as(monkeypatch, first)
+    forgetful = _mac(tmp_path)
+    forgetful._lease_device()
+
+    _as(monkeypatch, second)
+    with pytest.raises(DeviceLeasedError) as busy:
+        _mac(tmp_path)._lease_device()
+    assert "not used for 20 min frees by itself" in (busy.value.hint or "")
+
+    _quiet_for(tmp_path, 1201)
+    assert _mac(tmp_path)._lease_device() == "mac"
+    # The first agent does not get it back from under the second one.
+    with pytest.raises(DeviceLeasedError, match="no longer leased"):
+        forgetful.begin_device_use("mac")
+    assert leases.holder(tmp_path / "leases", "mac", platform="macos") == second
+
+
+def test_an_agent_that_comes_back_to_a_free_mac_carries_on(tmp_path, monkeypatch) -> None:
+    owner = _live("first")
+    _as(monkeypatch, owner)
+    eng = _mac(tmp_path)
+    eng._lease_device()
+    _quiet_for(tmp_path, 7200)
+    registry = tmp_path / "leases"
+    assert leases.holder(registry, "mac", platform="macos") is None
+
+    eng.begin_device_use("mac")
+    eng.release_device_use()
+    assert leases.holder(registry, "mac", platform="macos") == owner
+
+    # A lease that was given back stays given back.
+    assert leases.release(registry, "mac", owner=owner, platform="macos")
+    with pytest.raises(DeviceLeasedError, match="no longer leased"):
+        eng.begin_device_use("mac")
+
+
+def test_the_idle_limit_can_be_turned_off(tmp_path, monkeypatch) -> None:
+    _as(monkeypatch, _live("first"))
+    _mac(tmp_path, idle_stop_s=0)._lease_device()
+    _quiet_for(tmp_path, 864000)
+    _as(monkeypatch, _live("second"))
+    with pytest.raises(DeviceLeasedError) as busy:
+        _mac(tmp_path, idle_stop_s=0)._lease_device()
+    assert "however long it is quiet" in (busy.value.hint or "")
 
 
 def test_time_is_told_in_words(tmp_path) -> None:
