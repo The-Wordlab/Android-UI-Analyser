@@ -104,10 +104,52 @@ def test_an_agent_that_comes_back_to_a_free_mac_carries_on(tmp_path, monkeypatch
     eng.release_device_use()
     assert leases.holder(registry, "mac", platform="macos") == owner
 
-    # A lease that was given back stays given back.
+    # Given back is not the same as gone quiet.
     assert leases.release(registry, "mac", owner=owner, platform="macos")
+    assert not leases.resume_idle(registry, "mac", owner=owner, platform="macos")
+
+
+def test_a_warm_agent_gets_the_mac_again_after_another_one_is_done(tmp_path, monkeypatch) -> None:
+    first, second, registry = _live("first"), _live("second"), tmp_path / "leases"
+    _as(monkeypatch, first)
+    eng = _mac(tmp_path)
+    eng.analyze()
+    eng.release_device_use()  # as the daemon and MCP do after each call
+    old = eng._lease_generation_resolved
+    _quiet_for(tmp_path, 1201)
+
+    _as(monkeypatch, second)
+    other = _mac(tmp_path)
+    other._lease_device()
+    _as(monkeypatch, first)
     with pytest.raises(DeviceLeasedError, match="no longer leased"):
-        eng.begin_device_use("mac")
+        eng.analyze()
+    with pytest.raises(DeviceLeasedError):
+        eng._prepare_session_target(wait_for_lease_s=0, headed=False, audio=False)
+    assert leases.holder(registry, "mac", platform="macos") == second
+
+    assert leases.release(registry, "mac", owner=second, platform="macos")
+    assert eng._prepare_session_target(wait_for_lease_s=0, headed=False, audio=False)["serial"] == "mac"
+    eng.analyze()
+    assert leases.holder(registry, "mac", platform="macos") == first
+    assert eng._lease_generation_resolved != old  # nothing read before that is used again
+
+
+def test_a_lease_that_went_quiet_can_be_given_back_for_good(tmp_path, monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from android_ui_analyser.cli import app
+
+    registry, owner = tmp_path / "leases", _live("first")
+    monkeypatch.setenv("AUA_LEASE__REGISTRY_DIR", str(registry))
+    monkeypatch.setenv("AUA_LEASE__ENABLED", "true")
+    _as(monkeypatch, owner)
+    assert leases.acquire(registry, "mac", owner=owner, platform="macos", idle_expiry_s=1200)
+    _quiet_for(tmp_path, 1201)
+    said = CliRunner().invoke(app, ["--platform", "macos", "lease", "release", "mac"])
+    assert said.exit_code == 0, said.output
+    assert "nobody held" not in said.output
+    assert not leases.resume_idle(registry, "mac", owner=owner, platform="macos")
 
 
 def test_a_long_wait_keeps_the_mac(tmp_path, monkeypatch) -> None:

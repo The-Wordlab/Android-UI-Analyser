@@ -232,6 +232,9 @@ def test_what_the_button_really_says_decides(engine: Any, monkeypatch) -> None:
     ("Table", "tab", True), ("TextArea", "down", True), ("WebArea", "return", False),
     ("ScrollArea", "delete", False), ("android.widget.EditText", "return", True),
     ("SecureTextField", "return", True), ("MultiAutoCompleteTextView", "delete", True),
+    # One letter can delete or send in a web app. Digits and sums are for calculators.
+    ("WebArea", "#", False), ("WebArea", "e", False), ("Table", "shift+3", False), ("TextField", "e", True),
+    ("WebArea", "9", True), ("WebArea", "+", True), ("WebArea", "=", True), ("Table", "cmd+s", True),
 ])
 def test_return_and_delete_depend_on_where_the_cursor_is(engine: Any, monkeypatch, kind, key, safe) -> None:
     focused = _element(7, kind, "x").model_copy(update={"focused": True})
@@ -310,4 +313,6 @@ def test_a_place_only_for_the_user_ends_the_steps(engine: Any, monkeypatch: pyte
     assert alone.ok and "Settings is open." in alone.detail and "not_for_agents" not in alone.model_dump()
     more = engine.do_steps(["open settings:displays", "tap New"])
     assert not more.ok and "step 2 of 2" in more.detail and "left the screen to the user" in more.detail
+    # A step that names its own destination does not land in the place before it.
+    assert engine.do_steps(["open settings:displays", "open Notes"]).ok
     assert engine.calls == []

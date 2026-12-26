@@ -8981,6 +8981,8 @@ def lease_cmd(
             # then resetting it races the next acquirer; reset while it is still quarantined by
             # this lease, and keep the lease if cleanup fails.
             with lease_mod.device_transaction(cache, target, platform=platform_name):
+                # One that only went quiet is still this agent's to give back clean.
+                lease_mod.resume_idle(cache, target, owner=owner, platform=platform_name)
                 owned = force or lease_mod.renew(
                     cache,
                     target,

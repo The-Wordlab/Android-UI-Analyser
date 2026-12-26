@@ -463,7 +463,7 @@ def test_places_open_without_taking_the_front(runtime, host, mac, tmp_path, monk
     assert runtime.open_link(str(folder / "plan.txt")).detail == "Projects in Finder, at plan.txt"
     monkeypatch.setattr(macos_apps, "_panes", lambda: {"displays": "x-apple.systempreferences:d"})
     settings = runtime.open_link("settings:displays")
-    assert settings.observe is False and "neither reads nor changes" in settings.detail
+    assert settings.user_only and settings.observe is False and "neither reads nor changes" in settings.detail
     opens = mac.argv_of("open")
     assert len(opens) == 3 and all("-g" in call for call in opens)
     assert "-R" in opens[1]

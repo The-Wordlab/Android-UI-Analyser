@@ -127,6 +127,14 @@ def test_plain_keys_go_to_the_focus_and_page_keys_only_where_they_move(board: Ke
     assert hands.press(PID, host.window, "pagedown") is False and board.keys == [36, "9"]
 
 
+def test_no_key_lands_in_what_the_user_is_typing(board: Keyboard, host: FakeHost, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(host, "front", lambda: PID)
+    monkeypatch.setattr(host, "idle_seconds", lambda: 0.05)
+    with pytest.raises(DeviceError) as busy:
+        Typist(host).press(PID, host.window, "9")
+    assert busy.value.code == "macos_user_busy" and board.keys == []
+
+
 def test_a_field_is_emptied_and_a_list_never_is(board: Keyboard, runtime, host: FakeHost) -> None:  # noqa: F811
     runtime.clear_text()
     assert host.email.values["AXValue"] == "" and board.keys == [51]

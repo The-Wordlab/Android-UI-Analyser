@@ -2570,7 +2570,7 @@ def open_link(
         self._record_action_safe(step)
         return self._observe(
             ActionResult(
-                ok=True, action="open-link", detail=opened.detail, not_for_agents=not opened.observe
+                ok=True, action="open-link", detail=opened.detail, not_for_agents=opened.user_only
             ),
             observe and opened.observe, with_image, settle=not opened.settled,
         )

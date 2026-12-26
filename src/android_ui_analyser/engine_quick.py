@@ -165,15 +165,25 @@ def _asks(self: Engine, el: Element) -> bool:
 _PRESSING = frozenset({"space", "62", "dpad_center", "23", "center", "select", "button_select", "button_a", "96"})
 
 
+_HARMLESS_KEYS = frozenset("0123456789.,+-*/=%?")
+
+
 def _key_is_safe(self: Engine, key: str) -> bool:
     """Return can send what was written, and Delete can delete what is selected."""
     name = key.strip().casefold().rsplit("+", 1)[-1].replace("-", "_").removeprefix("keycode_")
     ends = name in {"enter", "return", "send", "go", "done", "search", "next", "numpad_enter", "66", "160"}
     deletes = name in {"delete", "del", "backspace", "forward_delete", "forwarddelete", "forward_del", "67", "112"}
-    if name not in _PRESSING and not ends and not deletes:
+    held = key.strip().casefold().split("+")[:-1] if len(key.strip()) > 1 else []
+    # Mail and other web apps delete, archive or send on one letter. Digits and sums do not.
+    letter = len(key.strip()) == 1 and key.strip() not in _HARMLESS_KEYS or (
+        len(name) == 1 and bool(held) and set(held) <= {"shift", "alt", "option", "opt"}
+    )
+    if name not in _PRESSING and not ends and not deletes and not letter:
         return True
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
     focused = [el for el in seen.elements if el.focused and _is_field(el)]
+    if letter:
+        return bool(focused)
     if name in _PRESSING:
         # In a field it is a space. Anywhere else it presses what has the focus.
         return bool(focused) or not any(el.focused and _asks(self, el) for el in seen.elements)
@@ -357,7 +367,10 @@ def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> st
         _set(self, step.into, what, patience)
     elif verb == "key":
         if not guard.allowed and not _key_is_safe(self, what):
-            guard_hint = "Return can send a message here, and Delete can delete what is selected."
+            guard_hint = (
+                "Return can send a message here, Delete can delete what is selected, and one letter "
+                "can be a shortcut outside a text field."
+            )
             raise UsageError(
                 f"{step} needs explicit permission", code="destructive_step_refused",
                 hint=f"{guard_hint} It was not pressed. Tap the button by name, or add --allow-destructive.",
@@ -441,7 +454,7 @@ def _run_plan(
             trouble = exc
             break
         done += 1
-        if left_to_user is not None and done < len(plan):
+        if left_to_user is not None and done < len(plan) and plan[done].verb != "open":
             # The next step would land in whatever was there before.
             trouble = UsageError(
                 f"the step before it left the screen to the user. {left_to_user}",

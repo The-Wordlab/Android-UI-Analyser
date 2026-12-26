@@ -58,13 +58,15 @@ class ListRow:
 class Opened:
     """Where ``open_link`` arrived.
 
-    ``observe`` is false when the place is not for agents to read. ``settled`` is true when the
-    target was there already, so nothing on screen is still loading.
+    ``observe`` is false when there is nothing to read after it. ``user_only`` says that the place
+    is not for agents at all. ``settled`` is true when the target was there already, so nothing on
+    screen is still loading.
     """
 
     detail: str
     observe: bool = True
     settled: bool = False
+    user_only: bool = False
 
 
 class TargetRuntime(ABC):

@@ -98,7 +98,8 @@ mac do "type Ada into Name" "turn on Loud" "pick Green in Color" "set Level to 7
 | `scroll up`, `down`, `top`, `bottom`, `scroll to X` | the largest list or page |
 
 X is a label, `rid:ID` or an `el:` id. All steps are read before the first one runs, and steps that
-delete, send or pay need `--allow-destructive`. It stops at the first step that fails, says why and
+delete, send or pay need `--allow-destructive`. So does a single letter outside a text field.
+ It stops at the first step that fails, says why and
 names what was not run.
 
 A saved or longer journey is a flow:

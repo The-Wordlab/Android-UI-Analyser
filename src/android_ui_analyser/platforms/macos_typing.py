@@ -449,7 +449,7 @@ class Typist:
         host = self._host
         if host.front() == pid and not until(lambda: host.idle_seconds() >= 1.0, 8.0):
             raise DeviceError(
-                "The user is typing in this browser right now. Nothing was typed.",
+                "The user is typing in this app right now. Nothing was typed.",
                 code="macos_user_busy", hint="Try again in a moment.",
             )
 
@@ -555,6 +555,7 @@ class Typist:
         focused = self.focus(pid, window, bars=bars) if plain_key(key) else None
         if focused is None or not self.takes(focused, key):
             return False
+        self.await_user(pid)
         code = KEY_CODES.get(key)
         if code is None:
             self.letters(pid, key)

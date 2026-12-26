@@ -2132,7 +2132,7 @@ class MacRuntime(TargetRuntime):
         self._open("-g", link)
         return Opened(
             f"System Settings is open at {title}. AuA neither reads nor changes settings, "
-            "so the user takes it from here.", observe=False,
+            "so the user takes it from here.", observe=False, user_only=True,
         )
 
     def _open_path(self, path: str) -> Opened:

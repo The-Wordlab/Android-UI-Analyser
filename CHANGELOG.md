@@ -63,6 +63,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- An MCP or daemon agent gets the Mac again after another agent used it and gave it back. It had kept
+  answering `device_leased` with nobody holding the Mac.
+- `aua do "key e"` outside a text field needs `--allow-destructive`, because one letter can delete or
+  send in a web app. Digits and signs for sums do not. `open` may follow a step that opened System Settings.
+- A single key on the Mac waits while the user is typing in the same app.
 - A wait longer than the idle limit no longer loses its browser or Mac to another agent. Waiting
   now counts as using it.
 - A key or menu command that changes nothing in a Mac window now says so, with what to try next, also

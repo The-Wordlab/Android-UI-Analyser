@@ -433,10 +433,8 @@ class Engine:
         from . import leases
 
         platform_name = self.platform.name
-        if self.platform.single_target_id:
-            # There is no other target this agent could have meant, so a quiet spell that cost
-            # nobody anything should not cost it an error either.
-            leases.resume_idle(self._lease_registry_dir, target, owner=owner, platform=platform_name)
+        if self.platform.single_target_id == target:
+            self._claim_single_target_again(target, owner)
         guard = leases.device_command(
             self._lease_registry_dir,
             target,
@@ -481,6 +479,23 @@ class Engine:
         self._device_use_context.guard = guard
         self._device_use_context.serial = target
         self._device_use_context.generation = generation
+
+    def _claim_single_target_again(self, target: str, owner: str) -> None:
+        """Take a free target back that this engine used before, as every CLI call does anyway.
+
+        There is no other target the agent could have meant. A target that others used meanwhile
+        comes with a new lease generation, so nothing read before that is used again.
+        """
+        from . import leases
+
+        registry, name = self._lease_registry_dir, self.platform.name
+        if leases.resume_idle(registry, target, owner=owner, platform=name):
+            return
+        if leases.read_lease(registry, target, platform=name) is None:
+            leases.acquire(
+                registry, target, owner=owner, platform=name,
+                ttl_s=int(self.config.lease.ttl_s), idle_expiry_s=self.platform.lease_idle_expiry_s(),
+            )
 
     @contextlib.contextmanager
     def device_use_context(
@@ -809,10 +824,17 @@ class Engine:
         requested_definition = virtual_target or avd
 
         if self._device is not None:
+            waited_ms = 0
+            if self.config.lease.enabled and self.platform.single_target_id and self._lease_owner_resolved:
+                # Another agent may have had it since; then this is a place in the queue again.
+                self.release_device_use()
+                self._lease_wait_s = float(wait_for_lease_s)
+                self._lease_device()
+                waited_ms = self._lease_waited_ms
             return engine_sessions._recover_pending_boot(self, {
                 "serial": self._device.serial,
                 "emulator_started": False,
-                "lease_waited_ms": 0,
+                "lease_waited_ms": waited_ms,
             })
 
         # The daemon fences target commands before dispatch. Bootstrap has no connected
