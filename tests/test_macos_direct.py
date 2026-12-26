@@ -7,6 +7,7 @@ import contextlib
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1414,3 +1415,16 @@ def test_a_locked_mac_is_named_and_the_window_is_kept(runtime, host, tmp_path, m
     host.windows[PID], host.main[PID], host.screen_locked = windows, main, False
     host.other.values["AXRole"] = "AXWindow"
     assert "Second" in runtime.dump_hierarchy()
+
+
+def test_keys_that_aua_sends_are_not_taken_for_the_user() -> None:
+    """macOS sets the clock for any input, and the one of kind 0, back for sent keys as well."""
+    clocks = {0: 0.2, 10: 40.0, 5: 90.0}
+    alone = object.__new__(FakeHost)
+    alone._quartz = SimpleNamespace(
+        kCGEventSourceStateHIDSystemState=1,
+        CGEventSourceSecondsSinceLastEventType=lambda state, kind: clocks.get(kind, 0.2 if kind > 31 else 500.0),
+    )
+    assert MacHost.idle_seconds(alone) == 40.0
+    clocks[5] = 1.0  # a real move of the mouse
+    assert MacHost.idle_seconds(alone) == 1.0

@@ -28,7 +28,7 @@ _T = TypeVar("_T")
 _QUARTZ_NAMES = (
     "CGEventCreateKeyboardEvent", "CGEventKeyboardSetUnicodeString", "CGEventPostToPid", "CGEventSetFlags",
     "CGEventSourceSecondsSinceLastEventType", "CGSessionCopyCurrentDictionary", "CGWindowListCopyWindowInfo",
-    "kCGAnyInputEventType", "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
+    "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
     "kCGEventFlagsChanged", "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",
     "kCGWindowListExcludeDesktopElements", "kCGWindowListOptionOnScreenOnly",
 )
@@ -65,6 +65,7 @@ class Front:
             )
 
 
+_INPUT_KINDS = range(1, 32)  # keys, buttons, moves, scrolling, gestures and media keys
 _QUIET_S = 3.0  # a pause between two words is shorter
 
 
@@ -225,10 +226,16 @@ class MacHost(Accessibility):
             )
 
     def idle_seconds(self) -> float:
+        """Since the user last used the keyboard, mouse or trackpad.
+
+        The clock for any input is no good here: macOS winds it back for keys that AuA sends too,
+        as an event of kind 0. AuA would wait for itself, or take itself for the user.
+        """
         q = self._quartz
-        return float(q.CGEventSourceSecondsSinceLastEventType(
-            q.kCGEventSourceStateHIDSystemState, q.kCGAnyInputEventType
-        ))
+        return min(
+            float(q.CGEventSourceSecondsSinceLastEventType(q.kCGEventSourceStateHIDSystemState, kind))
+            for kind in _INPUT_KINDS
+        )
 
     def switched(self, seconds: float = 1.5) -> bool:
         """Whether the user may just have changed apps: by a click, Cmd+Tab or another shortcut."""

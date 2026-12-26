@@ -88,6 +88,8 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: typing, scrolling and choosing from a list work in a covered browser page. Text goes in as a
   value, without keys. Only a list of choices, a single key and a field that refuses values borrow the
   front for a moment.
+- macOS: AuA no longer takes its own key presses for the user's. Steps that borrow the front could wait
+  up to three seconds for nothing, or stop because "the user started typing".
 - macOS: a locked Mac is named as the reason (`macos_locked`). Before, AuA said that the app had no
   window or that a browser profile did not come up.
 - macOS: a rich text box of a page, as chats and mail editors use, is typed into with real keys while
