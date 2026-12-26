@@ -1055,8 +1055,9 @@ def _observe(
             if result.observation is None:
                 result.observation_present = False
                 result.observation_error = exc.code if isinstance(exc, AuaError) else "read_failed"
+                why = f": {exc.message.rstrip('.')}" if isinstance(exc, AuaError) else ""
                 result.note = (
-                    "Readback unavailable. The action may have run. "
+                    f"Readback unavailable{why}. The action may have run. "
                     "Verify the current state before repeating it."
                 )
     else:

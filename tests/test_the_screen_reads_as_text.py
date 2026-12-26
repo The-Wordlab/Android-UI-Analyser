@@ -191,3 +191,11 @@ def test_a_grade_a_size_or_a_minus_read_from_the_picture_is_kept() -> None:
     assert shown("Balance -5", ("Balance", (10, 10, 60, 30)), ("5", (70, 10, 90, 30)))
     assert shown("Total 5", ("Total", (10, 10, 60, 30)), ("5", (198, 10, 240, 30)))
     assert not shown("Total 5", ("Total", (10, 10, 60, 30)), ("5", (70, 10, 90, 30)))
+
+
+def test_a_screen_that_cannot_be_read_says_why() -> None:
+    text = render_text({
+        "ok": True, "action": "do", "detail": "1 of 1 steps done", "observation_present": False,
+        "observation_error": "no_target", "note": "Readback unavailable: no running Mac app matches Demo.",
+    })
+    assert text is not None and "no running Mac app matches Demo" in text

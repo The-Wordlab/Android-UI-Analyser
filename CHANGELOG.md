@@ -93,6 +93,7 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: a single letter, digit or sign can be pressed as a key in every app, also in the background.
 - `aua do` says when a step opened a place that is left to the user, such as System Settings, and stops
   there. Before, the next step went to the app from before.
+- When the screen cannot be read after an action, such as quitting the app, the answer says why.
 - macOS: AuA no longer takes its own key presses for the user's. Steps that borrow the front could wait
   up to three seconds for nothing, or stop because "the user started typing".
 - macOS: a locked Mac is named as the reason (`macos_locked`). Before, AuA said that the app had no
