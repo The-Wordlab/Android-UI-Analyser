@@ -170,7 +170,8 @@ class Typist:
         empty = web and _blank(old)
         if empty and not self._select(field, (0, _units(old))):
             return True  # Only the empty line that a rich text box begins with.
-        if not self._select_all(pid, field, old) or not host.same(self.focus(pid, window), field):
+        chosen = self._select_all(pid, field, old)
+        if not chosen or not host.same(self.focus(pid, window), field):
             return False
         post = self._poster()
         for down in (True, False):
@@ -186,7 +187,11 @@ class Typist:
                 return not now
             return _blank(now) or self._hint_only(field) or (now != old and self._drawn(field, now))
 
-        if until(gone, 1.0) or (web and self._drawn(field, old)):
+        if chosen == "hint":
+            until(gone, 0.3)
+            if host.get(field, "AXValue") == old:
+                return True  # Real text would have gone, and this could not even be selected.
+        if until(gone, 0.4) or (web and self._drawn(field, old)) or until(gone, 0.6):
             return True
         raise InterruptedInputError(
             "The field was told to empty itself, but it still shows text.",
@@ -307,7 +312,7 @@ class Typist:
                 whole = place == (0, _units(old))
                 empty = _blank(old) or self._hint_only(field)
                 if empty or (
-                    self._select_all(pid, field, old) if whole else self._select(field, place)
+                    bool(self._select_all(pid, field, old)) if whole else self._select(field, place)
                 ):
                     front.leave_to_user()
                     if whole and not empty and _letters(old) == _letters(expected):
@@ -332,6 +337,9 @@ class Typist:
                         lambda: shown() != old and holds(_letters("".join(lines))),
                         1.0 + len(text) / 1000,
                     ):
+                        before, typed = _letters(old), _letters(text)
+                        if whole and not empty and before and _letters(shown()) in {before + typed, typed + before}:
+                            raise doubt("The new text arrived, but the old text is still there too.")
                         return True
                     raise doubt("The text was sent, but the field shows something else.")
         raise DeviceError(
@@ -437,13 +445,17 @@ class Typist:
         self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
         return until(lambda: self._cursor(field) == wanted, 0.4)
 
-    def _select_all(self, pid: int, field: Any, shown: str) -> bool:
-        """Select the whole text and read back that it is selected. A page must be in front."""
+    def _select_all(self, pid: int, field: Any, shown: str) -> str:
+        """Select the whole text and read back that it is selected. A page must be in front.
+
+        Says what it found: "text", "hint" when there is only a drawn hint, or nothing when it failed.
+        """
         host = self._host
         if self._select(field, (0, _units(shown))):
-            return True
+            return "text"
         if not in_page(host, field):
-            return False
+            return ""
+        hint = self._drawn(field, shown, whole=False)
         # Between paragraphs the text has line breaks that a browser does not count as places.
         self._held(pid, _KEY_A, host._quartz.kCGEventFlagMaskCommand)
 
@@ -452,21 +464,26 @@ class Typist:
 
         wanted = plain(shown)
         if not wanted:
-            return False
-        if until(lambda: plain(str(host.get(field, "AXSelectedText") or "")) == wanted, 0.5):
-            return True
-        return self._drawn(field, shown)
+            return ""
+        if hint:
+            return "hint"
+        return "text" if until(
+            lambda: plain(str(host.get(field, "AXSelectedText") or "")) == wanted, 0.5
+        ) else ""
 
-    def _drawn(self, field: Any, shown: str) -> bool:
+    def _drawn(self, field: Any, shown: str, *, whole: bool = True) -> bool:
         """Whether the text shown is a hint that the page only draws. None of it can be selected.
 
         Real text always lets its first letter be selected, even where the whole of it does not.
         """
-        for wanted in ((0, 1), (0, _units(shown))):
-            if self._select(field, wanted):
-                return False
+        def none() -> bool:
             chosen = self._host.get(field, "AXSelectedText")
-            if not isinstance(chosen, str) or not _blank(chosen):
+            return isinstance(chosen, str) and _blank(chosen)
+
+        if not whole and not none():
+            return False  # The caller has just tried the whole of it.
+        for wanted in ((0, 1), (0, _units(shown)))[: 1 + whole]:
+            if self._select(field, wanted) or not none():
                 return False
         return True
 

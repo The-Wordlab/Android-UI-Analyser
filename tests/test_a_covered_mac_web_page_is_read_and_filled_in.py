@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -654,10 +655,21 @@ def test_a_hint_the_page_only_draws_counts_as_empty(page, board, host, reach) ->
 
     host.set, board.post = choose, press  # type: ignore[method-assign]
     draw()
+    began = time.monotonic()
     assert typist.clear(PID, host.window) is True and told == []
+    assert time.monotonic() - began < 2.5, "the browser is in front all this time"
     for _ in range(2):
         assert typist.type(PID, host.window, "Calm", clear=True) is True and told[-1] == "Calm"
     assert typist.clear(PID, host.window) is True and box.values["AXValue"] == hint
+
+
+def test_old_text_that_stays_beside_the_new_one_is_reported(page, board, host, monkeypatch) -> None:  # noqa: F811
+    _rich(host, board)
+    host.set(host.email, "AXValue", "Wind")
+    host.set(host.email, "AXSelectedTextRange", (4, 0))
+    monkeypatch.setattr(Typist, "_select_all", lambda *_: "hint")  # it looked like a hint and was none
+    with pytest.raises(InterruptedInputError, match="old text is still there"):
+        Typist(host).type(PID, host.window, "Calm", clear=True)
 
 
 def test_text_that_stays_after_clearing_is_not_called_a_hint(page, board, host) -> None:  # noqa: F811
