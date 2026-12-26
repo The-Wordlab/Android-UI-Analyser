@@ -894,6 +894,17 @@ class MacRuntime(TargetRuntime):
         ]
         return found[0] if len(found) == 1 else None
 
+    def _inside(self, observed: _Observation, node: dict[str, Any], field: dict[str, Any]) -> bool:
+        """Whether a control is a part of the field, and not something that lies over it."""
+        host, read = self._host(), observed.direct
+        assert read is not None
+        wanted, look = read.refs[str(field["id"])], read.refs[str(node["id"])]
+        for _ in range(30):
+            if look is None or host.same(look, wanted):
+                return look is not None
+            look = host.get(look, "AXParent")
+        return False
+
     def _window_point(self, observed: _Observation, x: int, y: int) -> str:
         native_x, native_y = observed.geometry.to_native((x, y))
         return f"{native_x - observed.window[0]:.0f},{native_y - observed.window[1]:.0f}"
@@ -1175,9 +1186,17 @@ class MacRuntime(TargetRuntime):
         current = self._current()
         if current.direct is not None and not extra:
             self._check_point(current, x, y)
-            node = self._field_around(current, x, y) or self._element_at(current, x, y)
+            node = at = self._element_at(current, x, y)
+            field = self._field_around(current, x, y)
+            if field is not None and (at is None or self._inside(current, at, field)):
+                node = field
             if node is not None and self._press_direct(current, node):
                 return
+            if node is not at:
+                raise DeviceError(
+                    "The text field did not take the cursor. Nothing was pressed.", code="input_not_sent",
+                    hint="Read the screen again, then try once more.",
+                )
             if node is None and self._mouse(self._gesture_frame(), x, y, 1):
                 return
         observed = self._input_frame(button=not extra)
@@ -1772,7 +1791,10 @@ class MacRuntime(TargetRuntime):
                 )
             typist, pid, window = hands
             host = self._host()
-            if in_page(host, typist.field(pid, window)) and host.front() != pid:
+            web = in_page(host, typist.field(pid, window))
+            if web:
+                typist.await_user(pid)
+            if web and host.front() != pid:
                 with host.in_front(pid, window) as front:
                     if front.ready:
                         front.leave_to_user()

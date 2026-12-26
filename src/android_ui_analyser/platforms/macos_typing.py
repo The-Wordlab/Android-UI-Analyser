@@ -49,6 +49,20 @@ def _letters(text: str) -> str:
     return "".join(char for char in text.casefold() if char.isalnum())
 
 
+def _solid(text: str) -> str:
+    """Everything that can be seen: without spaces, line breaks and invisible marks."""
+    return "".join(char for char in text if not char.isspace() and char not in _MARKS)
+
+
+def _holds(shown: str, part: str) -> bool:
+    """Whether ``part`` stands in the text. An editor may change quotes and dashes, but no letters."""
+    return _letters(part) in _letters(shown) if _letters(part) else _solid(part) in _solid(shown)
+
+
+def _lines(text: str) -> int:
+    return sum(bool(_solid(line)) for line in text.splitlines())
+
+
 def _when(text: str) -> tuple[int | None, ...] | None:
     """Year, month, day, hour, minute and second of a date, a month or a time. None when it is none."""
     found = _WHEN.fullmatch(text.strip())
@@ -170,7 +184,7 @@ class Typist:
         empty = web and _blank(old)
         if empty and not self._select(field, (0, _units(old))):
             return True  # Only the empty line that a rich text box begins with.
-        chosen = self._select_all(pid, field, old)
+        chosen = self._select_all(pid, window, field, old)
         if not chosen or not host.same(self.focus(pid, window), field):
             return False
         post = self._poster()
@@ -291,9 +305,6 @@ class Typist:
         def shown() -> str:
             return str(host.get(field, "AXValue") or "")
 
-        def holds(letters: str) -> bool:
-            return letters in _letters(shown())
-
         def differs(before: str) -> bool:
             return shown() != before
 
@@ -302,8 +313,17 @@ class Typist:
                 message, hint="Look at the window before continuing. Do not type it again."
             )
 
+        def ours() -> bool:
+            return bool(host.same(self.focus(pid, window), field))
+
+        def still() -> None:
+            """A part has been sent. The rest may only follow it into the same field."""
+            if front.touched() or not ours():
+                raise doubt("The cursor left the field, or the user came back. The rest was not typed.")
+
+        self.await_user(pid)
         with host.in_front(pid, window) as front:
-            if front.ready and until(lambda: host.same(self.focus(pid, window), field), 0.5):
+            if front.ready and until(ours, 0.5):
                 # In front the page catches up, and the value it was given can arrive after all.
                 if until(lambda: shown() != old, 0.3):
                     if _letters(shown()) == _letters(expected) and not host.children(field):
@@ -312,34 +332,45 @@ class Typist:
                 whole = place == (0, _units(old))
                 empty = _blank(old) or self._hint_only(field)
                 if empty or (
-                    bool(self._select_all(pid, field, old)) if whole else self._select(field, place)
+                    bool(self._select_all(pid, window, field, old)) if whole else self._select(field, place)
                 ):
                     front.leave_to_user()
+                    if not ours():
+                        raise DeviceError(
+                            "The cursor left the field. Nothing was typed.", code="input_not_sent",
+                            hint="Look at the window, then try again.",
+                        )
                     if whole and not empty and _letters(old) == _letters(expected):
                         # The same text again proves nothing, so the old one has to go first.
                         if not self.clear(pid, window):
                             raise doubt("The field did not empty itself. Nothing was typed.")
                         old = shown()
+                        still()
                     for at, line in enumerate(lines):
                         if at:
                             # Return alone sends in many chats. With Shift it is only a line break.
-                            typed = _letters("".join(lines[:at]))
-                            if not until(partial(holds, typed), 1.0):
+                            typed = "".join(lines[:at])
+                            if not until(lambda: _holds(shown(), typed), 1.0):  # noqa: B023
                                 raise doubt("Only a part of the text arrived. The rest was not typed.")
                             before = shown()
+                            still()
                             self._soft_break(pid)
                             until(partial(differs, before), 0.5)
-                            if not holds(typed):
+                            now = shown()
+                            if _solid(typed) and not (_holds(now, before) and _holds(now, typed)):
                                 raise doubt("The text went away at a line break. The rest was not typed.")
+                            still()
                         if line:
                             self.letters(pid, line)
                     if until(
-                        lambda: shown() != old and holds(_letters("".join(lines))),
+                        lambda: shown() != old and _holds(shown(), "".join(lines)),
                         1.0 + len(text) / 1000,
                     ):
-                        before, typed = _letters(old), _letters(text)
-                        if whole and not empty and before and _letters(shown()) in {before + typed, typed + before}:
+                        left = _solid(old) if whole else ""
+                        if left and _solid(shown()).replace(_solid(text), "", 1) == left:
                             raise doubt("The new text arrived, but the old text is still there too.")
+                        if not until(lambda: _lines(shown()) >= _lines(text), 0.5):
+                            raise doubt("The text arrived, but its line breaks did not.")
                         return True
                     raise doubt("The text was sent, but the field shows something else.")
         raise DeviceError(
@@ -373,11 +404,7 @@ class Typist:
 
         if arrived():
             return
-        if host.front() == pid and not until(lambda: host.idle_seconds() >= 1.0, 8.0):
-            raise DeviceError(
-                "The user is typing in this browser right now. Nothing was typed.",
-                code="macos_user_busy", hint="Try again in a moment.",
-            )
+        self.await_user(pid)
         sent = False
 
         def has_focus(part: Any) -> bool:
@@ -409,6 +436,15 @@ class Typist:
             "The date field did not take the keyboard. Nothing was typed.", code="input_not_sent",
             hint="Try again, or use `--platform chrome` for this page.",
         )
+
+    def await_user(self, pid: int) -> None:
+        """Where the user is in this very app, nothing else waits for a pause in their typing."""
+        host = self._host
+        if host.front() == pid and not until(lambda: host.idle_seconds() >= 1.0, 8.0):
+            raise DeviceError(
+                "The user is typing in this browser right now. Nothing was typed.",
+                code="macos_user_busy", hint="Try again in a moment.",
+            )
 
     def _soft_break(self, pid: int) -> None:
         self._held(pid, KEY_CODES["return"], self._host._quartz.kCGEventFlagMaskShift)
@@ -445,7 +481,7 @@ class Typist:
         self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
         return until(lambda: self._cursor(field) == wanted, 0.4)
 
-    def _select_all(self, pid: int, field: Any, shown: str) -> str:
+    def _select_all(self, pid: int, window: Any, field: Any, shown: str) -> str:
         """Select the whole text and read back that it is selected. A page must be in front.
 
         Says what it found: "text", "hint" when there is only a drawn hint, or nothing when it failed.
@@ -456,19 +492,18 @@ class Typist:
         if not in_page(host, field):
             return ""
         hint = self._drawn(field, shown, whole=False)
+        if not host.same(self.focus(pid, window), field):
+            return ""
         # Between paragraphs the text has line breaks that a browser does not count as places.
         self._held(pid, _KEY_A, host._quartz.kCGEventFlagMaskCommand)
 
-        def plain(text: str) -> str:
-            return "".join(char for char in text if not char.isspace() and char not in _MARKS)
-
-        wanted = plain(shown)
+        wanted = _solid(shown)
         if not wanted:
             return ""
         if hint:
             return "hint"
         return "text" if until(
-            lambda: plain(str(host.get(field, "AXSelectedText") or "")) == wanted, 0.5
+            lambda: _solid(str(host.get(field, "AXSelectedText") or "")) == wanted, 0.5
         ) else ""
 
     def _drawn(self, field: Any, shown: str, *, whole: bool = True) -> bool:

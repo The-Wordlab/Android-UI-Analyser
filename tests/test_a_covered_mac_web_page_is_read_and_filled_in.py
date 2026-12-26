@@ -665,11 +665,12 @@ def test_a_hint_the_page_only_draws_counts_as_empty(page, board, host, reach) ->
 
 def test_old_text_that_stays_beside_the_new_one_is_reported(page, board, host, monkeypatch) -> None:  # noqa: F811
     _rich(host, board)
-    host.set(host.email, "AXValue", "Wind")
-    host.set(host.email, "AXSelectedTextRange", (4, 0))
     monkeypatch.setattr(Typist, "_select_all", lambda *_: "hint")  # it looked like a hint and was none
-    with pytest.raises(InterruptedInputError, match="old text is still there"):
-        Typist(host).type(PID, host.window, "Calm", clear=True)
+    for place in (4, 2, 0):
+        host.set(host.email, "AXValue", "Wind")
+        host.set(host.email, "AXSelectedTextRange", (place, 0))
+        with pytest.raises(InterruptedInputError, match="old text is still there"):
+            Typist(host).type(PID, host.window, "Calm", clear=True)
 
 
 def test_text_that_stays_after_clearing_is_not_called_a_hint(page, board, host) -> None:  # noqa: F811
@@ -713,4 +714,75 @@ def test_typing_never_presses_a_link_in_the_middle_of_the_box(page, board, host,
     runtime.clear_text()
     assert link.presses == 0 and host.email.values["AXValue"] == ""
     runtime.click(middle[0] - 10, middle[1])  # a tap beside the middle still means the link
+    assert link.presses == 1
+
+
+def _after(board: Keyboard, wanted: Any, act: Any) -> None:  # noqa: F811
+    """Let something happen right after one key has arrived."""
+    post = board.post
+
+    def key(pid: int, event: dict[str, Any]) -> None:
+        post(pid, event)
+        if event["down"] and wanted in (event.get("text"), event["code"] if "text" not in event else None):
+            act()
+
+    board.post = key  # type: ignore[method-assign]
+
+
+def test_the_next_line_never_follows_the_cursor_into_another_field(page, board, host) -> None:  # noqa: F811
+    for moment in ("one", 36):
+        host.focused = host.email
+        _rich(host, board)
+        host.set(host.email, "AXValue", "old")
+        board.keys.clear()
+        _after(board, moment, lambda: setattr(host, "focused", host.go))
+        with pytest.raises(InterruptedInputError, match="cursor left"):
+            Typist(host).type(PID, host.window, "one\ntwo", clear=True)
+        assert "two" not in board.keys
+        board.__dict__.pop("post")
+
+
+def test_a_user_who_types_in_the_same_browser_is_waited_for(page, board, host, runtime) -> None:  # noqa: F811
+    _rich(host, board)
+    host.set(host.email, "AXValue", "their own words")
+    host.front_pid, host.idle = PID, 0.0
+    with pytest.raises(DeviceError) as caught:
+        Typist(host).type(PID, host.window, "Calm", clear=True)
+    assert caught.value.code == "macos_user_busy"
+    with pytest.raises(DeviceError) as caught:
+        runtime.clear_text()
+    assert caught.value.code == "macos_user_busy"
+    assert board.keys == [] and host.email.values["AXValue"] == "their own words"
+
+
+@pytest.mark.parametrize("first", ["\U0001f44d", "---"])
+def test_a_line_without_letters_that_was_sent_is_noticed(page, board, host, first) -> None:  # noqa: F811
+    _rich(host, board, sends=True)
+    host.set(host.email, "AXValue", "old")
+    with pytest.raises(InterruptedInputError, match="went away"):
+        Typist(host).type(PID, host.window, f"{first}\ntwo", clear=True)
+    assert "two" not in board.keys
+
+
+def test_a_line_break_the_page_swallows_is_reported(page, board, host) -> None:  # noqa: F811
+    _rich(host, board)
+    host.set(host.email, "AXValue", "old")
+    key = board.post
+    board.post = lambda pid, event: None if event["code"] == 36 else key(pid, event)  # type: ignore[method-assign]
+    with pytest.raises(InterruptedInputError, match="line breaks did not"):
+        Typist(host).type(PID, host.window, "one\ntwo", clear=True)
+
+
+def test_a_field_that_takes_no_cursor_gets_no_click_in_its_middle(page, board, host, runtime) -> None:  # noqa: F811
+    x, y, width, height = host.email.box
+    link = Node("AXLink", box=(x + width / 2 - 20, y + 4, 40, height - 8), actions=("AXPress",), AXEnabled=True,
+                AXTitle="our site", AXParent=host.email)
+    page.kids.append(link)
+    put, middle = host.set, (int(x + width / 2), int(y + height / 2))
+    host.set = lambda node, name, value: None if name == "AXFocused" else put(node, name, value)
+    with pytest.raises(DeviceError, match="did not take the cursor"):
+        runtime.click(*middle)
+    host.set = put
+    link.values["AXParent"] = page  # the same place, but it lies over the field, as in a dialog
+    runtime.click(*middle)
     assert link.presses == 1

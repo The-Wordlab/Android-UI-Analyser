@@ -27,7 +27,7 @@ Rect = tuple[float, float, float, float]
 _T = TypeVar("_T")
 _QUARTZ_NAMES = (
     "CGEventCreateKeyboardEvent", "CGEventKeyboardSetUnicodeString", "CGEventPostToPid", "CGEventSetFlags",
-    "CGEventSourceSecondsSinceLastEventType", "CGWindowListCopyWindowInfo",
+    "CGEventSourceSecondsSinceLastEventType", "CGSessionCopyCurrentDictionary", "CGWindowListCopyWindowInfo",
     "kCGAnyInputEventType", "kCGEventFlagMaskCommand", "kCGEventFlagMaskShift",
     "kCGEventFlagsChanged", "kCGEventLeftMouseDown", "kCGEventSourceStateHIDSystemState", "kCGNullWindowID",
     "kCGWindowListExcludeDesktopElements", "kCGWindowListOptionOnScreenOnly",

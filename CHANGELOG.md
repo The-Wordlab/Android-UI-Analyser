@@ -97,6 +97,9 @@ notes, so you can check for a newer version — and read what changed — withou
 - macOS: the grey hint inside a rich text box, such as "Type a message", counts as an empty box. Before,
   some editors took no text or `clear` said that text was left.
 - macOS: typing and clearing aim at the text box itself, never at a link or another part in its middle.
+- macOS: typing several lines into a page stops when the cursor leaves the box, when a line break sent
+  the message, also after a line of only emoji, and says so when the page dropped the line breaks. AuA
+  also waits when the user is typing in that same browser window.
 - macOS: sliders, number boxes, dates, times and lists that a page draws itself work in a covered
   browser page. A date is typed part by part in the page's own order and read back. `type 5 into Crew`
   and `type 2027-03-04 into Leaves on` are enough.
