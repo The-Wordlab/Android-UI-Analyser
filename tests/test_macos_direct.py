@@ -556,6 +556,21 @@ def test_a_menu_command_returns_the_settled_screen_without_a_picture(engine, hos
     assert host.new.presses == 1
 
 
+def test_a_command_that_closes_its_window_says_so(engine, host) -> None:  # noqa: F811
+    engine.flow_run(yaml="name: demo\nsteps:\n  - open_link: notes\n  - window: ideas")
+
+    def close() -> None:
+        host.windows[PID].remove(host.other)
+        host.other.values["AXRole"] = None
+
+    host.new.then = close
+    result = engine.menu("File > New Note")
+    assert result.ok and result.observation is None and result.observation_error == "macos_no_window"
+    assert "has closed. Do not repeat the action." in result.note and "app window TITLE" in result.note
+    assert "may have run" not in result.note
+    assert host.new.presses == 1
+
+
 def test_steps_run_in_one_call_and_stop_where_one_fails(engine, host) -> None:
     steps = "\n".join([
         "name: demo", "steps:", "  - open_link: notes", "  - menu: File > New Note",

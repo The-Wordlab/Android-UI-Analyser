@@ -66,6 +66,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- When a Mac window closes after a command, the answer says that the window has closed and what to do
+  next. It used to say that the command "may have run".
 - A click into a Mac field never goes to a box or button over it, and lands beside a link in the field.
   It also works while a password field has the cursor.
 - When a Mac app comes forward by itself, the front goes back to the app the user is in now. Opening an

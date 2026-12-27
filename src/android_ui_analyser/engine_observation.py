@@ -18,7 +18,13 @@ from typing import TYPE_CHECKING, Any
 from . import read_budget
 from .config import PerfCfg
 from .engine_support import _hierarchy_fingerprint, _label, logger, proved_unchanged
-from .errors import AuaError, DeviceError, JobCancelledError, TargetClosedError
+from .errors import (
+    AuaError,
+    DeviceError,
+    JobCancelledError,
+    TargetClosedError,
+    WindowClosedError,
+)
 from .memory import _id_tail
 from .schema import ActionResult, AnalyzeResult, AppContext, Element, Source
 from .selectors import app_elements
@@ -1066,6 +1072,8 @@ def _observe(
                     f"Readback unavailable{why}. The action may have run. "
                     "Verify the current state before repeating it."
                 )
+                if isinstance(exc, WindowClosedError):
+                    result.note = f"{exc.message} Do not repeat the action. {exc.hint or ''}".strip()
     else:
         self._pre_action_sig = None
         if self.config.perf.prefetch:

@@ -112,6 +112,13 @@ class TargetClosedError(DeviceError):
     retry_safe = False
 
 
+class WindowClosedError(DeviceError):
+    """The window the agent was working in is gone, while its app may still run.
+
+    After an action this is a clear answer, not a failed read: there is nothing left to look at.
+    """
+
+
 class ScreenNotDrawnError(DeviceError):
     """The target is reachable but is not drawing, so there are no pixels to capture.
 

@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .. import read_budget
-from ..errors import DeviceError, InterruptedInputError, UsageError
+from ..errors import DeviceError, InterruptedInputError, UsageError, WindowClosedError
 from ..providers.base import ScreenImage
 from ..schema import AppContext, Bounds, Element, MatchMode
 from . import macos_scroll, macos_tree
@@ -594,7 +594,7 @@ class MacRuntime(TargetRuntime):
                 if self._window is None and self._held:
                     self._held = False  # A window AuA only kept to by itself, such as a dialog.
                 elif self._window is None:
-                    raise DeviceError(
+                    raise WindowClosedError(
                         "The window AuA was working in has closed.", code="macos_no_window",
                         hint="Choose another: `aua --platform macos app list`, then "
                         "`app window TITLE`, or open the address or file again.",
