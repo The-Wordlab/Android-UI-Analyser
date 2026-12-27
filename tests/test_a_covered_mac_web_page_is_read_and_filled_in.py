@@ -401,12 +401,12 @@ def test_a_number_goes_into_the_number_box_that_was_named(page, board, host, run
 def test_a_date_and_a_number_box_count_as_fields_when_text_is_typed_into_them() -> None:
     from types import SimpleNamespace
 
-    from android_ui_analyser.engine_quick import _is_field
+    from android_ui_analyser.engine_support import is_field
     from android_ui_analyser.screen_text import _kind
 
     kinds = [_kind({"type": name, "clickable": True}) for name in ("DateField", "TimeField", "Incrementor")]
     assert kinds == ["date", "time", "number"]
-    known = {name: _is_field(SimpleNamespace(type=name)) for name in ("DateField", "TimeField", "Incrementor", "Slider")}
+    known = {name: is_field(SimpleNamespace(type=name)) for name in ("DateField", "TimeField", "Incrementor", "Slider")}
     assert known == {"DateField": True, "TimeField": True, "Incrementor": True, "Slider": False}
 
 

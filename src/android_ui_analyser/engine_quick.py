@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .consequences import consequence, consequence_of_id
-from .engine_support import proved_unchanged
+from .engine_support import is_field, name_a_field, proved_unchanged
 from .errors import (
     AuaError,
     ElementNotFoundError,
@@ -192,7 +192,7 @@ def _key_is_safe(self: Engine, key: str) -> bool:
     if name not in _PRESSING and not ends and not deletes and not letter:
         return True
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
-    focused = [el for el in seen.elements if el.focused and _is_field(el)]
+    focused = [el for el in seen.elements if el.focused and is_field(el)]
     if letter:
         return bool(focused)
     if name in _PRESSING:
@@ -204,22 +204,13 @@ def _key_is_safe(self: Engine, key: str) -> bool:
     return bool(focused) and not any(el.type.casefold().endswith("textarea") for el in focused)
 
 
-_FIELD = re.compile(
-    r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$|^datefield$|^timefield$|^incrementor$"
-)
-
-
-def _is_field(el: Element) -> bool:
-    return bool(_FIELD.search(el.type.casefold()))
-
-
 def _field(self: Engine, name: str) -> dict[str, Any]:
     """The text field of that name. Its caption often carries the same words."""
     how = _named(name)
     if "element_id" in how:
         return how
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
-    every = [el for el in seen.elements if _is_field(el)]
+    every = [el for el in seen.elements if is_field(el)]
     fields: list[Element] = []
     if "text" in how["selector"]:
         # A field is known by its name first. What is typed in it is only its content.
@@ -239,7 +230,7 @@ def _field(self: Engine, name: str) -> dict[str, Any]:
 def _type_here(self: Engine, text: str) -> None:
     """Type into the field that has the focus, when there is exactly one."""
     seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
-    fields = [el for el in seen.elements if el.focused and not el.password and _is_field(el)]
+    fields = [el for el in seen.elements if el.focused and not el.password and is_field(el)]
     if len(fields) != 1:
         raise UsageError(
             "no single text field has the focus",
@@ -312,7 +303,7 @@ def _set(self: Engine, control: str, value: str, patience: float) -> None:
     if "element_id" not in how:
         # No field of that name is there. It is a slider, or it is still coming up.
         seen = _until_found(lambda: _look(self, control), patience)
-        if not _is_field(seen):
+        if not is_field(seen):
             if not self.platform.supports("ui.adjust") or not re.fullmatch(r"-?\d+(\.\d+)?", value):
                 raise UsageError(f"{control!r} takes no value", hint=f'Use "pick CHOICE in {control}".')
             with self._acting("adjust"):
@@ -490,6 +481,8 @@ def _run_plan(
             and not getattr(self.device, "read_was_cut", False)
         ):
             result.detail, result.hint = f"{said}, but nothing to read changed after the last {last.verb}", hint
+            if last.verb == "key":
+                name_a_field(result)
         return result
     failed = plan[done]
     left = "; ".join(str(step) for step in plan[done + 1:])

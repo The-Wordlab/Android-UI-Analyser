@@ -25,6 +25,7 @@ from .engine_support import (
     _is_resource_id_lookup,
     detail_tokens,
     logger,
+    name_a_field,
 )
 from .errors import (
     AuaError,
@@ -2698,10 +2699,10 @@ def key(
     ):
         ran = _input_runtime(self).press(candidate)
     self._record_action_safe(step)
-    return self._observe(
+    return name_a_field(self._observe(
         ActionResult(ok=True, action="key", detail=ran or candidate), observe, with_image,
         defer_until=defer, unchanged_hint=self.platform.unanswered_command_hint(name),
-    )
+    ))
 
 
 def menu_find(self: Engine, words: str) -> dict[str, Any]:

@@ -7,6 +7,7 @@ reads. Nothing here touches a device; nothing here may import ``engine`` or an `
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -15,7 +16,7 @@ from .errors import UsageError
 from .http_match import parse_http_spec
 
 if TYPE_CHECKING:
-    from .schema import Element
+    from .schema import ActionResult, Element
 
 logger = logging.getLogger("android_ui_analyser.engine")
 
@@ -23,6 +24,31 @@ logger = logging.getLogger("android_ui_analyser.engine")
 def proved_unchanged(change: dict[str, Any] | None) -> bool:
     """Whether a screen from before the action was there to compare, and is the same now."""
     return bool(change and change.get("changed") is False and change.get("node_count_before") is not None)
+
+
+_FIELD = re.compile(
+    r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$|^datefield$|^timefield$|^incrementor$"
+)
+
+
+def is_field(el: Element) -> bool:
+    return bool(_FIELD.search(el.type.casefold()))
+
+
+def name_a_field(result: ActionResult) -> ActionResult:
+    """A shortcut that did nothing: name a text field to tap first, when none has the cursor."""
+    if result.hint and result.observation is not None:
+        fields = [el for el in result.observation.elements if is_field(el)]
+        free = [
+            el for el in fields
+            if el.enabled and not el.password and not el.pointer_blocked and el.source != "ocr"
+        ]
+        if free and not any(el.focused for el in fields):
+            result.hint += (
+                " No text field has the cursor here, and some apps then ignore shortcuts. "
+                f"`tap-and-analyze {free[0].published_id}` puts it in one."
+            )
+    return result
 
 
 def _hierarchy_fingerprint(elements: Iterable[Element], *, whole: bool = False) -> tuple[str, ...]:

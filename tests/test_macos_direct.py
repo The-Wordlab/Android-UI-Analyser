@@ -1469,6 +1469,20 @@ def test_a_command_that_changed_nothing_says_so_and_keeps_its_name(engine, host)
     assert host.new.presses == 4  # each call sent it once
 
 
+def test_a_shortcut_that_did_nothing_names_a_field_to_tap_first(engine, host) -> None:
+    email = next(el for el in engine.analyze().elements if "Email" in (el.text, el.content_desc))
+    assert not email.focused
+    for quiet in (engine.key("cmd+n"), engine.do_steps(["key cmd+n"])):
+        assert f"`tap-and-analyze {email.published_id}`" in quiet.hint
+    assert "No text field has the cursor" not in engine.menu("File > New Note").hint
+    host.email.values["AXFocused"] = True
+    engine.analyze()
+    assert "No text field has the cursor" not in engine.key("cmd+n").hint
+    host.email.values.update(AXFocused=False, AXEnabled=False)
+    engine.analyze()
+    assert "No text field has the cursor" not in engine.key("cmd+n").hint
+
+
 @pytest.mark.parametrize("change", ["adds", "removes", "moves the cursor"])
 def test_a_command_that_changed_something_has_nothing_to_explain(engine, host, change) -> None:
     def then() -> None:

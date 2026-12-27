@@ -66,6 +66,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- When a Mac shortcut changes nothing and no text field has the cursor, the hint now names a field to
+  tap first.
 - When a Mac window closes after a command, the answer says that the window has closed and what to do
   next. It used to say that the command "may have run".
 - A click into a Mac field never goes to a box or button over it, and lands beside a link in the field.
