@@ -83,6 +83,12 @@ def _input_runtime(self: Engine) -> TargetRuntime:
     return self.platform.runtime_capability("ui.input", self.device)
 
 
+def _click_field(self: Engine, x: int, y: int) -> None:
+    """Click a text field. A runtime with ``click_field`` never presses what lies over it."""
+    runtime = _input_runtime(self)
+    getattr(runtime, "click_field", runtime.click)(x, y)
+
+
 def _drag_runtime(self: Engine) -> TargetRuntime:
     return self.platform.runtime_capability("device.drag", self.device)
 
@@ -1994,7 +2000,7 @@ def clear(
     step = self._step("clear", el)
     with self._acting(_action_mark("clear", el)):
         runtime = _input_runtime(self)
-        runtime.click(cx, cy)
+        _click_field(self, cx, cy)
         runtime.clear_text()
     self._record_action_safe(step)
     return self._observe(ActionResult(ok=True, action="clear", id=_published_id(el)), observe, with_image)
@@ -2882,7 +2888,7 @@ def erase(
     with self._acting():
         if el is not None:
             cx, cy = el.center
-            _input_runtime(self).click(cx, cy)
+            _click_field(self, cx, cy)
         if chars is None or chars <= 0:
             _input_runtime(self).clear_text()
         else:

@@ -134,6 +134,11 @@ class MacHost(Accessibility):
         """
         self.ax.AXUIElementCopyElementAtPosition(self.application(pid), *point, None)
 
+    def at(self, pid: int, point: tuple[float, float]) -> Any:
+        """What the app itself says is on top at a point, or None when it does not say."""
+        error, found = self.ax.AXUIElementCopyElementAtPosition(self.application(pid), *point, None)
+        return None if error else found
+
     def perform(self, element: Any, action: str) -> int:
         """The Accessibility error code: 0 when the app confirmed the action."""
         return int(self.ax.AXUIElementPerformAction(element, action))

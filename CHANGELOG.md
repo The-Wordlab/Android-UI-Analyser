@@ -66,6 +66,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A tap on a word that AuA only sees in the picture no longer presses a Mac control hidden under it.
+  AuA asks the app what is on top there, and clicks that spot when the app names something else.
+- Typing into a Mac field that lies under another control no longer presses that control. AuA refuses
+  and says why.
+- A Mac shortcut that is in no menu, such as cmd+f in some chat apps, now reaches the app. It comes to
+  the front for a moment, and the answer says so.
 - The time limit for reading text from a picture is now real. A slow first start of the reader could
   hold a command for 25 seconds or more, only to say that a word is not there.
 - A Mac app that comes forward by itself after a menu command gives the front back.

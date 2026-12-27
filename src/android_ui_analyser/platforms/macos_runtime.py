@@ -209,6 +209,14 @@ def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WAT
             host.activate(front)
 
 
+def _under_another() -> UsageError:
+    return UsageError(
+        "The middle of this control lies under another one, so a click would press that one.",
+        code="unsafe_action_target",
+        hint="Nothing was pressed. Finish or close what lies over it first.",
+    )
+
+
 def _exists(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -919,14 +927,25 @@ class MacRuntime(TargetRuntime):
 
     def _inside(self, observed: _Observation, node: dict[str, Any], holder: dict[str, Any]) -> bool:
         """Whether one control is a part of the other, and not something that lies over it."""
-        host, read = self._host(), observed.direct
+        read = observed.direct
         assert read is not None
-        wanted, look = read.refs[str(holder["id"])], read.refs[str(node["id"])]
+        return self._within(read.refs[str(node["id"])], read.refs[str(holder["id"])])
+
+    def _within(self, look: Any, holder: Any) -> bool:
+        host = self._host()
         for _ in range(30):
-            if look is None or host.same(look, wanted):
+            if look is None or host.same(look, holder):
                 return look is not None
             look = host.get(look, "AXParent")
         return False
+
+    def _hidden_at(self, observed: _Observation, node: dict[str, Any], x: int, y: int) -> bool:
+        """Whether the app says that something apart from ``node`` lies on top at this point."""
+        read = observed.direct
+        assert read is not None
+        top = self._host().at(read.pid, observed.geometry.to_native((x, y)))
+        ref = read.refs[str(node["id"])]
+        return top is not None and not self._within(top, ref) and not self._within(ref, top)
 
     def _window_point(self, observed: _Observation, x: int, y: int) -> str:
         native_x, native_y = observed.geometry.to_native((x, y))
@@ -989,6 +1008,10 @@ class MacRuntime(TargetRuntime):
             return x, y
         observed = self._input_frame(button=True)
         node = self._resolved(observed, element)
+        if node.get("ax_role") in FIELD_ROLES and macos_scroll.covered(
+            observed.geometry.to_native((x, y)), node, observed.elements
+        ):
+            raise _under_another()  # a field is clicked, and that lands on what lies over it
         self._check_prompt_button(observed, node)
         self._send(observed, "click", "--on", str(node["id"]))
         return x, y
@@ -1215,6 +1238,10 @@ class MacRuntime(TargetRuntime):
                 at is None or self._inside(current, at, field) or self._inside(current, field, at)
             ):
                 node = field
+            elif field is not None and self._aimed_at is not None:
+                raise _under_another()
+            elif at is not None and self._hidden_at(current, at, x, y):
+                node = at = None  # what is seen there is not in the app's own list, so use the mouse
             if node is not None and self._press_direct(current, node):
                 return
             if node is not at:
@@ -1238,6 +1265,13 @@ class MacRuntime(TargetRuntime):
     def click(self, x: int, y: int) -> None:
         self._clicked_at = self._current().geometry.to_native((x, y))
         self._click(x, y)
+
+    def click_field(self, x: int, y: int) -> None:
+        self._aimed_at = self._current().geometry.to_native((x, y))
+        try:
+            self.click(x, y)
+        finally:
+            self._aimed_at = None
 
     def click_once(self, x: int, y: int) -> None:
         self._click(x, y)
@@ -1845,8 +1879,7 @@ class MacRuntime(TargetRuntime):
                 item = self._menu_item(command, key)
                 if item is not None:
                     return self._run_item(item, allow_destructive=False)
-        self._press_key(key_chord(key))
-        return None
+        return self._press_key(key_chord(key))
 
     def _page_window(self, box: Bounds) -> tuple[MacHost, int, Any] | None:
         """The window whose web page is the container at *box*, when it is one."""
@@ -1939,7 +1972,7 @@ class MacRuntime(TargetRuntime):
             code="input_not_sent", hint="No key was sent. Tap a button of the page instead.",
         )
 
-    def _press_key(self, chord: str) -> None:
+    def _press_key(self, chord: str) -> str | None:
         if "+" in chord:
             held, key = split_chord(chord)
             if "cmd" in held and key in {"q", "delete", "forward delete", "return"}:
@@ -1951,15 +1984,18 @@ class MacRuntime(TargetRuntime):
         self._expect_windows()
         hands = self._hands() if plain_key(chord) else None
         if hands is not None and self._press_in_page(hands, chord):
-            return
+            return None
         if hands is not None and hands[0].press(hands[1], hands[2], chord):
-            return
+            return None
+        seconds = self._press_shortcut(chord)
+        if seconds is not None:
+            return chord + self._front_note(seconds)
         attempts = _KEY_ATTEMPTS if chord in NAVIGATION_KEYS else 1
         for left in reversed(range(attempts)):
             observed = self._input_frame()
             try:
                 self._send(observed, "press", chord)
-                return
+                return None
             except InterruptedInputError:
                 # The key may have arrived. A second one would move twice.
                 raise
@@ -1967,7 +2003,7 @@ class MacRuntime(TargetRuntime):
                 if exc.code == FOCUS_OUTSIDE and chord in NAVIGATION_KEYS:
                     refusal = self._key_to_list(observed, chord)
                     if refusal is None:
-                        return
+                        return None
                     exc.hint = f"No key was sent: {refusal}."
                 if exc.code != FOCUS_CHANGED or not left:
                     raise
@@ -1975,6 +2011,33 @@ class MacRuntime(TargetRuntime):
                 if self._input_frame().focus_role in macos_scroll.VALUE_ROLES:
                     raise
                 logger.info("focus changed before %s was sent; trying again", chord)
+        return None
+
+    def _press_shortcut(self, chord: str) -> float | None:
+        """A shortcut that is in no menu. Only an app in front listens to those."""
+        held, _, key = chord.rpartition("+")
+        host = self._maybe_host()
+        if (
+            host is None or key in NAVIGATION_KEYS | {"up", "down", "left", "right"}
+            or not {"cmd", "ctrl"} & set(held.split("+"))
+        ):
+            return None
+        observed = self._current()
+        read = observed.direct
+        if read is None or observed.sheet or observed.prompt is not None or host.front() == read.pid:
+            return None
+        frame = self._input_frame()  # read first, so that the app is in front only for the key
+        with host.in_front(read.pid, read.window) as front:
+            focused = host.get(host.application(read.pid), "AXFocusedWindow")
+            if not front.ready or not host.same(focused, read.window):
+                raise DeviceError(
+                    "The app did not come to the front, and it takes this shortcut nowhere else.",
+                    code="input_not_sent", hint="No key was sent. Tap the button for it instead.",
+                )
+            front.leave_to_user()
+            self._send(frame, "press", chord)
+            time.sleep(0.05)
+        return front.seconds
 
     def _menu_item(self, command: str | None, key: str) -> MenuItem | None:
         observed = self._current()

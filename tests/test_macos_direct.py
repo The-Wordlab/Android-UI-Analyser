@@ -152,6 +152,11 @@ class FakeHost(MacHost):
             report()
         self.late.clear()
 
+    on_top: Any = None
+
+    def at(self, pid: int, point: tuple[float, float]) -> Any:
+        return self.on_top
+
     def perform(self, node: Node, action: str) -> int:
         if action == "AXPress":
             node.presses += 1
@@ -820,6 +825,34 @@ def test_an_app_that_comes_forward_late_gives_the_front_back(host, monkeypatch, 
     host.front_pid, host.clicked = PID, clicked
     macos_runtime._keep_front(host, USER_APP, PID, 0.1)
     assert host.front_pid == front
+
+
+def test_a_field_under_a_button_is_not_pressed_through_it(engine, host, mac) -> None:  # noqa: F811
+    join = Node("AXButton", box=(80, 105, 80, 14), AXTitle="Join", actions=("AXPress",), AXEnabled=True)
+    host.window.kids.append(join)
+    with pytest.raises(UsageError) as refused:
+        engine.input_text(text="hello", selector={"text": "Email"})
+    assert "lies under another" in str(refused.value)
+    with pytest.raises(UsageError, match="lies under another"):
+        engine.clear(selector={"text": "Email"})
+    assert join.presses == 0 and not mac.argv_of("peekaboo", "click") and host.email.values["AXValue"] == "a@b.test"
+
+
+def test_what_lies_under_a_seen_word_is_not_pressed(runtime, host, monkeypatch) -> None:
+    clicks = []
+    monkeypatch.setattr(runtime._tools, "mouse_click", lambda **sent: clicks.append(sent["screen"]))
+    host.on_top = Node("AXGroup", box=(10, 10, 300, 200))  # a box that keeps its own button to itself
+    runtime.click(60, 35)
+    assert host.go.presses == 0 and clicks == [(60, 35)]
+    host.on_top = host.go
+    runtime.click(60, 35)
+    assert host.go.presses == 1 and len(clicks) == 1
+
+
+def test_a_shortcut_in_no_menu_gets_the_front_for_a_moment(runtime, host, mac) -> None:  # noqa: F811
+    said = runtime.press("cmd+f")
+    assert host.log == [f"front {PID}", f"front {USER_APP}"] and len(mac.argv_of("peekaboo", "press")) == 1
+    assert "gave the front back" in said
 
 
 def test_a_menu_command_gives_the_front_back(runtime, host, monkeypatch) -> None:
