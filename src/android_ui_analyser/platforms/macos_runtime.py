@@ -1006,6 +1006,10 @@ class MacRuntime(TargetRuntime):
             observed, self._resolved(observed, element)
         ):
             return x, y
+        if observed.direct is not None:
+            seen = self._gesture_frame() if observed.prompt is None else observed
+            if self._cursor_by_mouse(seen, self._resolved(seen, element)):
+                return x, y
         observed = self._input_frame(button=True)
         node = self._resolved(observed, element)
         if node.get("ax_role") in FIELD_ROLES and macos_scroll.covered(
@@ -1015,6 +1019,30 @@ class MacRuntime(TargetRuntime):
         self._check_prompt_button(observed, node)
         self._send(observed, "click", "--on", str(node["id"]))
         return x, y
+
+    def _cursor_by_mouse(self, observed: _Observation, node: dict[str, Any]) -> bool:
+        """Click into a field that took no cursor when asked, as Qt's do. False when it is no such field."""
+        rect = macos_tree.native_rect(node)
+        if (
+            observed.direct is None or observed.prompt is not None or rect is None
+            or node.get("ax_role") not in FIELD_ROLES
+        ):
+            return False
+        host, ref = self._host(), observed.direct.refs[str(node["id"])]
+        if in_page(host, ref):
+            return False
+        middle = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
+        if macos_scroll.covered(middle, node, observed.elements):
+            raise _under_another()
+        x, y = observed.geometry.to_canonical(middle)
+        if not self._mouse(observed, round(x), round(y), 1):
+            return False
+        if until(lambda: host.get(ref, "AXFocused"), 1.0):
+            return True
+        raise InterruptedInputError(
+            "The field was clicked, but the app did not say that the cursor is in it.",
+            hint="Check the current window before continuing. Do not repeat the action.",
+        )
 
     @staticmethod
     def _resolved(observed: _Observation, element: Element) -> dict[str, Any]:

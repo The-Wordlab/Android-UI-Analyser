@@ -851,6 +851,28 @@ def test_what_lies_under_a_seen_word_is_not_pressed(runtime, host, monkeypatch) 
     assert host.go.presses == 1 and len(clicks) == 1
 
 
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_field_that_takes_no_cursor_when_asked_is_clicked(runtime, host, tmp_path, mac, monkeypatch, answers) -> None:  # noqa: F811
+    change, clicks = host.set, []
+    monkeypatch.setattr(host, "set", lambda node, name, value: (
+        None if node is host.email and name == "AXFocused" else change(node, name, value)
+    ))
+
+    def click(**how: Any) -> None:
+        clicks.append(how["screen"])
+        if answers:
+            host.email.values["AXFocused"] = True
+
+    monkeypatch.setattr(runtime._tools, "mouse_click", click)
+    email = next(el for el in _elements(runtime, tmp_path, mac) if el.bounds == (20, 100, 220, 124))
+    if answers:
+        runtime.click_element(email, *email.center)
+    else:
+        with pytest.raises(InterruptedInputError):
+            runtime.click_element(email, *email.center)
+    assert clicks == [(120, 112)] and mac.argv_of("peekaboo", "click") == []  # one click, never a second
+
+
 def test_a_step_waits_for_what_lies_over_its_field_to_close(engine, host, monkeypatch) -> None:
     from android_ui_analyser import engine_quick
 
