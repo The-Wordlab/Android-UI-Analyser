@@ -66,6 +66,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- After a tap on a word that AuA only sees in the picture of a Mac app, the answer no longer lists every
+  control as new when nothing changed.
+- `aua do` waits a moment when something still lies over the field it needs.
 - A tap on a word that AuA only sees in the picture no longer presses a Mac control hidden under it.
   AuA asks the app what is on top there, and clicks that spot when the app names something else.
 - Typing into a Mac field that lies under another control no longer presses that control. AuA refuses

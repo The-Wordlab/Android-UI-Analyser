@@ -91,6 +91,7 @@ from .schema import (
     AppContext,
     Element,
     ElementId,
+    ScreenSource,
     ShellResult,
 )
 
@@ -224,6 +225,7 @@ class Engine:
         # ``_await_post_action_ready`` so observe does not return a mid-transition tree.
         self._pre_action_sig: tuple[float, ...] | None = None
         self._pre_action_tree_fp: tuple[str, ...] | None = None
+        self._tree_behind_picture: AnalyzeResult | None = None
         # Pre-action screen shape for the change summary, and the last activity we managed to
         # read. The activity is chained across observations rather than sampled before each
         # action, so a sequence of actions gets its before/after comparison at no extra cost.
@@ -1036,6 +1038,7 @@ class Engine:
         self._pre_action_sig = None
         self._pre_action_tree_fp = None
         self._pre_action_state = None
+        self._tree_behind_picture = None
         self._action_observation_baseline = None
         self._screen_moved = None
         self._last_mem_fp = None
@@ -2341,6 +2344,12 @@ class Engine:
                 self._pre_action_sig = imaging.frame_signature(self._screenshot(max_reuse_ms=40.0))
         # Settle and change reporting must start from the same cached frame.
         cached = self._read_cache()
+        tree, self._tree_behind_picture = self._tree_behind_picture, None
+        if (
+            cached and tree is not None and tree.elements
+            and cached.screen.source is ScreenSource.vision and self.platform.settles_by_tree()
+        ):
+            cached = tree
         if cached:
             self._pre_action_tree_fp = self._tree_fingerprint(cached)
         else:

@@ -868,6 +868,17 @@ def test_a_step_waits_for_what_lies_over_its_field_to_close(engine, host, monkey
     assert waits and join.presses == 0
 
 
+def test_a_word_from_the_picture_is_not_reported_as_gone(engine, host, monkeypatch) -> None:
+    from android_ui_analyser.schema import Element, Source
+
+    seen = Element(id=0, type="Text", text="Join", bounds=(300, 200, 340, 220), center=(320, 210), source=Source.ocr)
+    monkeypatch.setattr(engine, "_run_vision", lambda *_a, **_k: ([seen], ["ocr"], None))
+    monkeypatch.setattr(engine.device._tools, "mouse_click", lambda **_sent: None)
+    result = engine.tap(selector={"text": "Join"})
+    diff = result.observation.meta.element_diff
+    assert result.ok and not diff["added"] and not diff["removed"], diff
+
+
 def test_a_shortcut_in_no_menu_gets_the_front_for_a_moment(runtime, host, mac) -> None:  # noqa: F811
     said = runtime.press("cmd+f")
     assert host.log == [f"front {PID}", f"front {USER_APP}"] and len(mac.argv_of("peekaboo", "press")) == 1
