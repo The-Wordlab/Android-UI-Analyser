@@ -107,3 +107,10 @@ def test_the_measured_landing_screen_keeps_no_noise():
     out = drop_ocr_noise(drop_redundant_ocr(screen))
     assert _ocr_texts(out) == []
     assert [el.id for el in out] == [1, 3, 4]
+
+
+def test_the_round_buttons_of_a_mac_window_are_not_an_element():
+    buttons = _node(60, "o00", [16, 14, 68, 30], source="ocr")
+    score = _node(61, "000", [16, 14, 68, 30], source="ocr")
+    elsewhere = _node(62, "o00", [300, 400, 360, 420], source="ocr")
+    assert _ocr_texts(drop_ocr_noise([buttons, score, elsewhere])) == ["000", "o00"]

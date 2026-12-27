@@ -597,12 +597,14 @@ def drop_redundant_ocr(elements: Sequence[Element]) -> list[Element]:
 
 
 _CHROME_WINDOWS = frozenset({"system", "ime", "overlay"})
+# The three round buttons in the top left corner of a Mac window, as OCR reads them.
+_WINDOW_BUTTONS = re.compile(r"(?!000$)[oO0●•]{3}")
 
 
 def drop_ocr_noise(elements: Sequence[Element]) -> list[Element]:
     """*elements* without OCR readings that cannot be text the app shows.
 
-    Two kinds, both measured on one real session of 16 observations:
+    Three kinds, the first two measured on one real session of 16 observations:
 
     * **One recognised glyph.** OCR reads an icon as the character it most resembles: a
       logo as "2", an add button as "+", a chevron as ">". Every landing screen carried two
@@ -613,6 +615,7 @@ def drop_ocr_noise(elements: Sequence[Element]) -> list[Element]:
       ("ASDFGH"). The tree already describes those windows and they are never the app's
       text, so a reading whose centre lies inside a ``system``/``ime``/``overlay`` node is
       dropped.
+    * **The round buttons of a Mac window**, read as "o00" in its top left corner.
 
     Everything else stays. OCR runs precisely for text the tree cannot see, and a reading in
     app territory that matches no node is the case it exists for.
@@ -629,6 +632,8 @@ def drop_ocr_noise(elements: Sequence[Element]) -> list[Element]:
         if _word_len(el.text or "") < 2:
             return True
         cx, cy = el.center
+        if cx < 100 and cy < 60 and _WINDOW_BUTTONS.fullmatch((el.text or "").strip()):
+            return True
         return any(
             c.bounds[0] <= cx <= c.bounds[2] and c.bounds[1] <= cy <= c.bounds[3] for c in chrome
         )

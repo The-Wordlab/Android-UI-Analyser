@@ -66,6 +66,7 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The three round buttons of a Mac window are no longer listed as the text "o00".
 - A tap on a text field works in Mac apps that do not take the cursor when asked, such as Qt apps.
   AuA clicks the field itself and checks that the cursor is there.
 - The first shortcut or menu command in a Mac app also says so when nothing changed.
