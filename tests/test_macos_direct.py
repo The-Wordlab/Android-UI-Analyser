@@ -822,6 +822,16 @@ def test_an_app_that_comes_forward_late_gives_the_front_back(host, monkeypatch, 
     assert host.front_pid == front
 
 
+def test_a_menu_command_gives_the_front_back(runtime, host, monkeypatch) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    watched: list[tuple[int, int]] = []
+    monkeypatch.setattr(macos_runtime, "_keep_front", lambda _host, front, pid: watched.append((front, pid)))
+    host.front_pid = USER_APP
+    runtime.run_menu("File > New Note")
+    assert macos_host_until(lambda: watched == [(USER_APP, PID)], 2)
+
+
 def test_mcp_answers_in_plain_text_and_does_several_steps(engine, host) -> None:
     async def talk() -> list[str]:
         async with create_connected_server_and_client_session(build_server(engine)) as client:

@@ -2033,7 +2033,9 @@ class MacRuntime(TargetRuntime):
         window = observed.direct.window if observed.direct is not None else None
         self._acted()
         self._expect_windows()
+        front = self._host().front()
         seconds = self._menu_bar().press(item, window)
+        self._watch_front(front)
         note = item.name + (f" ({item.key})" if item.key else "")
         return note + self._front_note(seconds)
 
@@ -2319,6 +2321,17 @@ class MacRuntime(TargetRuntime):
             return
         if until(lambda: host.front() == pid, 0.3) and not host.switched():
             host.activate(front)
+        self._watch_front(front)
+
+    def _watch_front(self, front: int | None) -> None:
+        """Return the front later too, without holding up the command."""
+        host = self._host()
+        try:
+            pid = self._pid(self._target_app())
+        except DeviceError:
+            return
+        if front is None or front == pid:
+            return
         # Browsers can come forward a second or two after they opened. Whoever types then would
         # be typing into the wrong app, so keep watching while the command goes on.
         threading.Thread(

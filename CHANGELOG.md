@@ -66,6 +66,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The time limit for reading text from a picture is now real. A slow first start of the reader could
+  hold a command for 25 seconds or more, only to say that a word is not there.
+- A Mac app that comes forward by itself after a menu command gives the front back.
 - An MCP or daemon agent gets the Mac again after another agent used it and gave it back. It had kept
   answering `device_leased` with nobody holding the Mac.
 - `aua do "key e"` outside a text field needs `--allow-destructive`, because one letter can delete or

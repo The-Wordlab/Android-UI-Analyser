@@ -7,6 +7,9 @@ config only, with zero engine/CLI changes).
 
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 
 from android_ui_analyser.errors import ExitCode, ProviderError
@@ -58,6 +61,28 @@ def test_all_empty_returns_empty_not_error() -> None:
     # A genuinely empty screen must not raise — a clean-but-empty result is returned.
     result, _ = run_chain(make_chain("ocr", [StubOcr(result=[]), StubOcr(result=[])]), _op)
     assert result == []
+
+
+def test_the_time_limit_does_not_wait_for_a_slow_provider() -> None:
+    let_go = threading.Event()
+    calls = []
+
+    def op(provider):
+        if provider is slow:
+            calls.append(1)
+            let_go.wait(20)
+        return provider.recognize(IMG)
+
+    slow, ok = StubOcr(result=OK), StubOcr(result=OK)
+    chain = make_chain("ocr", [slow, ok])
+    try:
+        for _ in range(2):
+            began = time.monotonic()
+            run_chain(chain, op, timeout_s=0.1)
+            assert time.monotonic() - began < 5
+        assert ok.calls == 2 and calls == [1]  # not asked again while still busy
+    finally:
+        let_go.set()
 
 
 def test_all_unavailable_raises() -> None:

@@ -22,7 +22,7 @@ import logging
 import pkgutil
 import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -220,6 +220,37 @@ def _default_is_empty(result: Any) -> bool:
     return False
 
 
+_late: dict[int, threading.Thread] = {}
+
+
+def _within(provider: Provider, op: Callable[[Provider], T], timeout_s: float) -> T:
+    """Run ``op`` for at most ``timeout_s``. A late one is left behind, never waited for.
+
+    A pool would join its thread on the way out, and again when the process ends.
+    """
+    late = _late.get(id(provider))
+    if late is not None and late.is_alive():
+        raise RuntimeError("still busy with an earlier picture")
+    answer: Future[T] = Future()
+
+    def work() -> None:
+        try:
+            answer.set_result(op(provider))
+        except BaseException as exc:
+            answer.set_exception(exc)
+
+    thread = threading.Thread(target=work, name=f"aua-{provider.name}", daemon=True)
+    thread.start()
+    try:
+        result = answer.result(timeout=timeout_s)
+    except FuturesTimeout:
+        if not answer.done():
+            _late[id(provider)] = thread
+        raise
+    _late.pop(id(provider), None)
+    return result
+
+
 def run_chain(
     chain: ChainSpec,
     op: Callable[[Provider], T],
@@ -245,11 +276,7 @@ def run_chain(
             logger.info("skip %s provider %s: %s", chain.kind, provider.name, avail.reason)
             continue
         try:
-            if timeout_s is not None:
-                with ThreadPoolExecutor(max_workers=1) as pool:
-                    result = pool.submit(op, provider).result(timeout=timeout_s)
-            else:
-                result = op(provider)
+            result = _within(provider, op, timeout_s) if timeout_s is not None else op(provider)
         except FuturesTimeout:
             attempts.append((provider.name, f"timeout after {timeout_s}s"))
             logger.warning("%s provider %s timed out", chain.kind, provider.name)
