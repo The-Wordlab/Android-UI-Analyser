@@ -23,6 +23,7 @@ from .engine_support import (
     _SYSTEM_BAR_BAND,
     _ActionSite,
     _is_resource_id_lookup,
+    cursor_arrived,
     detail_tokens,
     logger,
     name_a_field,
@@ -1171,7 +1172,7 @@ def _tap_once(
         else:
             _input_runtime(self).click(cx, cy)
     self._record_action_safe(step)
-    return self._observe(
+    return cursor_arrived(self._observe(
         ActionResult(
             ok=True, action="tap", id=_published_id(el), target=[cx, cy], acting=acting
         ),
@@ -1179,7 +1180,7 @@ def _tap_once(
         with_image,
         defer_until=defer,
         unchanged_hint=self.platform.ignored_tap_hint(mouse=mouse),
-    )
+    ), el)
 
 
 def tap_point(

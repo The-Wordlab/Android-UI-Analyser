@@ -473,7 +473,16 @@ def _run_plan(
         )
         last, hint = plan[-1], None
         if last.verb == "tap":
-            hint = self.platform.ignored_tap_hint(mouse=False)
+            seen = result.observation.elements if result.observation is not None else []
+            if not any(
+                el.focused and is_field(el)
+                and (
+                    last.what.casefold() in {(el.text or "").casefold(), (el.content_desc or "").casefold()}
+                    or (last.what.startswith("el:") and el.published_id.startswith(last.what))
+                )
+                for el in seen
+            ):
+                hint = self.platform.ignored_tap_hint(mouse=False)
         elif last.verb in {"key", "menu"}:
             hint = self.platform.unanswered_command_hint(last.what)
         if (

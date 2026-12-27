@@ -51,6 +51,15 @@ def name_a_field(result: ActionResult) -> ActionResult:
     return result
 
 
+def cursor_arrived(result: ActionResult, tapped: Element) -> ActionResult:
+    """A tap on a text field changes no words. The cursor in it is what the tap was for."""
+    if result.detail == "no-change" and is_field(tapped) and result.observation is not None and any(
+        el.focused and is_field(el) and el.bounds == tapped.bounds for el in result.observation.elements
+    ):
+        result.detail, result.hint = "the cursor is in this field", None
+    return result
+
+
 def _hierarchy_fingerprint(elements: Iterable[Element], *, whole: bool = False) -> tuple[str, ...]:
     """Compare app labels, IDs and selections on both sides of an action.
 

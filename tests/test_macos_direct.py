@@ -1483,6 +1483,22 @@ def test_a_shortcut_that_did_nothing_names_a_field_to_tap_first(engine, host) ->
     assert "No text field has the cursor" not in engine.key("cmd+n").hint
 
 
+def test_a_tap_that_puts_the_cursor_in_a_field_is_not_called_ignored(engine, host) -> None:
+    def email() -> Any:
+        return next(el for el in engine.analyze().elements if "Email" in (el.text, el.content_desc))
+
+    tapped = engine.tap(email().published_id)
+    assert email().focused
+    assert tapped.detail == "the cursor is in this field" and tapped.hint is None
+    for name in ("Email", email().published_id):
+        engine.analyze()
+        again = engine.do_steps([f"tap {name}"])
+        assert again.ok and again.hint is None and again.detail == "1 of 1 steps done"
+    host.go.then = None
+    engine.analyze()
+    assert "nothing to read changed" in engine.do_steps(["tap Continue"]).detail  # a cursor elsewhere proves nothing
+
+
 @pytest.mark.parametrize("change", ["adds", "removes", "moves the cursor"])
 def test_a_command_that_changed_something_has_nothing_to_explain(engine, host, change) -> None:
     def then() -> None:

@@ -66,6 +66,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A tap that puts the cursor in a text field now says so. It used to say `no-change` and suggest a
+  mouse click when no words on the screen changed.
 - When a Mac shortcut changes nothing and no text field has the cursor, the hint now names a field to
   tap first.
 - When a Mac window closes after a command, the answer says that the window has closed and what to do
