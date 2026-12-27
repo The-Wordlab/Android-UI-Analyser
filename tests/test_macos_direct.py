@@ -460,7 +460,8 @@ def test_places_open_without_taking_the_front(runtime, host, mac, tmp_path, monk
     (folder / "plan.txt").write_text("x")
     assert runtime.open_link(str(folder)).detail == "Projects in Finder"
     assert runtime._window is host.finder_window
-    assert runtime.open_link(str(folder / "plan.txt")).detail == "Projects in Finder, at plan.txt"
+    shown = runtime.open_link(str(folder / "plan.txt")).detail
+    assert shown.startswith("Projects in Finder, at plan.txt. The file is shown, not opened.")
     monkeypatch.setattr(macos_apps, "_panes", lambda: {"displays": "x-apple.systempreferences:d"})
     settings = runtime.open_link("settings:displays")
     assert settings.user_only and settings.observe is False and "neither reads nor changes" in settings.detail
@@ -1447,3 +1448,62 @@ def test_steps_do_not_look_again_before_each_one(engine, host, monkeypatch) -> N
     engine.analyze()
     assert engine.do_steps(["key cmd+n", "key cmd+n", "key cmd+n"]).ok
     assert len(looks) <= 1
+
+
+def test_a_file_opens_in_the_app_the_caller_names(engine, host, mac, monkeypatch, tmp_path) -> None:  # noqa: F811
+    plan = tmp_path / "my plan.txt"
+    plan.write_text("x")
+    fresh = Node("AXWindow", Node("AXStaticText", box=(1, 1, 9, 9), AXValue="Row out"), box=(0, 0, 90, 90),
+                 AXTitle="other", AXDocument=plan.as_uri())
+
+    def opens(*arguments: str) -> None:
+        assert arguments == ("-g", "-a", "/Applications/Notes.app", str(plan))
+        host.windows[PID].append(fresh)  # behind the document that was already there
+        host.front_pid = PID
+
+    monkeypatch.setattr(type(engine.device), "_open", lambda self, *arguments: opens(*arguments))
+    done = engine.do_steps([f"open {plan} in notes"])
+    assert done.ok, done.detail
+    assert any(el.text == "Row out" for el in done.observation.elements)
+    assert host.front_pid == USER_APP
+
+
+def test_a_file_that_does_not_show_up_is_said_and_not_opened_twice(runtime, host, mac, tmp_path, monkeypatch) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_runtime
+
+    monkeypatch.setattr(macos_runtime, "_DOCUMENT_S", 0.01)
+    plan = tmp_path / "plan.txt"
+    plan.write_text("x")
+    with pytest.raises(DeviceError, match="no window of it names that file") as caught:
+        runtime.open_link_in(str(plan), "notes")
+    assert "Do not open it again" in caught.value.hint and len(mac.argv_of("open")) == 1
+
+
+@pytest.mark.parametrize("app", ["terminal", "Python Launcher"])
+def test_a_file_is_never_run(runtime, host, mac, tmp_path, monkeypatch, app: str) -> None:  # noqa: F811
+    script = tmp_path / "a.py"
+    script.write_text("x")
+    monkeypatch.setattr(Apps, "installed", lambda self: [
+        App("Python Launcher", "org.python.PythonLauncher", "/Applications/Python Launcher.app"),
+    ])
+    with pytest.raises((DeviceError, UsageError)) as caught:
+        runtime.open_link_in(str(script), app)
+    assert caught.value.code == "app_not_allowed" and not mac.argv_of("open")
+
+
+def test_a_step_that_only_looked_does_not_cast_doubt_on_the_screen(engine, host) -> None:
+    engine.analyze()
+    for step in ("see Nonsense", "wait gone Continue"):
+        done = engine.do_steps([step])
+        assert not done.ok and not done.stale_risk
+
+
+def test_a_file_name_may_have_spaces_and_the_word_in(tmp_path) -> None:
+    from android_ui_analyser.engine_quick import parse_quick_step
+
+    made = tmp_path / "made in spain.txt"
+    made.write_text("x")
+    whole = parse_quick_step(f"open {made}")
+    assert (whole.what, whole.into) == (str(made), "")
+    named = parse_quick_step(f"open {made} in textedit")
+    assert (named.what, named.into) == (str(made), "textedit")

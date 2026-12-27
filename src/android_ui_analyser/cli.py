@@ -4375,8 +4375,8 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
         help="Pin the VIEW intent to this package (default: foreground app). Skips 'Open with…'.",
     ),
     profile: str | None = typer.Option(
-        None, "--in", metavar="PROFILE",
-        help="On a Mac: open a web address in a new window of this browser profile.",
+        None, "--in", metavar="PROFILE|APP",
+        help="On a Mac: open a web address in a new window of this browser profile, or a file in this app.",
     ),
     prefer: str | None = typer.Option(
         None,

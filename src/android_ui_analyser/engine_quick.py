@@ -7,6 +7,7 @@ needs no selector syntax and no screen between two steps it already knows.
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -33,7 +34,7 @@ _FIRST_S = 1.5  # nothing was done before the first step, so little is still on 
 _WAIT_MS = 15_000
 _MOST = 25
 _HELP = (
-    "Steps: open X [in PROFILE] · tap X · double-click X · right-click X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
+    "Steps: open X [in PROFILE or APP] · tap X · double-click X · right-click X · hold X · type TEXT [into FIELD] · clear FIELD · key K · back · "
     "menu A > B · window T · wait X · wait gone X · see X · scroll up|down|top|bottom · "
     "scroll to X · turn on|off X · pick CHOICE in X · set X to VALUE. "
     "X is a label, rid:ID or an el: id."
@@ -80,6 +81,12 @@ def parse_quick_step(line: str) -> QuickStep:
             return QuickStep("type", quoted[2], _plain(quoted[3] or ""))
         text, found, field = rest.rpartition(" into ")
         return QuickStep("type", text, _plain(field)) if found and text else QuickStep("type", rest)
+    if verb == "open" and rest.startswith(("/", "~")) and " in " in rest:
+        path, _, app = rest.rpartition(" in ")
+        # A file can have spaces and even " in " in its name.
+        if "/" not in app and not os.path.exists(os.path.expanduser(rest)):
+            return QuickStep("open", path.strip(), _plain(app))
+        return QuickStep("open", rest)
     if verb == "open" and (inside := re.fullmatch(r"(\S+[.:/]\S+)\s+in\s+(.+)", rest)):
         return QuickStep("open", inside[1], _plain(inside[2]))
     if verb == "turn" and (switch := re.fullmatch(r"(on|off)\s+(.+)", rest, re.IGNORECASE)):
@@ -488,7 +495,11 @@ def _run_plan(
         + (f". Not run: {left}" if left else ""),
         note=trouble.hint or "Steps before it are done. Do not repeat them.",
     )
-    return self._observe(result, observe, with_image)
+    # A name that was not found was looked for in the settled screen, and nothing was sent.
+    looked = failed.verb in {"wait", "see", "wait gone"} or isinstance(
+        trouble, (ElementNotFoundError, SelectorNotFoundError)
+    )
+    return self._observe(result, observe, with_image, settle=not looked)
 
 
 __all__ = ["QuickStep", "do_steps", "parse_quick_step"]

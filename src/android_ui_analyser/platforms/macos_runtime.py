@@ -22,6 +22,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from .. import read_budget
 from ..errors import DeviceError, InterruptedInputError, UsageError
@@ -126,6 +127,12 @@ _KEY_ATTEMPTS = 3
 _SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
 _NOT_OFFERED = frozenset({-25205, -25206})  # the element has no such action
 _FRONT_WATCH_S = 4.0
+_DOCUMENT_S = 12.0
+# These run what they are given instead of showing it.
+_RUNS_FILES = frozenset({
+    "org.python.pythonlauncher", "com.apple.javalauncher", "com.apple.installer",
+    "com.apple.automator.runner", "com.apple.shortcuts", "com.apple.systemuiserver",
+})
 _NEW_WINDOW_S = 4.0  # how long a window that an action opens may take to appear
 _PAGE_ACCESS = "AXEnhancedUserInterface"
 _PAGE_WAIT_S = 4.0  # a browser builds the first tree in about two seconds
@@ -210,6 +217,22 @@ def _exists(pid: int) -> bool:
     except OSError:
         return True
     return True
+
+
+def _path_of(target: str) -> str | None:
+    """The full path when ``target`` names a file or folder."""
+    path = unquote(target.removeprefix("file://")) if target.startswith("file://") else target
+    return os.path.normpath(os.path.expanduser(path)) if path.startswith(("/", "~")) else None
+
+
+def _shows_file(host: MacHost, window: Any, path: str) -> bool:
+    document = str(host.get(window, "AXDocument") or "")
+    if document:
+        shown = _path_of(document)
+        return shown is not None and os.path.realpath(shown) == os.path.realpath(path)
+    title = str(host.get(window, "AXTitle") or "").casefold()
+    name = os.path.basename(path).casefold()
+    return bool(title) and (name in title or os.path.splitext(name)[0] == title)
 
 
 def _shows_pages_on_request(bundle_id: str) -> bool:
@@ -2110,9 +2133,8 @@ class MacRuntime(TargetRuntime):
             return None
         if target.casefold().startswith(("settings:", "x-apple.systempreferences:")):
             return self._open_settings(target)
-        path = target.removeprefix("file://") if target.startswith("file://") else target
-        if path.startswith(("/", "~")):
-            return self._open_path(os.path.normpath(os.path.expanduser(path)))
+        if (path := _path_of(target)) is not None:
+            return self._open_path(path)
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d+(/|$))", target):
             return self._open_url(target, package)
         if _WEB_ADDRESS.fullmatch(target):
@@ -2159,7 +2181,11 @@ class MacRuntime(TargetRuntime):
 
         self._window = until(showing, 3.0)
         self._give_back(front)
-        return Opened(f"{title} in Finder" + ("" if folder == path else f", at {os.path.basename(path)}"))
+        name = os.path.basename(path)
+        return Opened(f"{title} in Finder" + (
+            "" if folder == path else
+            f', at {name}. The file is shown, not opened. To open it, name the app: `do "open {path} in APP"`'
+        ))
 
     def _panel_showing(self) -> bool:
         try:
@@ -2222,10 +2248,15 @@ class MacRuntime(TargetRuntime):
 
     def open_link_in(self, uri: str, profile: str) -> Opened:
         host, target = self._host(), uri.strip()
+        if (path := _path_of(target)) is not None:
+            return self._open_file_in(path, profile)
         if _WEB_ADDRESS.fullmatch(target):
             target = f"https://{target}"
         if not re.match(r"https?://[^\s]+$", target, re.IGNORECASE):
-            raise UsageError("only a web address can be opened under a browser profile")
+            raise UsageError(
+                "only a web address opens in a browser profile, and only a file or folder in an app",
+                hint="Give a file its full path.",
+            )
         pid = self._link_browser()
         front = host.front()
         window, name = BrowserWindows(host, pid).open(target, profile)
@@ -2234,6 +2265,48 @@ class MacRuntime(TargetRuntime):
             self._await_page(pid, words=3)
         self._give_back(front)
         return Opened(f"{target} in a new window of {name}")
+
+    def _open_file_in(self, path: str, name: str) -> Opened:
+        """Open a document in the app the caller names, in the background."""
+        if not os.path.exists(path):
+            raise UsageError("that file or folder does not exist", hint="Give its full path.")
+        app, host = self._apps().find(name), self._host()
+        self._refuse_denied(app)
+        if path.endswith(".app") or app.bundle_id.casefold() in _RUNS_FILES:
+            raise UsageError(
+                "that would run the file, not open it", code="app_not_allowed",
+                hint="Name an app that shows or edits it.",
+            )
+        if len(app.pids) > 1:
+            raise DeviceError(
+                f"{len(app.pids)} copies of {app.name} are running, and macOS would pick one itself.",
+                code="macos_app_ambiguous", hint="Choose a window with `app window TITLE` and open it there.",
+            )
+        if _shows_pages_on_request(app.bundle_id):
+            return self._open_url(Path(path).as_uri(), app.bundle_id)
+        front = host.front()
+        self._open("-g", "-a", app.path, path)
+        self._bind(app.app_id)
+        reader, file = WindowReader(host), os.path.basename(path)
+
+        def showing() -> Any:
+            """The window of this very file. The app may show other documents already."""
+            try:
+                windows = reader.windows(self._pid(self._target_app()))
+            except DeviceError:
+                return None  # Still starting.
+            return next((w for w in windows if _shows_file(host, w, path)), None)
+
+        window = until(showing, _DOCUMENT_S)
+        self._give_back(front)
+        if window is None:
+            raise DeviceError(
+                f"{app.name} was asked to open {file}, but no window of it names that file.",
+                code="macos_no_window",
+                hint="Do not open it again. Read the app first: it may ask something or still be loading.",
+            )
+        self._bind(app.app_id, window)
+        return Opened(f"{file} in {app.name}")
 
     def _give_back(self, front: int | None) -> None:
         """Some apps come forward by themselves. Return the front to the app that had it."""

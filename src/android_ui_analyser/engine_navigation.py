@@ -2558,7 +2558,8 @@ def open_link(
     opened: Opened | None
     if profile:
         windows = self.platform.runtime_capability("app.link_window", self.device)
-        self._show_page(before_link=True)
+        if not uri.strip().startswith(("/", "~", "file:")):  # a file goes to an app, not to a page
+            self._show_page(before_link=True)
         with self._acting():
             opened = windows.open_link_in(uri, profile)
     else:

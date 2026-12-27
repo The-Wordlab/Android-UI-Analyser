@@ -13,6 +13,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Added
 
+- Open a file in the Mac app you name: `open-and-analyze ~/plan.txt --in textedit`, or the step
+  `open ~/plan.txt in textedit`. AuA waits for the window of that file. Terminals and apps that would
+  run the file are refused.
 - Go anywhere on a Mac with one command: `aua --platform macos open-and-analyze` takes an
   app by loose name, a file or folder, a web address or `settings:displays`, and stays in the
   background.
@@ -68,6 +71,8 @@ notes, so you can check for a newer version — and read what changed — withou
 - `aua do "key e"` outside a text field needs `--allow-destructive`, because one letter can delete or
   send in a web app. Digits and signs for sums do not. `open` may follow a step that opened System Settings.
 - A single key on the Mac waits while the user is typing in the same app.
+- A step of `aua do` that only looked for something and did not find it no longer warns that the
+  screen may be old.
 - The first command on a Mac app now says what changed. It used to say "no confirmed change",
   because nobody had looked at the screen before.
 - `aua --platform macos daemon stop`, `start` and `status` now find the Mac helper process without `--serial mac`.

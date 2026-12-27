@@ -2348,7 +2348,7 @@ def _tool_definitions() -> list[types.Tool]:
                     "profile": {
                         "type": "string",
                         "description": "On a Mac: open a web address in a new window of this "
-                        "browser profile, by loose name.",
+                        "browser profile, or a file in this app, by loose name.",
                     },
                     "observe": _OBSERVE_PROP,
                     "with_image": _WITH_IMAGE_PROP,

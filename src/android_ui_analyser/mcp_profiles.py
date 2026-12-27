@@ -112,7 +112,7 @@ MAC_HIDDEN_FIELDS = frozenset({
 MAC_INSTRUCTIONS = (
     f"{CHAT_NAME_INSTRUCTION} Work in Mac apps, in the background, while a person keeps using "
     "the Mac. Go somewhere with open_link_and_analyze: an app by loose name, a file or folder, a web "
-    "address (profile= for a browser profile) or settings:displays. Every answer is the screen as text "
+    "address (profile= for a browser profile, or for the app that should open a file) or settings:displays. Every answer is the screen as text "
     "from top to bottom, with a short id per control, so take no screenshot and make no second call to "
     "look. When you know the next steps, send them together to do_and_analyze: [\"type Ada into Name\", "
     "\"turn on Loud\", \"tap Save\", \"wait Saved\"]. It stops at the first step that fails and names what is "

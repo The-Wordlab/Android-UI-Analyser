@@ -35,6 +35,7 @@ alias mac='aua --platform macos --format text'   # the screen as text, no screen
 mac open-and-analyze tele                      # an app, by any part of its name
 mac open-and-analyze ~/Downloads               # a folder in Finder, or in an open file window
 mac open-and-analyze ~/Downloads/a.png         # shows the file in Finder, does not open it
+mac open-and-analyze ~/plan.txt --in textedit  # opens the file in that app
 mac open-and-analyze example.com               # a web address in the browser
 mac open-and-analyze example.com --in "Work"   # in a new window of that browser profile
 mac do "open example.com in Work" "tap Sign in" "wait Welcome"   # several steps, one answer
