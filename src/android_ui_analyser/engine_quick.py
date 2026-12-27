@@ -128,7 +128,11 @@ def _until_found(act: Callable[[], Any], patience: float) -> Any:
         except (ElementNotFoundError, SelectorNotFoundError):
             if time.monotonic() >= end:
                 raise
-            time.sleep(0.15)
+        except UsageError as exc:
+            # Nothing was pressed, and what lies over it may just be closing.
+            if exc.code != "control_covered" or time.monotonic() >= end:
+                raise
+        time.sleep(0.15)
 
 
 class _Guard:

@@ -212,7 +212,7 @@ def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WAT
 def _under_another() -> UsageError:
     return UsageError(
         "The middle of this control lies under another one, so a click would press that one.",
-        code="unsafe_action_target",
+        code="control_covered",
         hint="Nothing was pressed. Finish or close what lies over it first.",
     )
 
@@ -1240,8 +1240,14 @@ class MacRuntime(TargetRuntime):
                 node = field
             elif field is not None and self._aimed_at is not None:
                 raise _under_another()
-            elif at is not None and self._hidden_at(current, at, x, y):
-                node = at = None  # what is seen there is not in the app's own list, so use the mouse
+            elif at is not None and self._aimed_at is None and (
+                at.get("ax_role") in FIELD_ROLES
+                and not in_page(self._host(), current.direct.refs[str(at["id"])])
+                or self._hidden_at(current, at, x, y)
+            ):
+                # What is seen there may be missing from the app's own list. A click lands on it, and
+                # in a field it puts the cursor there.
+                node = at = None
             if node is not None and self._press_direct(current, node):
                 return
             if node is not at:

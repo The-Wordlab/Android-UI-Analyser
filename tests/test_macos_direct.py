@@ -844,9 +844,28 @@ def test_what_lies_under_a_seen_word_is_not_pressed(runtime, host, monkeypatch) 
     host.on_top = Node("AXGroup", box=(10, 10, 300, 200))  # a box that keeps its own button to itself
     runtime.click(60, 35)
     assert host.go.presses == 0 and clicks == [(60, 35)]
+    runtime.click(40, 112)  # inside the Email field, but not its middle: a drawn button may lie there
+    assert clicks.pop() == (40, 112) and not host.email.values.get("AXFocused")
     host.on_top = host.go
     runtime.click(60, 35)
     assert host.go.presses == 1 and len(clicks) == 1
+
+
+def test_a_step_waits_for_what_lies_over_its_field_to_close(engine, host, monkeypatch) -> None:
+    from android_ui_analyser import engine_quick
+
+    join = Node("AXButton", box=(80, 105, 80, 14), AXTitle="Join", actions=("AXPress",), AXEnabled=True)
+    host.window.kids.append(join)
+    waits = []
+
+    def pause(seconds: float) -> None:
+        waits.append(seconds)
+        if join in host.window.kids:
+            host.window.kids.remove(join)
+
+    monkeypatch.setattr(engine_quick.time, "sleep", pause)
+    engine.do_steps(["clear Email"], observe=False)
+    assert waits and join.presses == 0
 
 
 def test_a_shortcut_in_no_menu_gets_the_front_for_a_moment(runtime, host, mac) -> None:  # noqa: F811
