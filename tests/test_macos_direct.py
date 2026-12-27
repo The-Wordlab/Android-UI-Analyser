@@ -877,6 +877,15 @@ def test_another_apps_last_screen_is_not_what_changed(engine, host) -> None:
     assert "Only in the other app" not in str(result.change)
 
 
+def test_the_first_command_in_an_app_says_when_nothing_changed(engine, host) -> None:
+    result = engine.menu("File > New Note")
+    assert result.ok and "nothing to read in the window changed" in (result.hint or "")
+    host.go.values["AXTitle"] = "Continue"
+    host.new.then = lambda: host.go.values.update(AXTitle="Changed")
+    engine._invalidate_cache()
+    assert engine.menu("File > New Note").hint is None
+
+
 def test_a_word_from_the_picture_is_not_reported_as_gone(engine, host, monkeypatch) -> None:
     from android_ui_analyser.schema import Element, Source
 
@@ -1414,8 +1423,8 @@ def test_a_busy_mac_that_cannot_name_a_running_app_is_asked_again(runtime, host,
 
 
 def test_a_command_that_changed_nothing_says_so_and_keeps_its_name(engine, host) -> None:
-    assert engine.key("cmd+n").hint is None  # nobody looked before, so nobody can tell
-    for quiet in (engine.key("cmd+n"), engine.menu("File > New Note")):
+    # The first one too: AuA took a quick look by itself before it sent the key.
+    for quiet in (engine.key("cmd+n"), engine.key("cmd+n"), engine.menu("File > New Note")):
         assert quiet.ok and quiet.detail == "File > New Note (cmd+n)"
         assert "nothing to read in the window changed" in quiet.hint and "--find" in quiet.hint
     last = engine.do_steps(["key cmd+n"])

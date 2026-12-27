@@ -66,6 +66,7 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- The first shortcut or menu command in a Mac app also says so when nothing changed.
 - The first command in a Mac app no longer reports changes against the last screen of another app.
 - After a tap on a word that AuA only sees in the picture of a Mac app, the answer no longer lists every
   control as new when nothing changed.

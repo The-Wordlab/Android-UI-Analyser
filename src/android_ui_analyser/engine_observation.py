@@ -584,6 +584,7 @@ def _observe(
                 result.capture_evidence = self._capture_evidence()
                 return self._finalize_observed_action(result) if finalize else result
             # Read before the settle consumes the pre-action bookkeeping.
+            looked_first = self._pre_action_tree_fp is not None
             if adopt_action:
                 before_state = self._action_observation_baseline
                 self._action_observation_baseline = None
@@ -845,7 +846,11 @@ def _observe(
                 self.device, "read_was_cut", False
             ) and (
                 _tap_changed_nothing(before_state, obs, ready, change) if result.action == "tap"
-                else proved_unchanged(change)
+                else proved_unchanged(change) or (
+                    # The first command in an app has only its own quick look to compare with.
+                    before_state is None and looked_first
+                    and ready is not None and ready.get("via") == "hierarchy-same"
+                )
             ):
                 if result.action == "tap":  # elsewhere the detail names what ran
                     result.detail = "no-change"
