@@ -1428,3 +1428,22 @@ def test_keys_that_aua_sends_are_not_taken_for_the_user() -> None:
     assert MacHost.idle_seconds(alone) == 40.0
     clocks[5] = 1.0  # a real move of the mouse
     assert MacHost.idle_seconds(alone) == 1.0
+
+
+def test_the_first_command_looks_before_it_acts(engine, host) -> None:
+    # Nobody analyzed yet. The change must still be seen, not called "no confirmed change".
+    host.new.then = lambda: host.go.values.update(AXTitle="Changed")
+    done = engine.key("cmd+n")
+    assert done.ok and host.new.presses == 1
+    assert not done.stale_risk
+
+
+def test_steps_do_not_look_again_before_each_one(engine, host, monkeypatch) -> None:
+    from android_ui_analyser import engine_observation
+
+    looks = []
+    first_look = engine_observation._first_look
+    monkeypatch.setattr(type(engine), "_first_look", lambda self: looks.append(1) or first_look(self))
+    engine.analyze()
+    assert engine.do_steps(["key cmd+n", "key cmd+n", "key cmd+n"]).ok
+    assert len(looks) <= 1

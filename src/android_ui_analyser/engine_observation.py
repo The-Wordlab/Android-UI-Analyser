@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from . import read_budget
 from .config import PerfCfg
 from .engine_support import _hierarchy_fingerprint, _label, logger, proved_unchanged
-from .errors import AuaError, JobCancelledError, TargetClosedError
+from .errors import AuaError, DeviceError, JobCancelledError, TargetClosedError
 from .memory import _id_tail
 from .schema import ActionResult, AnalyzeResult, AppContext, Element, Source
 from .selectors import app_elements
@@ -1313,6 +1313,25 @@ def _confirmed_tree_change(
     # Compare the entire tree, including bounds, not only the label sample.
     second = engine.platform.dump_tree(runtime, compact=compact)
     return added if first == second and time.monotonic() < deadline else 0
+
+
+def _first_look(self: Engine) -> tuple[str, ...] | None:
+    """What the screen says before an action nobody looked first for, where a look is cheap.
+
+    Without it the first action of a session has nothing to compare with and is reported as
+    "no confirmed change", although it worked.
+    """
+    if not self.platform.settles_by_tree():
+        return None
+    with contextlib.suppress(DeviceError):
+        runtime = self.platform.runtime_capability("ui.tree", self.device)
+        size = self.platform.begin_observation(runtime)
+        raw = self.platform.dump_tree(
+            runtime, compact=bool(self.config.device.compressed_hierarchy)
+        )
+        nodes = self.platform.normalize_tree(raw, size, geometry=runtime.display_geometry())
+        return _hierarchy_fingerprint(nodes.elements) or None
+    return None
 
 
 def _await_tree_settled(

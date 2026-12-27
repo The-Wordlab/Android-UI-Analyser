@@ -1148,7 +1148,7 @@ def _tap_once(
     with self._acting(
         _action_mark("tap", el),
         capture_pre_action=not (_hierarchy_settle or defer),
-        prefetch=not defer,
+        prefetch=not defer, look_first=observe,
     ):
         if _before_input:
             _before_input(el)
@@ -1721,7 +1721,9 @@ def input_text(
         _await_arrival and observe and not submit and not send_key
         and self.platform.direct_arrival_wait
     )
-    with self._acting(_action_mark("input", el), capture_pre_action=not defer, prefetch=not defer):
+    with self._acting(
+        _action_mark("input", el), capture_pre_action=not defer, prefetch=not defer, look_first=observe,
+    ):
         _input_runtime(self).input_text(cx, cy, text, clear=True, submit=submit)
     self._record_action_safe(step)
     verified = self._typed_text_landed(before, text, submit=submit)
@@ -2682,6 +2684,7 @@ def key(
     defer = _await_arrival and observe and self.platform.direct_arrival_wait
     with self._acting(
         f"key:{name}", capture_pre_action=not (_hierarchy_settle or defer), prefetch=not defer,
+        look_first=observe,
     ):
         ran = _input_runtime(self).press(candidate)
     self._record_action_safe(step)
@@ -2713,7 +2716,9 @@ def menu(
     self._step("menu", arg=path)
     defer = _await_arrival and observe and self.platform.direct_arrival_wait
     try:
-        with self._acting(f"menu:{path}", capture_pre_action=not defer, prefetch=not defer):
+        with self._acting(
+            f"menu:{path}", capture_pre_action=not defer, prefetch=not defer, look_first=observe,
+        ):
             ran = runtime.run_menu(path, allow_destructive=allow_destructive)
     except InterruptedInputError as exc:
         if observe:

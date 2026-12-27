@@ -2298,7 +2298,8 @@ class Engine:
 
     @contextlib.contextmanager
     def _acting(
-        self, label: str | None = None, *, capture_pre_action: bool = True, prefetch: bool = True
+        self, label: str | None = None, *, capture_pre_action: bool = True, prefetch: bool = True,
+        look_first: bool = False,
     ) -> Iterator[None]:
         """Bracket a device interaction: open the log window, then drop the stale id cache.
 
@@ -2340,7 +2341,10 @@ class Engine:
                 self._pre_action_sig = imaging.frame_signature(self._screenshot(max_reuse_ms=40.0))
         # Settle and change reporting must start from the same cached frame.
         cached = self._read_cache()
-        self._pre_action_tree_fp = self._tree_fingerprint(cached) if cached else None
+        if cached:
+            self._pre_action_tree_fp = self._tree_fingerprint(cached)
+        else:
+            self._pre_action_tree_fp = self._first_look() if look_first else None
         self._pre_action_state = self._pre_action_snapshot(cached) if cached else None
         try:
             yield
@@ -2623,6 +2627,7 @@ class Engine:
     _note_empty_observation = engine_observation._note_empty_observation
     _await_post_action_ready = engine_observation._await_post_action_ready
     _await_tree_settled = engine_observation._await_tree_settled
+    _first_look = engine_observation._first_look
     _observation_is_loading = engine_observation._observation_is_loading
     _app_left_foreground = engine_observation._app_left_foreground
     _crash_evidence = engine_observation._crash_evidence
