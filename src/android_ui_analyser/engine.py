@@ -2350,6 +2350,11 @@ class Engine:
             and cached.screen.source is ScreenSource.vision and self.platform.settles_by_tree()
         ):
             cached = tree
+        if cached and self.platform.settles_by_tree():
+            # The last screen may be another app's. Nothing in it can have changed here.
+            app = AppContext.coerce(self.device.current_app()).app_id
+            if app and app != cached.screen.package:
+                cached = None
         if cached:
             self._pre_action_tree_fp = self._tree_fingerprint(cached)
         else:

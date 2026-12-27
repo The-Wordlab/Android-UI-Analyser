@@ -868,6 +868,15 @@ def test_a_step_waits_for_what_lies_over_its_field_to_close(engine, host, monkey
     assert waits and join.presses == 0
 
 
+def test_another_apps_last_screen_is_not_what_changed(engine, host) -> None:
+    before = engine.analyze()
+    before.screen.package = "com.example.before"
+    before.elements[0].text = "Only in the other app"
+    engine._write_cache(before)
+    result = engine.menu("File > New Note")
+    assert "Only in the other app" not in str(result.change)
+
+
 def test_a_word_from_the_picture_is_not_reported_as_gone(engine, host, monkeypatch) -> None:
     from android_ui_analyser.schema import Element, Source
 
