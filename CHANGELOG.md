@@ -66,6 +66,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A click into a Mac field never goes to a box or button over it, and lands beside a link in the field.
+  It also works while a password field has the cursor.
+- When a Mac app comes forward by itself, the front goes back to the app the user is in now. Opening an
+  app on purpose and a long press keep the front they need.
+- "Nothing changed" after the first Mac command now looks at every word, also in long lists and texts.
+- Shortcuts written as `command+f` or `control+f` work like `cmd+f` in a Mac app behind other windows.
 - The three round buttons of a Mac window are no longer listed as the text "o00".
 - A tap on a text field works in Mac apps that do not take the cursor when asked, such as Qt apps.
   AuA clicks the field itself and checks that the cursor is there.

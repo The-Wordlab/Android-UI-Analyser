@@ -18,7 +18,7 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -127,6 +127,7 @@ _KEY_ATTEMPTS = 3
 _SCROLL_WAYS = ("accessibility", "scroll-bar", "wheel", "page-key")
 _NOT_OFFERED = frozenset({-25205, -25206})  # the element has no such action
 _FRONT_WATCH_S = 4.0
+_MENU_WATCH_S = 1.5
 _DOCUMENT_S = 12.0
 # These run what they are given instead of showing it.
 _RUNS_FILES = frozenset({
@@ -201,12 +202,24 @@ def _protect_image(
     return output.getvalue()
 
 
-def _keep_front(host: MacHost, front: int, pid: int, seconds: float = _FRONT_WATCH_S) -> None:
+def _keep_front(
+    host: MacHost, front: int, pid: int, seconds: float = _FRONT_WATCH_S,
+    over: Callable[[], bool] = lambda: False,
+) -> None:
     """Hand the front back once if the app AuA opened takes it late."""
+    end, pause = time.monotonic() + seconds, threading.Event()
     with contextlib.suppress(Exception):
-        # Nobody clicked or pressed Command, so it came forward by itself.
-        if until(lambda: host.front() == pid, seconds) and not host.borrowing and not host.switched():
-            host.activate(front)
+        while not over():
+            now = None if host.borrowing else host.front()
+            if now == pid:
+                # Nobody clicked or pressed Command, so it came forward by itself.
+                if not host.borrowing and not host.switched() and not over():
+                    host.activate(front)
+                return
+            front = now or front  # the user may have moved on to another app meanwhile
+            if time.monotonic() >= end:
+                return
+            pause.wait(0.05)
 
 
 def _under_another() -> UsageError:
@@ -331,6 +344,7 @@ class MacRuntime(TargetRuntime):
         self._directory: Apps | None = None
         self._window: Any = None  # One pinned window of the app, or the app's own choice.
         self._aimed_at: tuple[float, float] | None = None
+        self._watching: object | None = None
         self._clicked_at: tuple[float, float] | None = None  # so that clearing empties that field only
         self._page_ended = False
         self._held = False  # That window was only pinned for the steps of one call.
@@ -864,20 +878,21 @@ class MacRuntime(TargetRuntime):
             self._refuse_private(observed)
         return observed
 
-    def _gesture_frame(self) -> _Observation:
+    def _gesture_frame(self, *, click: bool = False) -> _Observation:
         """The window for input that AuA aims itself, so Peekaboo need not read it again."""
         observed = self._current()
         if observed.direct is None:
             return self._input_frame()
-        self._refuse_private(observed)
+        self._refuse_private(observed, click=click)
         return observed
 
     @staticmethod
-    def _refuse_private(observed: _Observation) -> None:
+    def _refuse_private(observed: _Observation, *, click: bool = False) -> None:
+        # A click types nothing, and it is the way out of a password field.
         if (
             observed.prompt is not None
             and _bundle(observed.prompt.owner) in PASSWORD_PROMPT_OWNERS
-        ) or any(n.get("is_focused") and macos_tree.is_secure(n) for n in observed.elements):
+        ) or not click and any(n.get("is_focused") and macos_tree.is_secure(n) for n in observed.elements):
             raise DeviceError(
                 "AuA never types into a macOS password prompt",
                 code="os_password_refused",
@@ -923,6 +938,11 @@ class MacRuntime(TargetRuntime):
             and (rect := macos_tree.native_rect(node)) is not None
             and abs((rect[0] + rect[2]) / 2 - px) <= 1 and abs((rect[1] + rect[3]) / 2 - py) <= 1
         ]
+        if len(found) > 1 and observed.direct is not None:
+            # A search box and the text field in it are one field to the eye.
+            found.sort(key=lambda node: node["bounds"]["width"] * node["bounds"]["height"])
+            if all(self._inside(observed, found[0], other) for other in found[1:]):
+                return found[0]
         return found[0] if len(found) == 1 else None
 
     def _inside(self, observed: _Observation, node: dict[str, Any], holder: dict[str, Any]) -> bool:
@@ -945,7 +965,10 @@ class MacRuntime(TargetRuntime):
         assert read is not None
         top = self._host().at(read.pid, observed.geometry.to_native((x, y)))
         ref = read.refs[str(node["id"])]
-        return top is not None and not self._within(top, ref) and not self._within(ref, top)
+        return (
+            top is not None and not self._other_window(read, top)
+            and not self._within(top, ref) and not self._within(ref, top)
+        )
 
     def _window_point(self, observed: _Observation, x: int, y: int) -> str:
         native_x, native_y = observed.geometry.to_native((x, y))
@@ -1007,7 +1030,7 @@ class MacRuntime(TargetRuntime):
         ):
             return x, y
         if observed.direct is not None:
-            seen = self._gesture_frame() if observed.prompt is None else observed
+            seen = self._gesture_frame(click=True) if observed.prompt is None else observed
             if self._cursor_by_mouse(seen, self._resolved(seen, element)):
                 return x, y
         observed = self._input_frame(button=True)
@@ -1022,19 +1045,15 @@ class MacRuntime(TargetRuntime):
 
     def _cursor_by_mouse(self, observed: _Observation, node: dict[str, Any]) -> bool:
         """Click into a field that took no cursor when asked, as Qt's do. False when it is no such field."""
-        rect = macos_tree.native_rect(node)
         if (
-            observed.direct is None or observed.prompt is not None or rect is None
+            observed.direct is None or observed.prompt is not None
             or node.get("ax_role") not in FIELD_ROLES
         ):
             return False
         host, ref = self._host(), observed.direct.refs[str(node["id"])]
         if in_page(host, ref):
             return False
-        middle = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
-        if macos_scroll.covered(middle, node, observed.elements):
-            raise _under_another()
-        x, y = observed.geometry.to_canonical(middle)
+        x, y = observed.geometry.to_canonical(self._free_spot(observed, node))
         if not self._mouse(observed, round(x), round(y), 1):
             return False
         if until(lambda: host.get(ref, "AXFocused"), 1.0):
@@ -1043,6 +1062,41 @@ class MacRuntime(TargetRuntime):
             "The field was clicked, but the app did not say that the cursor is in it.",
             hint="Check the current window before continuing. Do not repeat the action.",
         )
+
+    def _free_spot(self, observed: _Observation, node: dict[str, Any]) -> tuple[float, float]:
+        """A place in this field where a click reaches the field and not a link in it or a box over it."""
+        read, rect = observed.direct, macos_tree.native_rect(node)
+        if read is None or rect is None:
+            raise _under_another()
+        left, top, right, bottom = rect
+        ref, middle = read.refs[str(node["id"])], ((left + right) / 2, (top + bottom) / 2)
+        for point in (
+            middle, (right - 5, middle[1]), (middle[0], bottom - 5), (right - 5, bottom - 5), (left + 5, bottom - 5)
+        ):
+            above = self._host().at(read.pid, point)
+            if above is not None and self._other_window(read, above):
+                above = None
+            in_field = above is not None and self._within(above, ref)
+            if above is not None and not in_field and not self._within(ref, above):
+                raise _under_another()
+            inner = [
+                other for other in observed.elements
+                if other is not node and other.get("is_actionable")
+                and (box := macos_tree.native_rect(other)) is not None
+                and box[0] <= point[0] <= box[2] and box[1] <= point[1] <= box[3]
+            ]
+            if any(self._inside(observed, other, node) for other in inner):
+                continue  # its own link or button
+            if not in_field and any(not self._inside(observed, node, other) for other in inner):
+                raise _under_another()
+            return point
+        raise _under_another()
+
+    def _other_window(self, read: Any, found: Any) -> bool:
+        """Whether this belongs to another window of the app, which says nothing about this one."""
+        host = self._host()
+        window = host.get(found, "AXWindow")
+        return window is not None and not host.same(window, read.window)
 
     @staticmethod
     def _resolved(observed: _Observation, element: Element) -> dict[str, Any]:
@@ -1278,12 +1332,17 @@ class MacRuntime(TargetRuntime):
                 node = at = None
             if node is not None and self._press_direct(current, node):
                 return
+            if node is not None and node is field:
+                again = self._gesture_frame(click=True)
+                same = self._field_around(again, x, y)
+                if same is not None and self._cursor_by_mouse(again, same):
+                    return
             if node is not at:
                 raise DeviceError(
                     "The text field did not take the cursor. Nothing was pressed.", code="input_not_sent",
                     hint="Read the screen again, then try once more.",
                 )
-            if node is None and self._mouse(self._gesture_frame(), x, y, 1):
+            if node is None and self._mouse(self._gesture_frame(click=True), x, y, 1):
                 return
         observed = self._input_frame(button=not extra)
         self._check_point(observed, x, y)
@@ -1337,6 +1396,7 @@ class MacRuntime(TargetRuntime):
         del duration_ms  # Peekaboo holds a long press for its own fixed 1.2 s
         observed = self._input_frame()
         self._check_point(observed, x, y)
+        self._watching = None  # this one needs the front
         self._send(
             observed,
             "click",
@@ -2049,11 +2109,11 @@ class MacRuntime(TargetRuntime):
 
     def _press_shortcut(self, chord: str) -> float | None:
         """A shortcut that is in no menu. Only an app in front listens to those."""
-        held, _, key = chord.rpartition("+")
+        held, key = split_chord(chord)
         host = self._maybe_host()
         if (
             host is None or key in NAVIGATION_KEYS | {"up", "down", "left", "right"}
-            or not {"cmd", "ctrl"} & set(held.split("+"))
+            or not {"cmd", "ctrl"} & held
         ):
             return None
         observed = self._current()
@@ -2131,8 +2191,11 @@ class MacRuntime(TargetRuntime):
         self._acted()
         self._expect_windows()
         front = self._host().front()
-        seconds = self._menu_bar().press(item, window)
-        self._watch_front(front)
+        try:
+            seconds = self._menu_bar().press(item, window)
+        finally:
+            # Also when the app did not confirm: a dialog that keeps it busy may bring it forward.
+            self._watch_front(front, _MENU_WATCH_S)
         note = item.name + (f" ({item.key})" if item.key else "")
         return note + self._front_note(seconds)
 
@@ -2420,7 +2483,7 @@ class MacRuntime(TargetRuntime):
             host.activate(front)
         self._watch_front(front)
 
-    def _watch_front(self, front: int | None) -> None:
+    def _watch_front(self, front: int | None, seconds: float = _FRONT_WATCH_S) -> None:
         """Return the front later too, without holding up the command."""
         host = self._host()
         try:
@@ -2431,8 +2494,10 @@ class MacRuntime(TargetRuntime):
             return
         # Browsers can come forward a second or two after they opened. Whoever types then would
         # be typing into the wrong app, so keep watching while the command goes on.
+        self._watching = mine = object()  # one watch at a time: this ends an earlier one
         threading.Thread(
-            target=_keep_front, args=(host, front, pid), name="aua-mac-front", daemon=True
+            target=_keep_front, args=(host, front, pid, seconds, lambda: self._watching is not mine),
+            name="aua-mac-front", daemon=True,
         ).start()
 
     def _open_app(self, app: App) -> Opened:
@@ -2479,6 +2544,7 @@ class MacRuntime(TargetRuntime):
             )
         if _denied(app_id):
             raise DeviceError(f"AuA does not drive {app_id}", code="app_not_allowed")
+        self._watching = None  # it is meant to come forward
         host = self._maybe_host()
         if host is None or process_id(app_id) is not None:
             selector = ("--bundle-id", app_id) if "." in app_id else (app_id,)

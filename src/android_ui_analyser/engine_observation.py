@@ -850,6 +850,7 @@ def _observe(
                     # The first command in an app has only its own quick look to compare with.
                     before_state is None and looked_first
                     and ready is not None and ready.get("via") == "hierarchy-same"
+                    and _same_words(self)
                 )
             ):
                 if result.action == "tap":  # elsewhere the detail names what ran
@@ -1326,8 +1327,17 @@ def _first_look(self: Engine) -> tuple[str, ...] | None:
     Without it the first action of a session has nothing to compare with and is reported as
     "no confirmed change", although it worked.
     """
+    self._first_words = None
     if not self.platform.settles_by_tree():
         return None
+    nodes = _look(self)
+    if not nodes:
+        return None
+    self._first_words = _hierarchy_fingerprint(nodes, whole=True)
+    return _hierarchy_fingerprint(nodes) or None
+
+
+def _look(self: Engine) -> list[Element] | None:
     with contextlib.suppress(DeviceError):
         runtime = self.platform.runtime_capability("ui.tree", self.device)
         size = self.platform.begin_observation(runtime)
@@ -1335,8 +1345,15 @@ def _first_look(self: Engine) -> tuple[str, ...] | None:
             runtime, compact=bool(self.config.device.compressed_hierarchy)
         )
         nodes = self.platform.normalize_tree(raw, size, geometry=runtime.display_geometry())
-        return _hierarchy_fingerprint(nodes.elements) or None
+        return list(nodes.elements)
     return None
+
+
+def _same_words(self: Engine) -> bool:
+    """Whether every word is still the one the first look saw. The quick compare reads only a part."""
+    before = self._first_words
+    now = _look(self) if before else None
+    return now is not None and _hierarchy_fingerprint(now, whole=True) == before
 
 
 def _await_tree_settled(

@@ -225,7 +225,8 @@ class Engine:
         # ``_await_post_action_ready`` so observe does not return a mid-transition tree.
         self._pre_action_sig: tuple[float, ...] | None = None
         self._pre_action_tree_fp: tuple[str, ...] | None = None
-        self._tree_behind_picture: AnalyzeResult | None = None
+        self._first_words: tuple[str, ...] | None = None
+        self._tree_behind_picture: tuple[AnalyzeResult, AnalyzeResult] | None = None
         # Pre-action screen shape for the change summary, and the last activity we managed to
         # read. The activity is chained across observations rather than sampled before each
         # action, so a sequence of actions gets its before/after comparison at no extra cost.
@@ -2344,7 +2345,11 @@ class Engine:
                 self._pre_action_sig = imaging.frame_signature(self._screenshot(max_reuse_ms=40.0))
         # Settle and change reporting must start from the same cached frame.
         cached = self._read_cache()
-        tree, self._tree_behind_picture = self._tree_behind_picture, None
+        behind, self._tree_behind_picture = self._tree_behind_picture, None
+        # Only while that same picture is still the last thing seen.
+        tree = behind[0] if behind and cached and [
+            (el.text, el.bounds) for el in behind[1].elements
+        ] == [(el.text, el.bounds) for el in cached.elements] else None
         if (
             cached and tree is not None and tree.elements
             and cached.screen.source is ScreenSource.vision and self.platform.settles_by_tree()

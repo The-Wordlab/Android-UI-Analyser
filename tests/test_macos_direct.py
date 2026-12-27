@@ -929,7 +929,7 @@ def test_a_menu_command_gives_the_front_back(runtime, host, monkeypatch) -> None
     from android_ui_analyser.platforms import macos_runtime
 
     watched: list[tuple[int, int]] = []
-    monkeypatch.setattr(macos_runtime, "_keep_front", lambda _host, front, pid: watched.append((front, pid)))
+    monkeypatch.setattr(macos_runtime, "_keep_front", lambda _host, front, pid, *_: watched.append((front, pid)))
     host.front_pid = USER_APP
     runtime.run_menu("File > New Note")
     assert macos_host_until(lambda: watched == [(USER_APP, PID)], 2)
@@ -1620,3 +1620,141 @@ def test_a_file_name_may_have_spaces_and_the_word_in(tmp_path) -> None:
     assert (whole.what, whole.into) == (str(made), "")
     named = parse_quick_step(f"open {made} in textedit")
     assert (named.what, named.into) == (str(made), "textedit")
+
+
+# -- found in review: what lies over a field, and who has the front ---------------------------
+
+
+@pytest.fixture
+def shy(runtime, host, monkeypatch) -> Any:
+    """A field that takes no cursor when asked, and the clicks that AuA's own mouse makes."""
+    change, clicks = host.set, []
+    monkeypatch.setattr(host, "set", lambda node, name, value: (
+        None if node is host.email and name == "AXFocused" else change(node, name, value)
+    ))
+
+    def click(**how: Any) -> None:
+        clicks.append(how["screen"])
+        host.email.values["AXFocused"] = True
+
+    monkeypatch.setattr(runtime._tools, "mouse_click", click)
+    return clicks
+
+
+def _email(runtime, tmp_path, mac) -> Any:  # noqa: F811
+    return next(el for el in _elements(runtime, tmp_path, mac) if el.bounds == (20, 100, 220, 124))
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_field_under_something_bigger_is_not_clicked(runtime, host, shy, tmp_path, mac, listed) -> None:  # noqa: F811
+    pay = Node("AXButton", box=(0, 90, 300, 60), AXTitle="Pay", actions=("AXPress",), AXEnabled=True)
+    if listed:
+        host.window.kids.append(pay)
+    else:
+        host.on_top = pay
+    email = _email(runtime, tmp_path, mac)
+    with pytest.raises(UsageError) as refused:
+        runtime.click_element(email, *email.center)
+    assert refused.value.code == "control_covered" and shy == [] and pay.presses == 0
+
+
+def test_a_field_with_a_link_in_its_middle_is_clicked_beside_it(runtime, host, shy, tmp_path, mac) -> None:  # noqa: F811
+    link = Node("AXLink", box=(90, 102, 60, 20), AXTitle="Harbour", actions=("AXPress",), AXEnabled=True,
+                AXParent=host.email)
+    host.email.kids.append(link)
+    email = _email(runtime, tmp_path, mac)
+    runtime.click_element(email, *email.center)
+    assert len(shy) == 1 and not 90 <= shy[0][0] <= 150 and link.presses == 0
+
+
+def test_a_click_is_a_way_out_of_a_password_field(runtime, host, shy, tmp_path, mac) -> None:  # noqa: F811
+    host.secret.values["AXFocused"] = True
+    email = _email(runtime, tmp_path, mac)
+    runtime.click_element(email, *email.center)
+    runtime.click(40, 112)
+    assert len(shy) == 2
+
+
+def test_clear_never_presses_what_lies_over_two_nested_fields(runtime, host) -> None:
+    inner = Node("AXTextField", box=(30, 102, 180, 20), AXDescription="Email", AXEnabled=True, AXParent=host.email)
+    host.email.kids.append(inner)
+    join = Node("AXButton", box=(80, 105, 80, 14), AXTitle="Join", actions=("AXPress",), AXEnabled=True)
+    host.window.kids.append(join)
+    with pytest.raises(UsageError) as refused:
+        runtime.click_field(120, 112)
+    assert refused.value.code == "control_covered" and join.presses == 0
+
+
+def test_another_window_of_the_app_hides_nothing(runtime, host, shy) -> None:
+    host.on_top = Node("AXButton", box=(0, 0, 90, 90), AXWindow=host.other)
+    runtime.click(60, 35)
+    assert host.go.presses == 1 and shy == []
+
+
+@pytest.mark.parametrize("chord", ["command+f", "control+f"])
+def test_long_names_of_shortcut_keys_get_the_front_too(runtime, host, mac, chord) -> None:  # noqa: F811
+    runtime.press(chord)
+    assert host.log == [f"front {PID}", f"front {USER_APP}"]
+
+
+def test_the_front_goes_back_to_where_the_user_is_now(host, monkeypatch) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    seen = iter([USER_APP, FINDER_PID, PID])
+    monkeypatch.setattr(host, "front", lambda: next(seen))
+    macos_runtime._keep_front(host, USER_APP, PID, 5)
+    assert host.log == [f"front {FINDER_PID}"]
+
+
+def test_one_front_watch_at_a_time_and_none_for_what_needs_the_front(runtime, host, mac, monkeypatch) -> None:  # noqa: F811
+    from android_ui_analyser.platforms import macos_runtime
+
+    ends: list[Any] = []
+    monkeypatch.setattr(macos_runtime, "_keep_front", lambda _host, front, pid, seconds, over: ends.append(over))
+    runtime.run_menu("File > New Note")
+    runtime.run_menu("File > New Note")
+    assert macos_host_until(lambda: len(ends) == 2, 2) and sorted(over() for over in ends) == [False, True]
+    runtime.long_click(60, 35)
+    assert all(over() for over in ends)
+
+
+def test_a_menu_command_that_was_not_confirmed_is_watched_too(runtime, host, monkeypatch) -> None:
+    watched: list[Any] = []
+    monkeypatch.setattr(runtime, "_watch_front", lambda front, seconds: watched.append(front))
+    monkeypatch.setattr(macos_menu.MenuBar, "press", lambda *_: (_ for _ in ()).throw(InterruptedInputError("?")))
+    with pytest.raises(InterruptedInputError):
+        runtime.run_menu("File > New Note")
+    assert watched == [USER_APP]
+
+
+@pytest.mark.parametrize("late", ["many", "long"])
+def test_a_change_far_down_or_late_in_a_text_is_not_called_nothing(engine, host, late) -> None:
+    if late == "many":
+        rows = [Node("AXStaticText", box=(1, 1 + n, 50, 9), AXValue=f"Line {n}") for n in range(90)]
+        host.window.kids += rows
+        host.new.then = lambda: rows[-1].values.update(AXValue="Other")
+    else:
+        host.email.values["AXValue"] = "a" * 60
+        host.new.then = lambda: host.email.values.update(AXValue="a" * 60 + " more")
+    result = engine.menu("File > New Note")
+    assert "nothing to read in the window changed" not in (result.hint or "")
+
+
+def test_an_older_change_is_not_the_effect_of_a_later_tap(engine, host) -> None:
+    from android_ui_analyser.schema import ScreenSource
+
+    tree = engine.analyze()
+    seen = tree.model_copy(deep=True)
+    seen.screen.source = ScreenSource.vision
+    engine._write_cache(seen)
+    old = seen.model_copy(deep=True)
+    old.elements[0].text = "Before the window changed"
+    engine._tree_behind_picture = (tree, old)
+    with engine._acting("tap"):
+        kept = engine._pre_action_state
+    engine._write_cache(seen)
+    engine._tree_behind_picture = (tree, seen)
+    with engine._acting("tap"):
+        used = engine._pre_action_state
+    assert kept["source_frame"].screen.source is ScreenSource.vision
+    assert used["source_frame"].screen.source is not ScreenSource.vision

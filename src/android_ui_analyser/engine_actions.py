@@ -300,7 +300,9 @@ def resolve_selector(
     if not matches and text and vision_fallback:
         matches, elements, miss_observation = self._match_by_vision(elements, text)
         # What the next screen is compared with. Words in a picture say nothing about a tree.
-        self._tree_behind_picture = result if matches and cached is None else None
+        self._tree_behind_picture = (
+            (result, miss_observation) if matches and cached is None and miss_observation else None
+        )
     if not matches:
         needle = rid or text or desc or ""
         near = nearest_elements(elements, needle)

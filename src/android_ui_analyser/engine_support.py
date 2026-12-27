@@ -25,8 +25,11 @@ def proved_unchanged(change: dict[str, Any] | None) -> bool:
     return bool(change and change.get("changed") is False and change.get("node_count_before") is not None)
 
 
-def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
-    """Compare app labels, IDs and selections on both sides of an action."""
+def _hierarchy_fingerprint(elements: Iterable[Element], *, whole: bool = False) -> tuple[str, ...]:
+    """Compare app labels, IDs and selections on both sides of an action.
+
+    It is a sample of a long screen, unless ``whole`` asks for every word.
+    """
     parts: list[str] = []
     for element in elements:
         if getattr(element, "window", None) == "system" or element.source in (
@@ -35,10 +38,10 @@ def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
             continue
         # A persistent sidebar can fill the entire label budget before the
         # first tab. Keep selection changes even beyond that initial sample.
-        if len(parts) >= 60 and not (element.selected or element.checked or element.indeterminate):
+        if not whole and len(parts) >= 60 and not (element.selected or element.checked or element.indeterminate):
             continue
         rid = (element.resource_id or "").split("/")[-1]
-        label = (element.text or element.content_desc or "")[:40]
+        label = (element.text or element.content_desc or "")[:None if whole else 40]
         if rid or label:
             state = ""
             if element.indeterminate:
@@ -48,7 +51,7 @@ def _hierarchy_fingerprint(elements: Iterable[Element]) -> tuple[str, ...]:
             if element.selected:
                 state += "\x1fselected"
             parts.append(f"{rid}:{label}{state}")
-            if len(parts) == 120:
+            if len(parts) == 120 and not whole:
                 break
     return tuple(parts)
 
