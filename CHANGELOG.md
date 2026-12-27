@@ -70,6 +70,7 @@ notes, so you can check for a newer version — and read what changed — withou
 - A single key on the Mac waits while the user is typing in the same app.
 - The first command on a Mac app now says what changed. It used to say "no confirmed change",
   because nobody had looked at the screen before.
+- `aua --platform macos daemon stop`, `start` and `status` now find the Mac helper process without `--serial mac`.
 - A wait longer than the idle limit no longer loses its browser or Mac to another agent. Waiting
   now counts as using it.
 - A key or menu command that changes nothing in a Mac window now says so, with what to try next, also

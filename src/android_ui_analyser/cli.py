@@ -8359,6 +8359,11 @@ def daemon(
                 hint="The optional daemon module could not be imported.",
             ) from exc
         cfg = engine.config
+        sole = engine.platform.single_target_id
+        if sole and not daemon_mod.effective_serial(cfg):
+            # Every other command talks to the daemon of the only target there is; so does this one.
+            cfg = cfg.model_copy(deep=True)
+            cfg.device.serial = sole
         if a == "start":
             started = daemon_mod.start(cfg) or {}
             detail = daemon_mod.status(cfg)

@@ -299,3 +299,24 @@ def test_a_pinned_stop_reports_the_success_it_actually_had(
 
     assert out["ok"] is True, out
     assert out["status"] == "stopped", out
+
+
+@pytest.mark.parametrize("action", ["start", "stop", "status"])
+def test_a_platform_with_one_target_needs_no_serial(tmp_path, monkeypatch, action: str) -> None:
+    """On a Mac a plain `daemon stop` said "not running" beside the daemon every command used."""
+    monkeypatch.delenv("AUA_SERIAL", raising=False)
+    monkeypatch.setenv("AUA_CACHE__DIR", str(tmp_path))
+    seen: list[str | None] = []
+
+    def note(result):
+        return lambda config, *a, **k: seen.append(config.device.serial) or result
+
+    monkeypatch.setattr(daemon_mod, "start", note({"status": "started"}))
+    monkeypatch.setattr(daemon_mod, "stop", note({"status": "stopped", "running": False}))
+    monkeypatch.setattr(daemon_mod, "status", note({"running": False}))
+    monkeypatch.setattr(daemon_mod, "is_running", note(False))
+    runner.invoke(app, ["--platform", "macos", "daemon", action, *(["-q"] if action == "start" else [])])
+    assert seen and set(seen) == {"mac"}
+    seen.clear()
+    runner.invoke(app, ["daemon", action, *(["-q"] if action == "start" else [])])
+    assert seen and set(seen) == {None}  # with many possible devices nothing is guessed
