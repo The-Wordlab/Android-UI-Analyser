@@ -16,7 +16,9 @@ Tunable via ``models.apple_vision`` config block:
 
 from __future__ import annotations
 
+import json
 import logging
+import subprocess
 import sys
 from collections.abc import Sequence
 from typing import Any
@@ -27,6 +29,8 @@ from ..registry import register_ocr
 logger = logging.getLogger(__name__)
 
 _PIXELS_PER_POINT = 2
+_FRESH_S = 120.0  # The first read on a busy Mac can take over a minute.
+_FRESH = "from android_ui_analyser.providers.ocr.apple_vision import read_for_parent; read_for_parent()"
 # Languages without a Vision model of their own, and the one that reads the same script.
 _SAME_SCRIPT = {"fa": "ar", "ur": "ar", "ps": "ar", "ckb": "ar"}
 
@@ -53,6 +57,18 @@ def match_languages(wanted: Sequence[str], supported: Sequence[str]) -> list[str
     return found
 
 
+class VisionFailed(RuntimeError):
+    """Vision gave an error, which says nothing about the words in the picture."""
+
+
+def read_for_parent() -> None:
+    """One picture from stdin, its words to stdout. The other end of ``_read_afresh``."""
+    asked = json.loads(sys.stdin.buffer.readline())
+    image = ScreenImage(sys.stdin.buffer.read(), logical_width=asked["logical_width"])
+    boxes = AppleVisionOcrProvider(asked["settings"]).read_here(image)
+    json.dump([[box.text, box.bounds, box.confidence] for box in boxes], sys.stdout)
+
+
 @register_ocr("apple_vision")
 class AppleVisionOcrProvider(OcrProvider):
     """macOS Vision framework OCR provider."""
@@ -72,10 +88,35 @@ class AppleVisionOcrProvider(OcrProvider):
         return Availability(True, "apple_vision available")
 
     def recognize(self, image: ScreenImage) -> list[TextBox]:
-        avail = self.is_available()
-        if not avail.ok:
+        if not self.is_available().ok:
             return []
+        try:
+            return self.read_here(image)
+        except VisionFailed as exc:
+            # Vision that failed to load on a busy Mac stays broken in this process.
+            logger.warning("%s; reading it in a new process", exc)
+            return self._read_afresh(image)
 
+    def _read_afresh(self, image: ScreenImage) -> list[TextBox]:
+        asked = {"settings": dict(self.settings), "logical_width": image.logical_width}
+        try:
+            ran = subprocess.run(
+                [sys.executable, "-P", "-c", _FRESH],
+                input=json.dumps(asked, default=str).encode() + b"\n" + image.png_bytes,
+                capture_output=True, timeout=_FRESH_S, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VisionFailed(f"Vision failed here and in a new process: {exc}") from exc
+        if ran.returncode:
+            said = ran.stderr.decode(errors="replace").strip().splitlines()[-1:]
+            raise VisionFailed(f"Vision failed here and in a new process: {' '.join(said)}")
+        return [
+            TextBox(text=text, bounds=(x1, y1, x2, y2), confidence=confidence)
+            for text, (x1, y1, x2, y2), confidence in json.loads(ran.stdout)
+        ]
+
+    def read_here(self, image: ScreenImage) -> list[TextBox]:
+        """Read in this process, or raise :class:`VisionFailed`."""
         import Quartz
         import Vision
         from Foundation import NSDictionary
@@ -113,7 +154,7 @@ class AppleVisionOcrProvider(OcrProvider):
         ok, error = handler.performRequests_error_([req], None)
         if not ok:
             # Not the same as a picture without words, so the chain must hear of it.
-            raise RuntimeError(f"Vision could not read the picture: {error}")
+            raise VisionFailed(f"Vision could not read the picture: {error}")
 
         observations = req.results()
         if not observations:

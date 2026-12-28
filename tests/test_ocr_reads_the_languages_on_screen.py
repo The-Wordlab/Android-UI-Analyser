@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,6 +20,7 @@ from android_ui_analyser.platforms.identity import TargetRef
 from android_ui_analyser.providers.base import DetBox, ScreenImage, TextBox
 from android_ui_analyser.providers.ocr.apple_vision import (
     AppleVisionOcrProvider,
+    VisionFailed,
     match_languages,
     wanted_languages,
 )
@@ -66,8 +68,31 @@ def test_the_language_is_found_by_itself_unless_named() -> None:
 
 
 def test_a_reader_that_failed_is_not_a_picture_without_words() -> None:
-    with pytest.raises(RuntimeError, match="could not read.*model did not load"):
+    with (
+        patch("subprocess.run", return_value=SimpleNamespace(returncode=1, stderr=b"no\nmodel gone\n")),
+        pytest.raises(VisionFailed, match="here and in a new process: model gone"),
+    ):
         request_for({}, answer=(False, "model did not load"))
+
+
+@on_a_mac
+def test_a_reader_that_broke_reads_in_a_new_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PIL import ImageDraw, ImageFont
+
+    picture = _blank(900, 160)
+    ImageDraw.Draw(picture).text(
+        (30, 30), "Harbour desk", fill="black", font=ImageFont.load_default(size=70)
+    )
+    image = ScreenImage(ScreenImage.from_pil(picture).png_bytes, logical_width=450)
+    provider = AppleVisionOcrProvider({"languages": "en"})
+    here = provider.recognize(image)
+
+    def broken(self: AppleVisionOcrProvider, image: ScreenImage) -> list:
+        raise VisionFailed("model did not load")
+
+    monkeypatch.setattr(AppleVisionOcrProvider, "read_here", broken)
+    assert here and "Harbour" in here[0].text
+    assert provider.recognize(image) == here
 
 
 def test_named_languages_are_set_and_unknown_ones_fall_back() -> None:
