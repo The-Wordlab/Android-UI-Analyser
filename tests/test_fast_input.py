@@ -264,3 +264,34 @@ def test_replace_input_refuses_fallback_if_empty_field_cannot_be_reconfirmed():
     with pytest.raises(DeviceError, match="empty focused field"):
         dev.send_text("new synthetic prompt", clear=True)
     dev._call.assert_not_called()
+
+
+@pytest.mark.parametrize(("before", "after", "landed"), [
+    ("Search settings", "battery", True),  # an empty field that reports its hint
+    ("hello world", "hello batteryworld", True),  # the cursor stood in the middle
+    ("Search settings", "Search settings", False),
+    ("battery", "battery", False),  # the same words were there before, so nothing arrived
+    ("hello", "goodbye battery", False),
+])
+def test_typing_at_the_cursor_is_checked_against_what_a_field_can_show(
+    before: str, after: str, landed: bool
+) -> None:
+    field = {"text": before}
+    focused = MagicMock()
+    focused.get_text.side_effect = lambda: field["text"]
+    u2 = MagicMock(return_value=focused)
+    u2.clipboard = ""
+
+    def shell(cmd: str) -> str:
+        if cmd == "input keyevent 279":
+            field["text"] = after
+        return ""
+
+    u2.shell = shell
+    dev = _bare_device(u2)
+    dev._call = lambda name, *args, **_kw: setattr(u2, "clipboard", args[0])  # type: ignore[method-assign]
+    if landed:
+        dev.send_text("battery", clear=False)
+    else:
+        with pytest.raises(DeviceError, match="could not be verified"):
+            dev.send_text("battery", clear=False)

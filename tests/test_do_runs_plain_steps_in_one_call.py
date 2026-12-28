@@ -338,3 +338,13 @@ def test_an_address_for_auas_own_browser_is_told_where_it_goes() -> None:
         "--platform", "web", "session", "start", "--goal", "x", "--url", "http://127.0.0.1:9/",
     ])
     assert ran.exit_code != 0 and "--serial URL" in ran.output
+
+
+def test_text_waits_for_the_field_that_the_step_before_opened(engine: Any, monkeypatch) -> None:
+    field = _element(7, "EditText", "Search")
+    frames = [[field], [field], [field.model_copy(update={"focused": True})]]
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(
+        elements=frames.pop(0) if len(frames) > 1 else frames[0]))
+    sent: list[str] = []
+    monkeypatch.setattr(engine.device, "send_text", lambda text, *, clear=True: sent.append(text), raising=False)
+    assert engine.do_steps(["tap New", "type battery"]).ok and sent == ["battery"]

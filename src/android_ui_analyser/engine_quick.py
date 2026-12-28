@@ -227,10 +227,16 @@ def _field(self: Engine, name: str) -> dict[str, Any]:
     return how  # Several fields: the ordinary lookup says so, with what is there.
 
 
-def _type_here(self: Engine, text: str) -> None:
+def _type_here(self: Engine, text: str, patience: float) -> None:
     """Type into the field that has the focus, when there is exactly one."""
-    seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
-    fields = [el for el in seen.elements if el.focused and not el.password and is_field(el)]
+    end = time.monotonic() + patience
+    while True:
+        seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
+        fields = [el for el in seen.elements if el.focused and not el.password and is_field(el)]
+        # The step before may have opened a field that takes the cursor a moment later.
+        if len(fields) == 1 or time.monotonic() >= end:
+            break
+        time.sleep(0.15)
     if len(fields) != 1:
         raise UsageError(
             "no single text field has the focus",
@@ -358,7 +364,7 @@ def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> st
                 lambda: self.input_text(text=what, **_field(self, step.into), observe=False), patience
             ))
         else:
-            _type_here(self, what)
+            _type_here(self, what, patience)
     elif verb == "clear":
         _until_found(lambda: self.clear(**_field(self, what), observe=False), patience)
     elif verb in {"turn on", "turn off"}:

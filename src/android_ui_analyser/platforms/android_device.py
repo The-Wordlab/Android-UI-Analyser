@@ -431,6 +431,21 @@ def _app_clear_unsettled_warning(package: str, reason: str) -> str:
     )
 
 
+_UNRESOLVED_LINK = re.compile(r"^Error: .*unable to resolve Intent", re.MULTILINE)
+
+
+def _typed_into(before: str, text: str, after: str | None) -> bool:
+    """Is *after* the old value with *text* added somewhere? The cursor may stand in the middle.
+
+    An empty field reports its hint as its value, and then *text* stands alone.
+    """
+    if not text or after is None or after == before:
+        return False
+    return after == text or any(
+        after == before[:at] + text + before[at:] for at in range(len(before) + 1)
+    )
+
+
 class AndroidRuntimeBase(TargetRuntime, ABC):
     """Legacy Android runtime surface retained behind :class:`AndroidPlatform`.
 
@@ -1433,10 +1448,9 @@ class Uiautomator2Device(AndroidRuntimeBase):
             self.paste()
             paste_dispatched = True
 
-            expected = text if clear else before + text
             for attempt in range(4):
                 after = self.focused_text()
-                if after == expected:
+                if after == text if clear else _typed_into(before, text, after):
                     return True
                 if attempt < 3:
                     time.sleep(0.03)
@@ -2742,17 +2756,23 @@ class Uiautomator2Device(AndroidRuntimeBase):
         )
 
     def open_link(self, uri: str, *, package: str | None = None) -> None:
-        # Prefer package-scoped VIEW intent to skip the system "Open with…" chooser.
+        # `am start -a VIEW -d <uri>` jumps straight to a deeplinked screen (or triggers app
+        # actions like setting feature flags). Prefer a package-scoped intent to skip the
+        # system "Open with…" chooser.
+        asked = f"am start -a android.intent.action.VIEW -d {shlex.quote(uri)}"
         if package:
-            from shlex import quote
-
-            self._d.shell(
-                f"am start -a android.intent.action.VIEW -d {quote(uri)} -p {quote(package)}"
+            said = self._d.shell(f"{asked} -p {shlex.quote(package)}")
+        else:
+            said = self._call("shell", asked)
+        # `am` leaves with 0 also when no app takes the address. Only its words say so.
+        if _UNRESOLVED_LINK.search(str(getattr(said, "output", said))):
+            raise DeviceError(
+                f"{package} does not open this address" if package else "no app opens this address",
+                code="link_not_handled",
+                hint="Nothing was opened. "
+                + ("If another app should open it, add `--no-package-pin` or `--package ID`. " if package else "")
+                + "To open an app use `aua app launch-and-analyze PACKAGE`.",
             )
-            return
-        # u2's open_url shells out to `am start -a VIEW -d <uri>`; jumps straight to a
-        # deeplinked screen (or triggers app actions like setting feature flags).
-        self._call("open_url", uri)
 
     def query_uri_handlers(self, uri: str) -> list[str]:
         from shlex import quote
