@@ -17,6 +17,8 @@ notes, so you can check for a newer version — and read what changed — withou
   front. AuA took it for an app that had come forward by itself, and sent you back.
 - iOS simulator: `aua do "tap Search" "type battery"` types into the field that was tapped, and checks that
   it shows the text. It asked for the name of the field, because the simulator never says where the cursor is.
+- Mac: the commands after `aua journey start` work in the app of the journey.
+- Chrome: a page opened with `--format text` keeps the names of its fields.
 - A failed `aua do` step keeps its own advice in `hint`. A general note replaced it.
 
 ## [0.72.0] - 2026-12-28

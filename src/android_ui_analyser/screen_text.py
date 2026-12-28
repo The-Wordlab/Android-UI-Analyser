@@ -487,9 +487,9 @@ def _session_finished(data: dict[str, Any]) -> str:
     if data.get("hint"):
         out.append(f"hint: {_said(data['hint'])}")
     steps = [step for step in data["cleanup"] if isinstance(step, dict)]
-    if done := [_said(step.get("action")).replace("_", " ") for step in steps if step.get("ok")]:
+    if done := [_said(step.get("action")).replace("_", " ") for step in steps if step.get("ok") is not False]:
         out.append(f"put back: {', '.join(done)}")
-    out += [f"! NOT put back: {_json(step)}" for step in steps if not step.get("ok")]
+    out += [f"! NOT put back: {_json(step)}" for step in steps if step.get("ok") is False]
     return "\n".join(out + _rest(data, _FINISHED))
 
 

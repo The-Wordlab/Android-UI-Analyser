@@ -766,6 +766,8 @@ def _session_start_impl(
     if package and attach_running:
         out["package"] = package
         out["attached"] = True
+    elif package and self.platform.supports("app.attach"):
+        out["package"] = package  # what later commands work in
     elif package and not launch_app:
         # The current observation can legitimately belong to the launcher while a harness starts
         # recording. Preserve the app selected for the deferred deterministic launch.

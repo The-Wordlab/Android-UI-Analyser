@@ -1933,11 +1933,8 @@ def _hand_over_app(engine: Engine, started: dict[str, Any]) -> None:
     The session starts in this process and every later command runs in the daemon. Where an app is
     no more than a choice AuA remembers, the daemon would have none, or still the one from before.
     """
-    if not started.get("ok") or not engine.platform.supports("app.attach"):
-        return
-    screen = (started.get("observation") or {}).get("screen") or {}
-    app = started.get("package") if started.get("attached") else screen.get("package")
-    if not app:
+    app = started.get("package")
+    if not app or not started.get("ok") or not engine.platform.supports("app.attach"):
         return
     engine.release_device_use()  # the daemon waits for this before it touches the device
     try:
@@ -4456,7 +4453,7 @@ def open(  # noqa: A001 - matches the user-facing verb `aua open-and-analyze`
                         result["cleanup_call"]["cli"] = "aua --platform chrome session finish"
                     if not observe:
                         result.pop("observation", None)
-                    if _OBSERVATION_VIEW is not None:
+                    if _OBSERVATION_VIEW is not None and fmt is not OutputFormat.text:
                         result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
                 _emit(result, fmt)
                 return
@@ -5004,7 +5001,7 @@ def session_start_cmd(
             **initial,
             **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
-        if package and isinstance(result, dict):
+        if isinstance(result, dict):
             _hand_over_app(engine, result)
         if isinstance(result, dict) and _OBSERVATION_VIEW is not None and fmt is not OutputFormat.text:
             result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
@@ -12758,7 +12755,14 @@ def _install_command_accounting(target: typer.Typer) -> None:
             _install_command_accounting(child)
 
 
-_register_development_commands(app, _run, _route, _emit)
+def _route_development(engine: Engine, method: str, **kwargs: Any) -> Any:
+    result = _route(engine, method, **kwargs)
+    if method == "journey_start" and isinstance(result, dict):
+        _hand_over_app(engine, result)
+    return result
+
+
+_register_development_commands(app, _run, _route_development, _emit)
 _install_command_accounting(app)
 
 

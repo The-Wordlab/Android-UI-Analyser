@@ -32,7 +32,7 @@ def _hand_over(monkeypatch: pytest.MonkeyPatch, started: dict[str, Any], *, atta
     return seen
 
 
-STARTED = {"ok": True, "observation": {"screen": {"package": "com.example.boats"}}}
+STARTED = {"ok": True, "package": "com.example.boats"}
 
 
 def test_the_daemon_is_told_the_app_after_this_process_let_go_of_the_device(
@@ -41,14 +41,23 @@ def test_the_daemon_is_told_the_app_after_this_process_let_go_of_the_device(
     # The daemon waits for a device this process still holds, so the order is the point.
     told = ("app_attach", {"app": "com.example.boats"})
     assert _hand_over(monkeypatch, dict(STARTED)) == ["let go", told]
-    pinned = {**STARTED, "attached": True, "package": "PID:41"}
+    pinned = {**STARTED, "package": "PID:41"}
     assert _hand_over(monkeypatch, pinned)[1] == ("app_attach", {"app": "PID:41"})
 
 
 def test_nothing_is_handed_over_without_an_app_to_remember(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _hand_over(monkeypatch, dict(STARTED), attaches=False) == []
-    assert _hand_over(monkeypatch, {"ok": False}) == []
-    assert _hand_over(monkeypatch, {"ok": True, "observation": None}) == []
+    assert _hand_over(monkeypatch, {**STARTED, "ok": False}) == []
+    assert _hand_over(monkeypatch, {"ok": True}) == []
+
+
+def test_an_authored_journey_hands_its_app_over_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    told: list[Any] = []
+    monkeypatch.setattr(cli, "_route", lambda _, method, **args: dict(STARTED))
+    monkeypatch.setattr(cli, "_hand_over_app", lambda _, started: told.append(started["package"]))
+    cli._route_development(None, "journey_start")  # type: ignore[arg-type]
+    cli._route_development(None, "journey_status")  # type: ignore[arg-type]
+    assert told == ["com.example.boats"]
 
 
 def test_a_failed_hand_over_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,6 +78,7 @@ def test_a_session_takes_a_loose_app_name(engine, monkeypatch, launch: bool) -> 
     started = engine.session_start(
         goal="Find Continue", package="notes", launch_app=launch, provision_target=False,
     )
+    assert started["package"] == APP_ID
     assert started["ok"] and started["observation"]["screen"]["package"] == APP_ID
     assert opened == ([APP_ID] if launch else []) and engine.device._app == APP_ID
 
