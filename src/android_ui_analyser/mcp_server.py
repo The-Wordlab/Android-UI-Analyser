@@ -2570,7 +2570,8 @@ def _tool_definitions() -> list[types.Tool]:
                     "path": {
                         "type": "string",
                         "description": (
-                            "Target path override; the selected platform chooses its default."
+                            "Rarely needed: a name or folder on the device, not a file on this "
+                            "machine. Give the file to keep to screen_record_stop."
                         ),
                     },
                 },

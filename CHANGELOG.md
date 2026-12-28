@@ -16,6 +16,11 @@ notes, so you can check for a newer version — and read what changed — withou
 - `install` also compares the build when the versions match. A rebuild with the same version is
   installed (`reason: build-differs`); before, it was skipped and the old build was tested.
 
+### Fixed
+
+- `screen_record_start` with a `path` works over `aua mcp --http`. The path was read as a folder on
+  the server and then created on the device, so it always failed.
+
 ## [0.73.0] - 2026-12-28
 
 ### Changed

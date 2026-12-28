@@ -21,9 +21,7 @@ from .mcp_http import WORKSPACE_ENV, uploads_dir
 # workspace too, so loading from there still works.
 OUTPUT_PATHS: dict[str, tuple[str, ...]] = {
     "screenshot": ("path",),
-    "screen_record_start": ("path",),
     "screen_record_stop": ("path",),
-    "record_start": ("path",),
     "record_stop": ("path",),
     "capture_export": ("path",),
     "capture_sheet": ("path",),
