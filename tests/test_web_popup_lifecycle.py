@@ -101,3 +101,23 @@ def test_stale_closed_handle_is_recovered_even_without_close_callback(connection
     stale = connection._context.new_page("https://fixture.test/stale")
     stale.closed = True
     assert connection.url == parent.url
+
+
+def test_a_page_that_closes_while_it_is_set_up_is_no_error(connection):
+    from playwright.sync_api import Error
+
+    class TargetClosedError(Error):
+        pass
+
+    def shape(error):
+        def fail(page):
+            raise error
+
+        return fail
+
+    connection._apply_throttle_to_page = shape(TargetClosedError("page has been closed"))
+    connection._context.new_page("https://fixture.test/short")
+    # A page that is still open has to be shaped, so this failure stays visible.
+    connection._apply_throttle_to_page = shape(Error("refused"))
+    with pytest.raises(Error, match="refused"):
+        connection._context.new_page("https://fixture.test/open")

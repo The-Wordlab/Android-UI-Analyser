@@ -17,6 +17,12 @@ notes, so you can check for a newer version — and read what changed — withou
   `session finish`, `has` and commands that are refused, such as `goto`. On a small page `session start`
   takes 800 letters, not 6,800, and `has` says "yes" or "no".
 
+### Fixed
+
+- Mac: `aua session start --package NAME` takes a loose name such as `calculator`, and the commands after
+  it work in that app. They said that no app was named, or worked in the app used before.
+- A web page that closes while AuA is still setting it up no longer writes an error dump to the log.
+
 ## [0.71.1] - 2026-12-28
 
 ### Fixed

@@ -1058,6 +1058,9 @@ def dispatch(engine: Engine, request: dict[str, Any]) -> dict[str, Any]:
         elif cmd == "app_list":
             return _result_ok(engine.app_list(**args))
 
+        elif cmd == "app_attach":
+            return _result_ok(engine.app_attach(**args))
+
         elif cmd == "app_window":
             return _result_ok(engine.app_window(**args).model_dump(mode="json"))
 

@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .. import read_budget
-from ..errors import DeviceError, InterruptedInputError, UsageError, WindowClosedError
+from ..errors import AuaError, DeviceError, InterruptedInputError, UsageError, WindowClosedError
 from ..providers.base import ScreenImage
 from ..schema import AppContext, Bounds, Element, MatchMode
 from . import macos_scroll, macos_tree
@@ -420,7 +420,10 @@ class MacRuntime(TargetRuntime):
             raise DeviceError(
                 "Name the Mac app to observe.",
                 code="no_target",
-                hint="Set platforms.macos.app or pass package with launch_app=false in session_start.",
+                hint=(
+                    'Start with the step "open NAME", or with `aua session start --package NAME '
+                    "--no-launch-app` (MCP: package and launch_app=false)."
+                ),
             )
         self._app_id(app)
         return app
@@ -2230,11 +2233,15 @@ class MacRuntime(TargetRuntime):
 
     def find_app(self, name: str) -> str:
         """The id of the app that ``name`` loosely names."""
-        if process_id(name) is not None or _bundle(name) == _bundle(self._app):
+        bound = _bundle(name) == _bundle(self._app)
+        if process_id(name) is not None or (bound and "." in name) or self._maybe_host() is None:
             return name
-        if self._maybe_host() is None:
-            return name
-        app = self._apps().find(name)
+        try:
+            app = self._apps().find(name)
+        except AuaError:
+            if bound:  # AuA already works in it, so its name was good enough
+                return name
+            raise
         self._refuse_denied(app)
         return app.app_id
 

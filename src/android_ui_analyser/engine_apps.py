@@ -1128,6 +1128,12 @@ def app_list(self: Engine, query: str | None = None) -> dict[str, Any]:
     return {"ok": True, "action": "app-list", **directory.list_apps(query)}
 
 
+def app_attach(self: Engine, app: str) -> dict[str, Any]:
+    """Work in an app that is already open, without starting it or touching its window."""
+    self.platform.runtime_capability("app.attach", self.device).attach_app(app)
+    return {"ok": True, "action": "app-attach", "app": app}
+
+
 def app_window(
     self: Engine, title: str, *, observe: bool = True, with_image: bool | str | None = None,
 ) -> ActionResult:

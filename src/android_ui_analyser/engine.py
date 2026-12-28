@@ -2881,6 +2881,7 @@ class Engine:
     app = engine_apps.app
     app_status = engine_apps.app_status
     app_list = engine_apps.app_list
+    app_attach = engine_apps.app_attach
     app_window = engine_apps.app_window
     install_app = engine_apps.install_app
     database_list = engine_apps.database_list

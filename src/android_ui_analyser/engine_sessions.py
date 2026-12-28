@@ -511,6 +511,9 @@ def _session_start_impl(
                     f"could not grant runtime permissions to {package}",
                     code="app_grant_failed",
                 )
+        if observation is None and package and self.platform.supports("app.directory"):
+            # "calculator" names an app; what comes to the front is known by its full id.
+            package = self.platform.runtime_capability("app.directory", self.device).find_app(package)
         attach_running = bool(
             observation is None and package and not launch_app and self.platform.supports("app.attach")
         )

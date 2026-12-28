@@ -1047,7 +1047,12 @@ class PlaywrightConnection:
                 "websocket", "info", "websocket opened", url=socket.url
             ),
         )
-        self._apply_throttle_to_page(page)
+        try:
+            self._apply_throttle_to_page(page)
+        except Exception as exc:
+            # A page that closed while it was set up has no network left to shape.
+            if type(exc).__name__ != "TargetClosedError" and not page.is_closed():
+                raise
 
     def _apply_throttle_to_page(self, page: Any) -> None:
         if self._options.browser != "chromium":

@@ -444,8 +444,8 @@ def _verdict(data: dict[str, Any]) -> list[str]:
 
 def _call(call: Any, mcp: bool) -> str:
     """A suggested next call, in the words of the one who reads it."""
-    if not isinstance(call, dict):
-        return ""
+    if not isinstance(call, dict) or call.get("executes") is False:
+        return ""  # advice to look around is no call
     if not mcp:
         return _said(call.get("cli"))
     tool = call.get("mcp") or {}

@@ -1927,6 +1927,27 @@ def _replace_runtime_mismatched_daemon(daemon_mod: Any, cfg: Any, expected: str)
     return False
 
 
+def _hand_over_app(engine: Engine, started: dict[str, Any]) -> None:
+    """Tell the warm daemon which app a session began in.
+
+    The session starts in this process and every later command runs in the daemon. Where an app is
+    no more than a choice AuA remembers, the daemon would have none, or still the one from before.
+    """
+    if not started.get("ok") or not engine.platform.supports("app.attach"):
+        return
+    screen = (started.get("observation") or {}).get("screen") or {}
+    app = started.get("package") if started.get("attached") else screen.get("package")
+    if not app:
+        return
+    engine.release_device_use()  # the daemon waits for this before it touches the device
+    try:
+        _route(engine, "app_attach", app=app)
+    except AuaError as exc:
+        started.setdefault("warnings", []).append(
+            f"Later commands do not know this app yet ({exc.message}). Begin with the step \"open {app}\"."
+        )
+
+
 def _route(engine: Engine, method: str, **kwargs: Any) -> Any:
     """Run an engine call through the daemon when one is live, else in-process.
 
@@ -4983,6 +5004,8 @@ def session_start_cmd(
             **initial,
             **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
+        if package and isinstance(result, dict):
+            _hand_over_app(engine, result)
         if isinstance(result, dict) and _OBSERVATION_VIEW is not None and fmt is not OutputFormat.text:
             result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
         _emit(result, fmt)
