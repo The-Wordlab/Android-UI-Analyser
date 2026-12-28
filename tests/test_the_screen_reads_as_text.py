@@ -232,3 +232,63 @@ def test_a_screen_that_cannot_be_read_says_why() -> None:
         "observation_error": "no_target", "note": "Readback unavailable: no running Mac app matches Demo.",
     })
     assert text is not None and "no running Mac app matches Demo" in text
+
+
+PROGRESS = {
+    "completed": 0, "total": 2, "current": {"id": "phase_1", "objective": "open the log"},
+    "upcoming": [{"id": "phase_2", "objective": "save a note"}],
+    "checkpoint": {
+        "cli": '--phase-done phase_1="<observable facts or observation_contract.evidence_id>"',
+        "mcp": {"phase_done": {"id": "phase_1", "evidence": "<observable facts or observation evidence_id>"}},
+    },
+    "next_call": {"cli": "aua tap-and-analyze --text Log", "mcp": {"tool": "tap_and_analyze", "arguments": {"text": "Log"}}},
+}
+
+
+def test_a_new_session_says_the_goal_the_next_call_and_the_screen() -> None:
+    started = {
+        "ok": True, "goal": "open the log; save a note", "serial": "boat-1", "goal_progress": PROGRESS,
+        "recommended_call": {**PROGRESS["next_call"], "reason": "One control fits."},  # type: ignore[dict-item]
+        "cleanup_call": {"cli": "aua session finish", "mcp": {"tool": "session_finish", "arguments": {}}},
+        "relevant_capabilities": [{"id": "x"}], "emulator_started": False, "virtual_target_started": True,
+        "relevant_knowledge": ["The log opens slowly."], "observation": FORM,
+    }
+    lines = (render_text(started) or "").splitlines()
+    assert lines[:10] == [
+        "ok session started on boat-1: open the log; save a note",
+        "goal: 0 of 2 done. Now phase_1: open the log. Then: save a note",
+        'when that is done, add to the next call: --phase-done phase_1="<what the screen shows>"',
+        "next: aua tap-and-analyze --text Log  (One control fits.)",
+        "at the end: aua session finish",
+        "virtual target started: true",
+        "relevant knowledge: 1",
+        "  The log opens slowly.",
+        "# boats · com.example.boats · 400x300",
+        lines[9],
+    ]
+    tools = render_text(started, mcp=True) or ""
+    assert 'next: tap_and_analyze {"text":"Log"}' in tools and "aua " not in tools
+
+
+def test_a_session_that_ends_says_what_was_not_put_back() -> None:
+    text = render_text({"ok": True, "verdict": "passed", "resources": {"duration_s": 3}, "cleanup": [
+        {"action": "network_restore", "ok": True}, {"action": "lease_release", "ok": False, "error": "gone"},
+    ]})
+    assert text == (
+        "ok session finished: passed\nput back: network restore\n"
+        '! NOT put back: {"action":"lease_release","ok":false,"error":"gone"}'
+    )
+
+
+def test_a_question_is_answered_in_a_word() -> None:
+    assert render_text({"found": False, "source": "hierarchy", "goal_progress": PROGRESS}) == "no"
+    assert render_text({"found": True, "source": "ocr", "text": None}) == "yes"
+    assert render_text({"found": True, "source": "ocr", "text": "Kite", "wait_clamped_from_ms": 9000,
+                        "wait_ceiling_ms": 5000}) == "yes: Kite\nwaited 5000 ms at most, not 9000"
+
+
+def test_a_refused_command_keeps_every_reason() -> None:
+    text = render_text({"ok": False, "code": "route_unknown", "hint": "Explore.", "goal": "log",
+                        "goal_progress": PROGRESS})
+    assert text is not None and text.splitlines()[:2] == ["FAILED route_unknown", "hint: Explore."]
+    assert "next: aua tap-and-analyze --text Log" in text and text.endswith("goal: log")

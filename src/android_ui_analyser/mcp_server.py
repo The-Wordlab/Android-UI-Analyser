@@ -6308,7 +6308,7 @@ def build_server(
             if as_text and isinstance(payload, dict):
                 from .screen_text import render_text
 
-                words = render_text(payload)
+                words = render_text(payload, mcp=True)
             text = words or json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":") if compact else None
             )

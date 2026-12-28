@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `--format text` (and the Mac tools over MCP) now also answers in a few words for `session start`,
+  `session finish`, `has` and commands that are refused, such as `goto`. On a small page `session start`
+  takes 800 letters, not 6,800, and `has` says "yes" or "no".
+
 ## [0.71.1] - 2026-12-28
 
 ### Fixed

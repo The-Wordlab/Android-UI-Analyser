@@ -31,6 +31,20 @@ _TOLD = frozenset({  # printed by name elsewhere, or no answer at all
     "schema_version", "items", "count", "apps", "failed_step", "next_steps", "unmet", "unconfirmed",
     "annotation_warnings",
 })
+_PLUMBING = frozenset({"ok", "goal_progress", "observation", "observation_contract", "caller", "session_id"})
+_SESSION = _PLUMBING | {
+    "goal", "serial", "package", "current_screen", "observation_note", "recommended_call", "warnings",
+    "relevant_capabilities", "aua_version", "goal_hash", "owner", "cleanup", "cleanup_call", "animations",
+    "lease_waited_ms",
+}
+_FINISHED = _PLUMBING | {
+    "verdict", "hint", "cleanup", "finished", "terminated", "summary", "resources", "review", "full_review_call",
+}
+_QUESTION = _PLUMBING | {
+    "found", "source", "bounds", "text", "hint", "wait_clamped_from_ms", "wait_ceiling_ms", "wait_ceiling_mode",
+}
+_REFUSAL = _PLUMBING | {"code", "hint", "finished", "terminated", "summary", "full_review_call"}
+_EVIDENCE = re.compile(r"<observable facts[^>]*>")
 Box = tuple[int, int, int, int]
 
 
@@ -428,13 +442,90 @@ def _verdict(data: dict[str, Any]) -> list[str]:
     return out
 
 
-def _rest(data: dict[str, Any]) -> list[str]:
-    """What only this command answers, such as rows of a table. An answer is never left out in silence."""
-    from .schema import ActionResult
+def _call(call: Any, mcp: bool) -> str:
+    """A suggested next call, in the words of the one who reads it."""
+    if not isinstance(call, dict):
+        return ""
+    if not mcp:
+        return _said(call.get("cli"))
+    tool = call.get("mcp") or {}
+    return f"{tool.get('tool')} {_json(tool.get('arguments') or {})}" if tool.get("tool") else ""
 
+
+def _goal(progress: Any, mcp: bool) -> list[str]:
+    """How far the goal is, and how to say that a part of it is done."""
+    if not isinstance(progress, dict) or not isinstance(current := progress.get("current"), dict):
+        return []
+    later = "; ".join(_said(phase.get("objective")) for phase in progress.get("upcoming") or ())
+    out = [
+        f"goal: {progress.get('completed', 0)} of {progress.get('total', 1)} done. "
+        f"Now {_said(current.get('id'))}: {_said(current.get('objective'))}" + (f". Then: {later}" if later else "")
+    ]
+    checkpoint = progress.get("checkpoint") or {}
+    if checkpoint.get("cli"):
+        said = _json(checkpoint.get("mcp")) if mcp else checkpoint["cli"]
+        said = _EVIDENCE.sub("<what the screen shows>", said)  # the evidence id is not in the text
+        out.append(f"when that is done, add to the next call: {said}")
+    return out
+
+
+def _session_started(data: dict[str, Any], mcp: bool) -> str:
+    out = [f"ok session started on {_said(data.get('serial'))}: {_said(data['goal'])}"]
+    out += _goal(data.get("goal_progress"), mcp)
+    advised = data.get("recommended_call") or {}
+    if words := _call(advised, mcp):
+        out.append(f"next: {words}  ({_said(advised.get('reason'))})")
+    if words := _call(data.get("cleanup_call"), mcp):
+        out.append(f"at the end: {words}")
+    out += [f"warning: {_said(warning)}" for warning in data.get("warnings") or ()]
+    out += _rest({key: value for key, value in data.items() if value is not False}, _SESSION)
+    return "\n".join([*out, *screen_lines(data["observation"])])
+
+
+def _session_finished(data: dict[str, Any]) -> str:
+    out = [f"ok session finished: {_said(data['verdict'])}"]
+    if data.get("hint"):
+        out.append(f"hint: {_said(data['hint'])}")
+    steps = [step for step in data["cleanup"] if isinstance(step, dict)]
+    if done := [_said(step.get("action")).replace("_", " ") for step in steps if step.get("ok")]:
+        out.append(f"put back: {', '.join(done)}")
+    out += [f"! NOT put back: {_json(step)}" for step in steps if not step.get("ok")]
+    return "\n".join(out + _rest(data, _FINISHED))
+
+
+def _found(data: dict[str, Any]) -> str:
+    out = [f"yes: {_said(data.get('text'))}".removesuffix(": ") if data["found"] else "no"]
+    if data.get("hint"):
+        out.append(f"hint: {_said(data['hint'])}")
+    if data.get("wait_clamped_from_ms"):
+        out.append(f"waited {data.get('wait_ceiling_ms')} ms at most, not {data['wait_clamped_from_ms']}")
+    return "\n".join(out + _rest(data, _QUESTION))
+
+
+def _refused(data: dict[str, Any], mcp: bool) -> str:
+    """A failure of a command that is no action, such as a route nobody knows."""
+    out = [f"FAILED {_said(data['code'])}"]
+    if data.get("hint"):
+        out.append(f"hint: {_said(data['hint'])}")
+    progress = data.get("goal_progress")
+    out += _goal(progress, mcp)
+    if isinstance(progress, dict) and (words := _call(progress.get("next_call"), mcp)):
+        out.append(f"next: {words}")
+    out += _rest(data, _REFUSAL)
+    if _is_screen(data.get("observation")):
+        out += screen_lines(data["observation"])
+    return "\n".join(out)
+
+
+def _rest(data: dict[str, Any], told: frozenset[str] | None = None) -> list[str]:
+    """What only this command answers, such as rows of a table. An answer is never left out in silence."""
+    if told is None:
+        from .schema import ActionResult
+
+        told = _TOLD.union(ActionResult.model_fields)
     out: list[str] = []
     for key, value in data.items():
-        if key in ActionResult.model_fields or key in _TOLD or value is None or value in ("", [], {}):
+        if key in told or value is None or value in ("", [], {}):
             continue
         name = key.replace("_", " ")
         if isinstance(value, str):
@@ -456,7 +547,7 @@ def _is_screen(value: Any) -> bool:
     return isinstance(value, dict) and isinstance(value.get("elements"), list) and "screen" in value
 
 
-def render_text(data: dict[str, Any]) -> str | None:
+def render_text(data: dict[str, Any], *, mcp: bool = False) -> str | None:
     """*data* as text: a screen, or an action with the screen it led to. None for other results."""
     if _is_screen(data):
         return "\n".join(screen_lines(data))
@@ -466,6 +557,17 @@ def render_text(data: dict[str, Any]) -> str | None:
         ]
         head = f"{_said(data.get('outcome')) or 'read'}: {data['count']} rows"
         return "\n".join([head, *([_said(data["hint"])] if data.get("hint") else []), *rows])
+    if "action" not in data:
+        if isinstance(data.get("found"), bool) and "source" in data:
+            return _found(data)
+        if data.get("ok") is True and data.get("goal") and "cleanup_call" in data and _is_screen(
+            data.get("observation")
+        ):
+            return _session_started(data, mcp)
+        if data.get("ok") is True and data.get("verdict") and isinstance(data.get("cleanup"), list):
+            return _session_finished(data)
+        if data.get("ok") is False and isinstance(data.get("code"), str):
+            return _refused(data, mcp)
     if "action" not in data or "ok" not in data:
         return None
     lines = _verdict(data)

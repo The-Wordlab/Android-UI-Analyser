@@ -4983,7 +4983,7 @@ def session_start_cmd(
             **initial,
             **({"avoid_targets": list(avoid_target)} if avoid_target else {}),
         )
-        if isinstance(result, dict) and _OBSERVATION_VIEW is not None:
+        if isinstance(result, dict) and _OBSERVATION_VIEW is not None and fmt is not OutputFormat.text:
             result = trim_observation_payload(result, _OBSERVATION_VIEW, fmt=fmt)
         _emit(result, fmt)
         if helper and isinstance(result, dict) and result.get("ok") is False:
