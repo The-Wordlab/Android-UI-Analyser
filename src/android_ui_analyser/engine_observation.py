@@ -1874,8 +1874,15 @@ def _change_summary(
         # Only one of the two frames has words from the picture. They are neither new nor gone.
         app = [e for e in obs.elements if e.source is not Source.ocr]
         now = dict.fromkeys(_label(label) for e in app if (label := (e.text or e.content_desc or "").strip()))
-        # A tree with other words is a real change, and then the picture's words help to read it.
-        if now.keys() == dict.fromkeys(before["named"]).keys():
+        # On a wholly other screen the picture's words are new, and they help to read it.
+        named = dict.fromkeys(before["named"])
+        if now.keys() & named.keys() and now.keys() != named.keys():
+            # The same screen with something new on it. Its drawn words were there before, or not:
+            # only what the app names is sure.
+            added = [text for text in added if _label(text) in now]
+            removed = [text for text in removed if text in named]
+            count_before, count_after = before["named_count"], len(app)
+        elif now.keys() == named.keys():
             picture_only = bool(added or removed)
             added, removed = [], []
             count_before, count_after = before["named_count"], len(app)

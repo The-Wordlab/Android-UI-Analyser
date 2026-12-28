@@ -2137,6 +2137,9 @@ class MacRuntime(TargetRuntime):
                     "The app did not come to the front, and it takes this shortcut nowhere else.",
                     code="input_not_sent", hint="No key was sent. Tap the button for it instead.",
                 )
+            # An app that has just come forward may need a moment to say where its cursor is.
+            app = host.application(read.pid)
+            until(lambda: host.get(app, "AXFocusedUIElement") is not None, 0.5)
             front.leave_to_user()
             self._send(frame, "press", chord)
             time.sleep(0.05)

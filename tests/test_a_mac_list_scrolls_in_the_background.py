@@ -595,3 +595,15 @@ def test_the_event_is_addressed_to_one_process_and_window() -> None:
     finally:
         library.CFRelease(source)
     assert macos_events.window_owner(library, 2**31 - 1) is None
+
+
+def test_a_window_where_nothing_has_the_focus_is_said_in_plain_words(tmp_path) -> None:
+    mac = ChatMac()
+    mac.key_errors = [{
+        "code": "INVALID_INPUT", "mutation_dispatched": False,
+        "message": "Invalid input: Invalid target: The exact target window reports no focused element. "
+        "Background keystrokes follow the application's own keyboard focus.",
+    }] * 9
+    with pytest.raises(DeviceError, match="no key was sent") as caught:
+        runtime(tmp_path, mac).press("end")
+    assert "peekaboo" not in caught.value.message and "Tap a text field" in caught.value.hint

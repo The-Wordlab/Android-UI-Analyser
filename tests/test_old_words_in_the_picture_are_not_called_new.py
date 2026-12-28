@@ -62,6 +62,8 @@ def test_what_the_app_itself_reports_still_counts(change: Any) -> None:
     focused = _element(1, "Message", focused=True)
     said = change(_frame(FIELD), _frame(focused, DRAWN))
     assert said["changed"] is True and said["focus_moved"] and said["text_added"] == []
+    said = change(_frame(FIELD), _frame(FIELD, _element(4, "harbour"), DRAWN))
+    assert said["changed"] is True and said["text_added"] == ["harbour"] and said["node_count_delta"] == 1
     # Another screen: its drawn words are worth reading.
     said = change(_frame(FIELD), _frame(_element(3, "Members"), DRAWN))
     assert said["changed"] is True and said["text_added"] == ["Members", "Join plain"]

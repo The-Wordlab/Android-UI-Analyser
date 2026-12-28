@@ -940,6 +940,22 @@ def test_a_shortcut_in_no_menu_gets_the_front_for_a_moment(runtime, host, mac) -
     assert "gave the front back" in said
 
 
+def test_a_shortcut_waits_until_the_app_in_front_says_where_its_cursor_is(
+    runtime, host, mac, monkeypatch  # noqa: F811
+) -> None:
+    real, asked = host.get, []
+
+    def late(element: Any, name: str) -> Any:
+        if name == "AXFocusedUIElement" and host.front_pid == PID:
+            asked.append(len(mac.argv_of("peekaboo", "press")))
+            return None if len(asked) < 3 else real(element, name) or host.window
+        return real(element, name)
+
+    monkeypatch.setattr(host, "get", late)
+    runtime.press("cmd+f")
+    assert asked[:3] == [0, 0, 0] and len(mac.argv_of("peekaboo", "press")) == 1
+
+
 def test_a_menu_command_gives_the_front_back(runtime, host, monkeypatch) -> None:
     from android_ui_analyser.platforms import macos_runtime
 
