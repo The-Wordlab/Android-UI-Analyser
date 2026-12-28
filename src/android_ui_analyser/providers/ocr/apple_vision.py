@@ -110,9 +110,10 @@ class AppleVisionOcrProvider(OcrProvider):
         req.setRecognitionLevel_(level)
         self._set_languages(req)
 
-        ok, _err = handler.performRequests_error_([req], None)
+        ok, error = handler.performRequests_error_([req], None)
         if not ok:
-            return []
+            # Not the same as a picture without words, so the chain must hear of it.
+            raise RuntimeError(f"Vision could not read the picture: {error}")
 
         observations = req.results()
         if not observations:

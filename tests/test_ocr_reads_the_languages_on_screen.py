@@ -31,12 +31,14 @@ on_a_mac = pytest.mark.skipif(
 )
 
 
-def request_for(settings: dict, image: ScreenImage | None = None) -> tuple[MagicMock, MagicMock]:
+def request_for(
+    settings: dict, image: ScreenImage | None = None, answer: tuple[bool, object] = (True, None)
+) -> tuple[MagicMock, MagicMock]:
     vision, quartz = MagicMock(), MagicMock()
     request = vision.VNRecognizeTextRequest.alloc.return_value.init.return_value
     request.supportedRecognitionLanguagesAndReturnError_.return_value = (SUPPORTED, None)
     handler = vision.VNImageRequestHandler.alloc.return_value.initWithData_options_.return_value
-    handler.performRequests_error_.return_value = (True, None)
+    handler.performRequests_error_.return_value = answer
     request.results.return_value = []
     provider = AppleVisionOcrProvider(settings)
     with (
@@ -61,6 +63,11 @@ def test_the_language_is_found_by_itself_unless_named() -> None:
         request, _ = request_for(settings)
         request.setAutomaticallyDetectsLanguage_.assert_called_once_with(True)
         request.setRecognitionLanguages_.assert_not_called()
+
+
+def test_a_reader_that_failed_is_not_a_picture_without_words() -> None:
+    with pytest.raises(RuntimeError, match="could not read.*model did not load"):
+        request_for({}, answer=(False, "model did not load"))
 
 
 def test_named_languages_are_set_and_unknown_ones_fall_back() -> None:

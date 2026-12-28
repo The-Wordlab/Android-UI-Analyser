@@ -434,6 +434,7 @@ def do_steps(
                     guard.identifier(step, name[4:])
                 elif name and not name.startswith("el:"):
                     guard.words(step, name)
+    self.device.hold_window(True)  # No target, or one in use: say that. No step has run yet.
     try:
         return _run_plan(self, plan, guard, observe, with_image)
     finally:

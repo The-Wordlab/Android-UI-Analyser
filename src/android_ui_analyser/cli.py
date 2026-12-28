@@ -4931,7 +4931,11 @@ def session_start_cmd(
             raise UsageError("The fallback option requires --platform chrome and --url.")
         if url is not None:
             if not _opts(ctx).chrome:
-                raise UsageError("--url requires --platform chrome.")
+                raise UsageError(
+                    "--url requires --platform chrome.",
+                    hint="For AuA's own browser name the page as the target: "
+                    "`aua --platform web --serial URL session start --goal ...`.",
+                )
             from .platforms.web import chrome_destination
 
             initial["_initial_link"] = chrome_destination(url)

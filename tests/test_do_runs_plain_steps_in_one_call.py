@@ -316,3 +316,25 @@ def test_a_place_only_for_the_user_ends_the_steps(engine: Any, monkeypatch: pyte
     # A step that names its own destination does not land in the place before it.
     assert engine.do_steps(["open settings:displays", "open Notes"]).ok
     assert engine.calls == []
+
+
+def test_without_a_target_it_says_so_and_not_that_a_step_may_have_run(engine: Any) -> None:
+    def gone(on: bool) -> None:
+        raise UsageError("no target", code="no_target", hint="name one")
+
+    engine.device.hold_window = gone
+    with pytest.raises(UsageError) as caught:
+        engine.do_steps(["tap New"])
+    assert caught.value.code == "no_target" and caught.value.hint == "name one"
+    assert engine.calls == []
+
+
+def test_an_address_for_auas_own_browser_is_told_where_it_goes() -> None:
+    from typer.testing import CliRunner
+
+    from android_ui_analyser.cli import app
+
+    ran = CliRunner().invoke(app, [
+        "--platform", "web", "session", "start", "--goal", "x", "--url", "http://127.0.0.1:9/",
+    ])
+    assert ran.exit_code != 0 and "--serial URL" in ran.output

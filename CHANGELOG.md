@@ -66,6 +66,9 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- When Apple's picture reader fails, AuA no longer takes the picture for one without words.
+- `aua do` without a target now says that there is none and how to name one. It used to say that the
+  action may have run. `session start --url` on the web platform says to use `--serial URL`.
 - A tap into a rich text box works again in a Mac browser that has been behind other windows for a while.
   The page reports its cursor late, so AuA took every such tap for a miss.
 - A tap that puts the cursor in a text field now says so. It used to say `no-change` and suggest a
