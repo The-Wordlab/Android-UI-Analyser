@@ -27,6 +27,10 @@ _KINDS = (
     ("button", "button"),  # also when it is disabled and cannot be pressed
 )
 _NAMELESS = frozenset({"", "group", "button", "image", "generic", "cell", "row"})
+_TOLD = frozenset({  # printed by name elsewhere, or no answer at all
+    "schema_version", "items", "count", "apps", "failed_step", "next_steps", "unmet", "unconfirmed",
+    "annotation_warnings",
+})
 Box = tuple[int, int, int, int]
 
 
@@ -403,6 +407,8 @@ def _verdict(data: dict[str, Any]) -> list[str]:
             out.append("changed: not known, words in the picture were read only once")
     if data.get("observation_error") and data.get("note"):
         out.append(f"! {_said(data['note'])}")
+    elif ok is False and data.get("note"):
+        out.append(f"note: {_said(data['note'])}")
     awaited = data.get("await_outcome")
     if awaited:
         out.append(f"until: {_said(awaited)}")
@@ -420,6 +426,30 @@ def _verdict(data: dict[str, Any]) -> list[str]:
     if isinstance(logs, dict) and logs.get("errors"):
         out.append(f"app errors: {_said(logs['errors'])[:_LONG]}")
     return out
+
+
+def _rest(data: dict[str, Any]) -> list[str]:
+    """What only this command answers, such as rows of a table. An answer is never left out in silence."""
+    from .schema import ActionResult
+
+    out: list[str] = []
+    for key, value in data.items():
+        if key in ActionResult.model_fields or key in _TOLD or value is None or value in ("", [], {}):
+            continue
+        name = key.replace("_", " ")
+        if isinstance(value, str):
+            lines = [line.rstrip() for line in value.splitlines()]
+            out += [f"{name}: {_said(value)}"] if len(lines) < 2 else [f"{name}:", *lines]
+        elif isinstance(value, list):
+            out.append(f"{name}: {len(value)}")
+            out += [f"  {_said(row) if isinstance(row, str) else _json(row)}" for row in value]
+        else:
+            out.append(f"{name}: {_json(value)}")
+    return out
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
 def _is_screen(value: Any) -> bool:
@@ -451,6 +481,8 @@ def render_text(data: dict[str, Any]) -> str | None:
             lines.append(f"{_said(app.get('name'))}  {_said(app.get('app'))}{state}")
             lines += [f"  {_said(title)}" for title in app.get("windows") or []]
         lines[0] += f" {len(data['apps'])} found"
+    if data.get("observation") is None:
+        lines += _rest(data)
     if _is_screen(data.get("observation")):
         told = ("stale_risk", "arrival_state") if data.get("stale_risk") else ()
         lines += screen_lines(data["observation"], told)

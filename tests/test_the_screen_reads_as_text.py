@@ -138,6 +138,27 @@ def test_what_a_list_holds_follows_it_and_a_row_is_one_line() -> None:
     ]
 
 
+def test_what_only_this_command_answers_is_never_left_out() -> None:
+    text = render_text({
+        "ok": True, "action": "database-query", "columns": ["id", "name"], "rows_read": 2, "wal": False,
+        "found": [{"id": 1, "name": "Kite"}, {"id": 2, "name": "Oar"}], "stdout": "one\n  two\n",
+        "empty": None, "caller": {"gap_ms": 4},
+    })
+    assert text == (
+        "ok database-query\ncolumns: 2\n  id\n  name\nrows read: 2\nwal: false\nfound: 2\n"
+        '  {"id":1,"name":"Kite"}\n  {"id":2,"name":"Oar"}\nstdout:\none\n  two'
+    )
+    # With a screen the answer is the screen, and what came with it stays out of the way.
+    seen = render_text({"ok": True, "action": "tap", "rows_read": 2, "observation": FORM}) or ""
+    assert "rows read" not in seen and "Paper boats" in seen
+
+
+def test_advice_of_a_failure_is_shown() -> None:
+    failed = {"ok": False, "action": "do", "detail": "stopped", "note": "Name it: type hello into Message."}
+    assert render_text(failed) == "FAILED do stopped\nnote: Name it: type hello into Message."
+    assert render_text({**failed, "ok": True}) == "ok do stopped"
+
+
 def test_apps_and_their_windows_are_listed() -> None:
     text = render_text({"ok": True, "action": "app-list", "current": None, "apps": [
         {"name": "Boats", "app": "com.example.boats", "running": True, "windows": ["Harbour", "Log"]},

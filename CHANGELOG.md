@@ -15,6 +15,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 - `aua --platform macos --format text app list` lists the apps and their windows. It printed only
   "ok app-list".
+- `--format text` shows the whole answer of commands that return no screen, such as `teardown status`,
+  `db query` and `shell`. It printed only "ok" and the name. A failed step also shows its advice.
 - On a Mac, `aua do` without an app says that no app was named. It said that the action may have run.
 
 ## [0.71.0] - 2026-12-28
