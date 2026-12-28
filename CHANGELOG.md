@@ -11,6 +11,12 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- `aua --platform macos --format text app list` lists the apps and their windows. It printed only
+  "ok app-list".
+- On a Mac, `aua do` without an app says that no app was named. It said that the action may have run.
+
 ## [0.71.0] - 2026-12-28
 
 ### Added

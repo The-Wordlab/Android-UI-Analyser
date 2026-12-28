@@ -444,6 +444,13 @@ def render_text(data: dict[str, Any]) -> str | None:
             key = f"  {item['key']}" if item.get("key") else ""
             lines.append(f"{_said(item.get('path'))}{key}{'' if item.get('enabled', True) else '  (off now)'}")
         lines[0] += f" {data.get('count', len(data['items']))} found"
+    if data["action"] == "app-list" and isinstance(data.get("apps"), list):
+        for app in data["apps"]:
+            state = "" if app.get("running") else "  (not running)"
+            state += "  (AuA may not use it)" if app.get("allowed") is False else ""
+            lines.append(f"{_said(app.get('name'))}  {_said(app.get('app'))}{state}")
+            lines += [f"  {_said(title)}" for title in app.get("windows") or []]
+        lines[0] += f" {len(data['apps'])} found"
     if _is_screen(data.get("observation")):
         told = ("stale_risk", "arrival_state") if data.get("stale_risk") else ()
         lines += screen_lines(data["observation"], told)

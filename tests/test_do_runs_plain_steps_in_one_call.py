@@ -329,6 +329,19 @@ def test_without_a_target_it_says_so_and_not_that_a_step_may_have_run(engine: An
     assert engine.calls == []
 
 
+def test_a_first_step_that_has_no_target_says_so_too(engine: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def nowhere(self: Engine, *args: Any, **kwargs: Any) -> None:
+        raise UsageError("name the app", code="no_target")
+
+    monkeypatch.setattr(type(engine), "has", nowhere)
+    with pytest.raises(UsageError) as caught:
+        engine.do_steps(["see Harbour", "tap New"])
+    assert caught.value.code == "no_target"
+    # A step before it did run, so the answer has to say how far it got.
+    later = engine.do_steps(["tap New", "see Harbour"])
+    assert not later.ok and "step 2 of 2" in later.detail
+
+
 def test_an_address_for_auas_own_browser_is_told_where_it_goes() -> None:
     from typer.testing import CliRunner
 

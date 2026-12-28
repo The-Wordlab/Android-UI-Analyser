@@ -138,6 +138,18 @@ def test_what_a_list_holds_follows_it_and_a_row_is_one_line() -> None:
     ]
 
 
+def test_apps_and_their_windows_are_listed() -> None:
+    text = render_text({"ok": True, "action": "app-list", "current": None, "apps": [
+        {"name": "Boats", "app": "com.example.boats", "running": True, "windows": ["Harbour", "Log"]},
+        {"name": "Kites", "app": "com.example.kites", "running": True, "allowed": False},
+        {"name": "Sails", "app": "com.example.sails", "running": False},
+    ]})
+    assert text == (
+        "ok app-list 3 found\nBoats  com.example.boats\n  Harbour\n  Log\n"
+        "Kites  com.example.kites  (AuA may not use it)\nSails  com.example.sails  (not running)"
+    )
+
+
 def test_found_menu_commands_are_listed() -> None:
     text = render_text({"ok": True, "action": "menu-find", "count": 2, "items": [
         {"path": "File > New", "key": "cmd+n", "enabled": True}, {"path": "Edit > Cut", "enabled": False}]})

@@ -500,6 +500,8 @@ def _run_plan(
             if last.verb == "key":
                 name_a_field(result)
         return result
+    if not done and trouble.code == "no_target":
+        raise trouble  # Nothing was named to act in, so nothing can have run.
     failed = plan[done]
     left = "; ".join(str(step) for step in plan[done + 1:])
     result = ActionResult(
