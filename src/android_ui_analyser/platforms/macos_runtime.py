@@ -1200,9 +1200,10 @@ class MacRuntime(TargetRuntime):
             def taken() -> bool:
                 if host.get(ref, wanted):
                     return True
-                if read.pid in host.pages:
-                    host.touch(read.pid, host.pages[read.pid])  # a covered page has not reported it yet
-                return False
+                if read.pid not in host.pages:
+                    return False
+                host.touch(read.pid, host.pages[read.pid])  # a covered page has not reported it yet
+                return bool(host.get(ref, wanted))
 
             return bool(until(taken, 0.4))
         if "AXPress" not in host.actions(ref):
