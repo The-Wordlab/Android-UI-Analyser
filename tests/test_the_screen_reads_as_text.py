@@ -292,3 +292,28 @@ def test_a_refused_command_keeps_every_reason() -> None:
                         "goal_progress": PROGRESS})
     assert text is not None and text.splitlines()[:2] == ["FAILED route_unknown", "hint: Explore."]
     assert "next: aua tap-and-analyze --text Log" in text and text.endswith("goal: log")
+
+
+def test_a_journey_says_what_is_proven_and_what_comes_next() -> None:
+    steps = [
+        {"id": "save", "instruction": "Save the note", "status": "completed", "review": None},
+        {"id": "look", "instruction": "Open the log", "status": "active", "review": "Is it calm?"},
+    ]
+    report = {
+        "name": "Boats", "verdict": "incomplete", "finished": False, "steps": steps, "constraints": ["Send nothing"],
+        "next_call": {"cli": "aua journey record", "executes": False, "mcp": {"tool": "journey_record", "arguments": {}}},
+    }
+    checked = {"ok": True, "assertions": [{"kind": "assert", "ok": True, "detail": "text:Saved: exists"}],
+               "journey": report, "observation": FORM, "goal_progress": PROGRESS}
+    lines = (render_text(checked) or "").splitlines()
+    assert lines[:4] == ["ok", "ok text:Saved: exists", "journey Boats: incomplete, 1 of 2 steps done",
+                         "now look: Open the log"]
+    assert lines[4].startswith("then judge: Is it calm?")
+    assert lines[5:] == ["keep to: Send nothing", "then call: aua journey record"]
+    assert (render_text(checked, mcp=True) or "").endswith("then call: journey_record {}")
+    failed = render_text({**checked, "ok": False, "code": "journey_incomplete"}) or ""
+    assert failed.startswith("FAILED\n") and "code: journey_incomplete" in failed
+    ended = render_text({"ok": True, "verdict": "asserted_pass", "cleanup": [{"action": "lease_release"}],
+                         "journey": {**report, "finished": True, "next_call": None, "constraints": []}})
+    assert ended == ("ok session finished: asserted_pass\nput back: lease release\n"
+                     "journey Boats: incomplete, 1 of 2 steps done")

@@ -11,6 +11,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `--format text` answers `journey start`, `journey check`, `journey status` and `journey finish` in a few
+  lines: what is proven, what to do now and which call comes next.
+
 ### Fixed
 
 - Mac: an app that you open yourself from Spotlight, Raycast or Alfred right after AuA used it stays in

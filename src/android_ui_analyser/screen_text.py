@@ -35,10 +35,12 @@ _PLUMBING = frozenset({"ok", "goal_progress", "observation", "observation_contra
 _SESSION = _PLUMBING | {
     "goal", "serial", "package", "current_screen", "observation_note", "recommended_call", "warnings",
     "relevant_capabilities", "aua_version", "goal_hash", "owner", "cleanup", "cleanup_call", "animations",
-    "lease_waited_ms",
+    "lease_waited_ms", "journey",
 }
+_JOURNEY = _PLUMBING | {"assertions", "hint", "journey", "recommended_call"}
 _FINISHED = _PLUMBING | {
     "verdict", "hint", "cleanup", "finished", "terminated", "summary", "resources", "review", "full_review_call",
+    "journey",
 }
 _QUESTION = _PLUMBING | {
     "found", "source", "bounds", "text", "hint", "wait_clamped_from_ms", "wait_ceiling_ms", "wait_ceiling_mode",
@@ -469,9 +471,38 @@ def _goal(progress: Any, mcp: bool) -> list[str]:
     return out
 
 
+def _journey(report: Any, mcp: bool) -> list[str]:
+    """The steps of an authored journey: what is proven, and what comes next."""
+    if not isinstance(report, dict) or not isinstance(report.get("steps"), list):
+        return []
+    steps = report["steps"]
+    done = [step for step in steps if step.get("status") == "completed"]
+    out = [f"journey {_said(report.get('name'))}: {_said(report.get('verdict'))}, {len(done)} of {len(steps)} steps done"]
+    current = next((step for step in steps if step.get("status") != "completed"), None)
+    if current is not None and not report.get("finished"):
+        out.append(f"now {_said(current.get('id'))}: {_said(current.get('instruction'))}")
+        if current.get("review"):
+            out.append(f"then judge: {_said(current['review'])} (the fingerprint is in the JSON answer of an analyze)")
+    out += [f"keep to: {_said(rule)}" for rule in report.get("constraints") or ()]
+    if words := _call({**(report.get("next_call") or {}), "executes": True}, mcp):
+        out.append(f"then call: {words}")
+    return out
+
+
+def _journey_checked(data: dict[str, Any], mcp: bool) -> str:
+    out = ["ok" if data["ok"] else "FAILED"]
+    out += [
+        f"{'ok' if row.get('ok') else 'FAILED'} {_said(row.get('detail'))}" for row in data.get("assertions") or ()
+    ]
+    if data.get("hint"):
+        out.append(f"hint: {_said(data['hint'])}")
+    # The checked screen is the one the last action answered with, so it is not repeated.
+    return "\n".join(out + _journey(data["journey"], mcp) + _rest(data, _JOURNEY))
+
+
 def _session_started(data: dict[str, Any], mcp: bool) -> str:
     out = [f"ok session started on {_said(data.get('serial'))}: {_said(data['goal'])}"]
-    out += _goal(data.get("goal_progress"), mcp)
+    out += _journey(data.get("journey"), mcp) or _goal(data.get("goal_progress"), mcp)
     advised = data.get("recommended_call") or {}
     if words := _call(advised, mcp):
         out.append(f"next: {words}  ({_said(advised.get('reason'))})")
@@ -482,7 +513,7 @@ def _session_started(data: dict[str, Any], mcp: bool) -> str:
     return "\n".join([*out, *screen_lines(data["observation"])])
 
 
-def _session_finished(data: dict[str, Any]) -> str:
+def _session_finished(data: dict[str, Any], mcp: bool) -> str:
     out = [f"ok session finished: {_said(data['verdict'])}"]
     if data.get("hint"):
         out.append(f"hint: {_said(data['hint'])}")
@@ -490,7 +521,7 @@ def _session_finished(data: dict[str, Any]) -> str:
     if done := [_said(step.get("action")).replace("_", " ") for step in steps if step.get("ok") is not False]:
         out.append(f"put back: {', '.join(done)}")
     out += [f"! NOT put back: {_json(step)}" for step in steps if step.get("ok") is False]
-    return "\n".join(out + _rest(data, _FINISHED))
+    return "\n".join(out + _journey(data.get("journey"), mcp) + _rest(data, _FINISHED))
 
 
 def _found(data: dict[str, Any]) -> str:
@@ -565,7 +596,11 @@ def render_text(data: dict[str, Any], *, mcp: bool = False) -> str | None:
         ):
             return _session_started(data, mcp)
         if data.get("ok") is True and data.get("verdict") and isinstance(data.get("cleanup"), list):
-            return _session_finished(data)
+            return _session_finished(data, mcp)
+        if isinstance(data.get("ok"), bool) and isinstance(data.get("journey"), dict) and (
+            "steps" in data["journey"] and "verdict" in data["journey"]
+        ):
+            return _journey_checked(data, mcp)
         if data.get("ok") is False and isinstance(data.get("code"), str):
             return _refused(data, mcp)
     if "action" not in data or "ok" not in data:
