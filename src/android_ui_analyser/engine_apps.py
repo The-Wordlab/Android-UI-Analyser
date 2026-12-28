@@ -1655,7 +1655,8 @@ def logcat(
         known = ", ".join(getattr(exc, "known", ())) or "(none)"
         raise UsageError(
             f"unknown logcat mark {since!r}",
-            hint=f"Known marks: {known}. Set one with `aua logcat mark <name>`.",
+            hint=f"Known marks: {known}. A time back from now such as 5m works too. "
+            "Set a mark with `aua logcat mark <name>`.",
         ) from exc
     filtered = window.select_lines(grep=grep, source=tag, lines=lines)
     return {

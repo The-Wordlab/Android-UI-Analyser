@@ -13,11 +13,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Changed
 
+- `session start --avd NAME` (MCP `avd`, or `virtual_target`) uses that virtual device and no other.
+  AuA starts it when it is not running, where it used to take any free device.
 - `install` also compares the build when the versions match. A rebuild with the same version is
   installed (`reason: build-differs`); before, it was skipped and the old build was tested.
 
 ### Fixed
 
+- A second `session_start` on one MCP connection now follows `avd` and `avoid_targets`. They were
+  ignored once the connection had a device. An open session has to be finished first.
 - `screen_record_start` with a `path` works over `aua mcp --http`. The path was read as a folder on
   the server and then created on the device, so it always failed.
 

@@ -778,11 +778,17 @@ def _tool_definitions() -> list[types.Tool]:
                             "at finish; animation goals infer this automatically."
                         ),
                     },
-                    "avd": {"type": "string", "description": "AVD name when several exist."},
+                    "avd": {
+                        "type": "string",
+                        "description": (
+                            "Use this AVD and no other; AuA starts it when it is not running."
+                        ),
+                    },
                     "virtual_target": {
                         "type": "string",
                         "description": (
-                            "Selected-platform virtual-target definition; avd is the Android alias."
+                            "Use this virtual-target definition of the selected platform and no "
+                            "other; avd is the Android alias."
                         ),
                     },
                     "package": {
@@ -1283,7 +1289,13 @@ def _tool_definitions() -> list[types.Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "since": {"type": "string"},
+                    "since": {
+                        "type": "string",
+                        "description": (
+                            "A mark name, or a time back from now such as 30s or 10m. "
+                            "Default: the last action."
+                        ),
+                    },
                     "grep": {"type": "string"},
                     "tag": {"type": "string"},
                     "lines": {"type": "integer", "minimum": 1},
@@ -4086,9 +4098,6 @@ def _engine_for_platform(
 ) -> Engine:
     """``engine``, or a fresh Engine on ``platform`` (and web ``url``) once nothing is left
     running on this one."""
-    from .jobs import manager_for, reject_if_active
-    from .session import load_session_state
-
     current = engine.config.device.platform
     web_options = (
         dict(restore_web) if restore_web is not None
@@ -4110,18 +4119,7 @@ def _engine_for_platform(
     if (prepared is None and not chrome and restore_web is None and platform == current
             and (url is None or url == web_options.get("url"))):
         return engine
-    session_id = getattr(engine, "_session_id", None)
-    state = (
-        load_session_state(engine.config.cache.dir, session_id=session_id, platform=current)
-        if session_id
-        else None
-    )
-    if state is not None and state.finished_ms is None:
-        raise UsageError(
-            f"the {current} session {session_id} is still open",
-            hint=f"Call session_finish, then session_start with platform {platform!r}.",
-        )
-    reject_if_active(engine, "session_start")
+    _reject_open_session(engine, then=f"session_start with platform {platform!r}")
     if platform == "web" and not (url or web_options.get("url") or web_options.get("connection")):
         raise UsageError(
             "a web session needs the page to open",
@@ -4141,6 +4139,60 @@ def _engine_for_platform(
         config.platforms["web"] = web_options
     if url is not None:
         config.platforms["web"] = {**web_options, "url": url}
+    return _replace_engine(engine, config)
+
+
+def _engine_for_target(engine: Engine, args: dict[str, Any]) -> Engine:
+    """``engine``, or a fresh Engine when *args* of session_start rule out the target it holds.
+
+    An Engine cannot be pointed at another target: its caches, jobs and capture buffer all belong
+    to the first one. Without this, avd and avoid_targets were silently ignored from a
+    connection's second session on. A target the server was started for is never left.
+    """
+    held = getattr(engine._device, "serial", None) or engine.config.device.serial
+    definition = args.get("virtual_target") or args.get("avd")
+    if engine._configured_serial or not held:
+        return engine
+    if held not in (args.get("avoid_targets") or []) and not (
+        definition and held in engine._targets_not_named(definition)
+    ):
+        return engine
+    _reject_open_session(engine, then=f"session_start again to leave {held}")
+    config = engine.config.model_copy(deep=True)
+    config.device.serial = None
+    owner, leased = engine._lease_owner_resolved, engine._lease_serial
+    fresh = _replace_engine(engine, config)
+    if owner and leased:
+        # Calls made outside a session leased it too, and an owner may hold only one target.
+        from . import leases
+
+        leases.release(engine._lease_registry_dir, leased, owner=owner, platform=engine.platform.name)
+    return fresh
+
+
+def _reject_open_session(engine: Engine, *, then: str) -> None:
+    from .jobs import reject_if_active
+    from .session import load_session_state
+
+    platform = engine.config.device.platform
+    session_id = getattr(engine, "_session_id", None)
+    state = (
+        load_session_state(engine.config.cache.dir, session_id=session_id, platform=platform)
+        if session_id
+        else None
+    )
+    if state is not None and state.finished_ms is None:
+        raise UsageError(
+            f"the {platform} session {session_id} is still open",
+            hint=f"Call session_finish, then {then}.",
+        )
+    reject_if_active(engine, "session_start")
+
+
+def _replace_engine(engine: Engine, config: Config) -> Engine:
+    """A fresh Engine on *config*, with this connection's settings carried over from *engine*."""
+    from .jobs import manager_for
+
     fresh = Engine(config)
     _ = fresh.platform  # An unusable platform fails here, while the current Engine still serves.
     for setting in ("_mcp_agent_response", "_default_with_image", "_session_log_fields"):
@@ -6119,6 +6171,18 @@ def build_server(
             if switched is not engine:
                 restore_web = previous if chosen == "chrome" else None
                 engine = switched
+                if on_engine_change is not None:
+                    on_engine_change(engine)
+        if name == "session_start":
+            try:
+                moved = _engine_for_target(engine, start_args)
+            except AuaError as err:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=json.dumps(err.to_dict()))],
+                    isError=True,
+                )
+            if moved is not engine:
+                engine = moved
                 if on_engine_change is not None:
                     on_engine_change(engine)
         if name in {"credential_request", "desktop_access", "companion_status", "ios_device_setup"}:

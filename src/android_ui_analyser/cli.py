@@ -4867,11 +4867,11 @@ def session_start_cmd(
             "AuA also enables them when the goal explicitly names animation or motion."
         ),
     ),
-    avd: str | None = typer.Option(None, "--avd", help="AVD name when several are configured."),
+    avd: str | None = typer.Option(None, "--avd", help="Use this AVD and no other; AuA starts it when it is not running."),
     virtual_target: str | None = typer.Option(
         None,
         "--virtual-target",
-        help="Selected-platform virtual-target definition; --avd remains an Android alias.",
+        help="Use this virtual-target definition and no other; --avd is the Android alias.",
     ),
     avoid_target: list[str] | None = typer.Option(
         None,
