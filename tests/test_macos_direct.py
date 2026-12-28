@@ -1819,3 +1819,28 @@ def test_an_older_change_is_not_the_effect_of_a_later_tap(engine, host) -> None:
         used = engine._pre_action_state
     assert kept["source_frame"].screen.source is ScreenSource.vision
     assert used["source_frame"].screen.source is not ScreenSource.vision
+
+
+@pytest.mark.parametrize("owner,size,stays", [
+    ("Spotlight", (680.0, 60.0), True),
+    ("Alfred", (30.0, 24.0), False),  # only its icon in the menu bar
+    ("Notes", (680.0, 60.0), False),
+])
+def test_an_app_the_user_opened_from_a_launcher_stays_in_front(monkeypatch, owner, size, stays) -> None:
+    from android_ui_analyser.platforms import macos_runtime
+
+    real = MacHost.__new__(MacHost)
+    real._launcher_seen, real.borrowing = float("-inf"), False
+    real._quartz = SimpleNamespace(  # no click and no Command for a minute
+        CGEventSourceSecondsSinceLastEventType=lambda *_: 60.0, kCGEventSourceStateHIDSystemState=1,
+        kCGEventLeftMouseDown=1, kCGEventFlagsChanged=12,
+    )
+    theirs = ScreenWindow(1, USER_APP, "Editor", "", 0, (0.0, 0.0, 800.0, 600.0))
+    launcher = ScreenWindow(2, 9, owner, "", 23, (100.0, 100.0, *size))
+    opened = ScreenWindow(3, PID, "Boats", "", 0, (0.0, 0.0, 800.0, 600.0))
+    shown = iter([[launcher, theirs], [theirs], [opened, theirs]])
+    monkeypatch.setattr(real, "screen_windows", lambda: next(shown))
+    sent: list[int] = []
+    monkeypatch.setattr(real, "activate", sent.append)
+    macos_runtime._keep_front(real, USER_APP, PID, 5)
+    assert sent == ([] if stays else [USER_APP])

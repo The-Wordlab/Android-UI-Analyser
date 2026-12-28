@@ -11,6 +11,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Fixed
+
+- Mac: an app that you open yourself from Spotlight, Raycast or Alfred right after AuA used it stays in
+  front. AuA took it for an app that had come forward by itself, and sent you back.
+
 ## [0.72.0] - 2026-12-28
 
 ### Changed
