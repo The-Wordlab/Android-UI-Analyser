@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.71.1] - 2026-12-28
+
 ### Fixed
 
 - `aua --platform macos --format text app list` lists the apps and their windows. It printed only
@@ -3279,5 +3281,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.70.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.70.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.71.0...HEAD
 [0.71.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.71.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.71.1...HEAD
+[0.71.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.71.1
