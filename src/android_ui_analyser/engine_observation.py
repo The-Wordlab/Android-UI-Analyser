@@ -1871,22 +1871,17 @@ def _change_summary(
     focus_moved = before["focused"] != after_focus
     picture_only = False
     if before.get("picture_read") is not None and before["picture_read"] != self._picture_was_read(obs):
-        # Only one of the two frames has words from the picture. They are neither new nor gone.
+        # Only one of the two frames has words from the picture, so nobody knows whether those are
+        # new. Only what the app itself names is sure. The frame still shows all of them.
         app = [e for e in obs.elements if e.source is not Source.ocr]
-        now = dict.fromkeys(_label(label) for e in app if (label := (e.text or e.content_desc or "").strip()))
-        # On a wholly other screen the picture's words are new, and they help to read it.
-        named = dict.fromkeys(before["named"])
-        if now.keys() & named.keys() and now.keys() != named.keys():
-            # The same screen with something new on it. Its drawn words were there before, or not:
-            # only what the app names is sure.
-            added = [text for text in added if _label(text) in now]
-            removed = [text for text in removed if text in named]
-            count_before, count_after = before["named_count"], len(app)
-        elif now.keys() == named.keys():
-            picture_only = bool(added or removed)
-            added, removed = [], []
-            count_before, count_after = before["named_count"], len(app)
-            focus_moved = before["focused_key"] != next((e.published_id for e in app if e.focused), None)
+        now = {_label(label) for e in app if (label := (e.text or e.content_desc or "").strip())}
+        named = set(before["named"])
+        unsure = len(added) + len(removed)
+        added = [text for text in added if _label(text) in now]
+        removed = [text for text in removed if text in named]
+        picture_only = unsure > len(added) + len(removed)
+        count_before, count_after = before["named_count"], len(app)
+        focus_moved = before["focused_key"] != next((e.published_id for e in app if e.focused), None)
     origin = before.get("source_frame")
     if origin is not None and not out["activity_changed"]:
         from .perf import selection_changes

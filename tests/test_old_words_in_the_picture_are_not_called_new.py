@@ -64,9 +64,9 @@ def test_what_the_app_itself_reports_still_counts(change: Any) -> None:
     assert said["changed"] is True and said["focus_moved"] and said["text_added"] == []
     said = change(_frame(FIELD), _frame(FIELD, _element(4, "harbour"), DRAWN))
     assert said["changed"] is True and said["text_added"] == ["harbour"] and said["node_count_delta"] == 1
-    # Another screen: its drawn words are worth reading.
+    # Also when every word of the app is another one.
     said = change(_frame(FIELD), _frame(_element(3, "Members"), DRAWN))
-    assert said["changed"] is True and said["text_added"] == ["Members", "Join plain"]
+    assert said["changed"] is True and said["text_added"] == ["Members"] and said["text_removed"] == ["Message"]
 
 
 def test_two_pictures_are_compared_as_before(change: Any) -> None:
