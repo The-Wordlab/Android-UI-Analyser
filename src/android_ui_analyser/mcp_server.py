@@ -3358,8 +3358,8 @@ def _tool_definitions() -> list[types.Tool]:
         types.Tool(
             name="install_app",
             description="Install an app bundle (.apk) on the device instead of shelling out to "
-            "`adb install`. Idempotent: an app already there at the bundle's version is left "
-            "alone. With launch=true it also opens the app and returns the resulting screen in "
+            "`adb install`. Idempotent: the same build already there is left alone, and a rebuild "
+            "with the same version is installed. With launch=true it also opens the app and returns the resulting screen in "
             "`observation` — use its fresh ids and do not call analyze_screen next.",
             inputSchema={
                 "type": "object",
@@ -3378,7 +3378,7 @@ def _tool_definitions() -> list[types.Tool]:
                         "enum": ["if-needed", "reinstall", "fresh"],
                         "default": "if-needed",
                         "description": "Differs only when the app is already installed. "
-                        "if-needed: skip unless the version differs. reinstall: push anyway, "
+                        "if-needed: skip unless the version or the build differs. reinstall: push anyway, "
                         "keeping app data. fresh: uninstall first (wipes data; the only mode that "
                         "survives a signing-key change).",
                     },

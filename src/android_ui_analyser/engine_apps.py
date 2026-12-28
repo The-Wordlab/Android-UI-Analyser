@@ -1187,7 +1187,7 @@ def install_app(
     """Put an app bundle on the target, optionally launching it, in one call.
 
         The three modes differ only in what they do when the app is *already* installed:
-        ``if-needed`` leaves it alone unless the bundle's version differs, ``reinstall`` always
+        ``if-needed`` leaves it alone unless the version or the build differs, ``reinstall`` always
         pushes but keeps app data, and ``fresh`` uninstalls first — the only mode that survives a
         signing-key change, and the only one that destroys data, which is why it needs
         *confirmed*.
@@ -1233,6 +1233,10 @@ def install_app(
         # `if-needed` still pushes on a version change: "the build under test is present" is
         # the request, and a stale build that merely shares a package id does not satisfy it.
         reason = "version-differs"
+        pushed = True
+    elif platform.installed_app_matches(device, app_id, path) is False:
+        # A rebuild often keeps its version, so equal versions do not prove an equal build.
+        reason = "build-differs"
         pushed = True
     else:
         reason = "already-present"

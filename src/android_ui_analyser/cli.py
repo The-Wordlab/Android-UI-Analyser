@@ -4907,7 +4907,7 @@ def session_start_cmd(
     apk: str | None = typer.Option(
         None,
         "--apk",
-        help="Install this .apk before launching (skipped when that version is already there). "
+        help="Install this .apk before launching (skipped when that build is already there). "
         "The bundle names the package, so --app is optional with it.",
     ),
     reinstall: bool = typer.Option(
@@ -6026,7 +6026,7 @@ def emulator_start_cmd(
         None,
         "--apk",
         help="Also install this .apk on the emulator once it boots (see `aua install`). "
-        "Skipped when the same version is already there.",
+        "Skipped when the same build is already there.",
     ),
     launch: bool = typer.Option(
         False,
@@ -6203,7 +6203,7 @@ def emulator_stop_cmd(
 
 _INSTALL_MODE_HELP = (
     "Only when the app is ALREADY installed do these differ. Default: leave it alone unless the "
-    "bundle's version differs. --reinstall: push anyway, keeping app data. --fresh: uninstall "
+    "bundle's version or build differs. --reinstall: push anyway, keeping app data. --fresh: uninstall "
     "first (wipes data; the only mode that survives a signing-key change) — needs --yes."
 )
 

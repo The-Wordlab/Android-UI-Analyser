@@ -1495,7 +1495,7 @@ AGENT_BEST_PRACTICES_PERCEPTION: list[tuple[str, str, str]] = [
     (
         "`adb -s <serial> install -r <apk>` to get the build on the device",
         "`aua install <apk> --launch` (or `aua emulator start --apk <apk> --launch`)",
-        "It targets the leased device, skips the push when that version is already installed, "
+        "It targets the leased device, skips the push when that build is already installed, "
         "verifies the package manager actually registered it (adb can print Success when it did "
         "not), says so when the target is a `-read-only` emulator that discards the install, and "
         "returns the launched screen — so boot/install/launch/observe is one call, not four.",

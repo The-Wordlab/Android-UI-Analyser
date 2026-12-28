@@ -11,6 +11,11 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+### Changed
+
+- `install` also compares the build when the versions match. A rebuild with the same version is
+  installed (`reason: build-differs`); before, it was skipped and the old build was tested.
+
 ## [0.73.0] - 2026-12-28
 
 ### Changed
