@@ -66,6 +66,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- A tap into a rich text box works again in a Mac browser that has been behind other windows for a while.
+  The page reports its cursor late, so AuA took every such tap for a miss.
 - A tap that puts the cursor in a text field now says so. It used to say `no-change` and suggest a
   mouse click when no words on the screen changed.
 - When a Mac shortcut changes nothing and no text field has the cursor, the hint now names a field to

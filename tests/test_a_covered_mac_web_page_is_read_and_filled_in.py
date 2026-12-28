@@ -798,3 +798,22 @@ def test_a_field_that_takes_no_cursor_gets_no_click_in_its_middle(page, board, h
     link.values["AXParent"] = page  # the same place, but it lies over the field, as in a dialog
     runtime.click(*middle)
     assert link.presses == 1
+
+
+def test_a_covered_page_that_reports_its_cursor_late_is_asked_for_it(page, board, host, runtime) -> None:  # noqa: F811
+    # Measured on 2026-12-28: twelve seconds behind other windows, and every tap was called missed.
+    host.focused, host.email.values["AXFocused"] = None, False
+    runtime._observe()
+    plain, asked = host.set, []
+
+    def put(node: Node, name: str, value: Any) -> None:
+        if node is host.email and name == "AXFocused":
+            asked.append(value)
+            host.late.append(lambda: plain(node, name, value))
+        else:
+            plain(node, name, value)
+
+    host.set = put
+    x, y, width, height = host.email.box
+    runtime.click_field(int(x + width / 2), int(y + height / 2))
+    assert host.email.values["AXFocused"] is True and asked == [True]
