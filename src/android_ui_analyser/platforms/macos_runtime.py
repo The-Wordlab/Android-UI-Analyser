@@ -2562,7 +2562,6 @@ class MacRuntime(TargetRuntime):
         host, reader = self._host(), WindowReader(self._host())
 
         def ready() -> bool:
-            host.front()  # notices when the user is in Spotlight meanwhile
             try:
                 pid = self._pid(self._target_app())
             except DeviceError:

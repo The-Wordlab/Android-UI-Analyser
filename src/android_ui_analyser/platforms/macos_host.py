@@ -67,8 +67,6 @@ class Front:
 
 _INPUT_KINDS = range(1, 32)  # keys, buttons, moves, scrolling, gestures and media keys
 _QUIET_S = 3.0  # a pause between two words is shorter
-_LAUNCHERS = frozenset({"Spotlight", "Raycast", "Alfred"})  # they show a window only while the user is in it
-_LAUNCH_S = 2.0  # from Return in a launcher until the app it opens is in front
 
 
 @dataclass(frozen=True)
@@ -100,7 +98,6 @@ class MacHost(Accessibility):
         if not self.trusted():
             raise DeviceError("Mac access is required.", code="macos_access_required", hint=ACCESS_HINT)
         self._quartz = Quartz
-        self._launcher_seen = float("-inf")
         self._window_number: Any = None
         self.pages: dict[int, tuple[float, float]] = {}  # a point in the web page an app showed last
 
@@ -246,9 +243,7 @@ class MacHost(Accessibility):
         )
 
     def switched(self, seconds: float = 1.5) -> bool:
-        """Whether the user may just have changed apps: by a click, a shortcut or a launcher."""
-        if time.monotonic() - self._launcher_seen < _LAUNCH_S:
-            return True
+        """Whether the user may just have changed apps: by a click, Cmd+Tab or another shortcut."""
         q = self._quartz
         return any(
             q.CGEventSourceSecondsSinceLastEventType(q.kCGEventSourceStateHIDSystemState, kind) < seconds
@@ -257,12 +252,7 @@ class MacHost(Accessibility):
 
     def front(self) -> int | None:
         # NSWorkspace answers from a cache that only a running event loop refreshes.
-        windows = self.screen_windows()
-        # An app opened from Spotlight takes no click, and Command may be long up. Its icon in the
-        # menu bar is a window too, but a small one.
-        if any(w.owner in _LAUNCHERS and w.rect[2] > 200 and w.rect[3] > 40 for w in windows):
-            self._launcher_seen = time.monotonic()
-        return next((window.pid for window in windows if window.layer == 0), None)
+        return next((window.pid for window in self.screen_windows() if window.layer == 0), None)
 
     def activate(self, pid: int) -> None:
         # macOS lets only the active app hand the front to another one. Accessibility may do it.
