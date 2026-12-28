@@ -93,6 +93,7 @@ from .schema import (
     ElementId,
     ScreenSource,
     ShellResult,
+    Source,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -2397,6 +2398,7 @@ class Engine:
         """
         labels: list[str] = []
         rids: list[str] = []
+        named: list[str] = []  # what the app itself says, without words read in the picture
         focused: ElementId | None = None
         for e in cached.elements:
             if e.focused and focused is None:
@@ -2404,6 +2406,8 @@ class Engine:
             label = (e.text or e.content_desc or "").strip()
             if label:
                 labels.append(_label(label))
+                if e.source is not Source.ocr:
+                    named.append(_label(label))
             rid = _id_tail(e.resource_id)
             if rid:
                 rids.append(rid)
@@ -2416,6 +2420,10 @@ class Engine:
             ) else None,
             "focused": focused,
             "labels": labels,
+            "picture_read": self._picture_was_read(cached),
+            "named": named,
+            "named_count": sum(e.source is not Source.ocr for e in cached.elements),
+            "focused_key": next((e.published_id for e in cached.elements if e.focused), None),
             "rids": rids,
             "arrival_identity": self._await_observation_identity(cached),
             "package": cached.screen.package,
@@ -2652,6 +2660,7 @@ class Engine:
     _crash_evidence = engine_observation._crash_evidence
     _app_logs = engine_observation._app_logs
     _change_summary = engine_observation._change_summary
+    _picture_was_read = engine_observation._picture_was_read
 
     # engine_waits: Waiting on and checking the screen: has/expect, wait/wait_stable/wait_changed/wait_after_change/await_predicate, the locale bridge for text matching, the caller-sized wait budget, hierarchy change detection, and the background jobs that carry a long wait.
     _job_checkpoint = engine_waits._job_checkpoint

@@ -66,6 +66,10 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Words that were already in the picture are no longer called new after an action. When the picture was
+  read on one side of the action only, the answer goes by what the app itself says, or says that the
+  change is not known.
+- A label of two lines no longer makes every action look like it changed the screen.
 - When Apple's picture reader fails, AuA reads the picture in a new process. It used to say
   that the picture had no words, and stayed that way until its daemon was restarted.
 - `aua do` without a target now says that there is none and how to name one. It used to say that the

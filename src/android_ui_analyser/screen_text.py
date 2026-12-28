@@ -399,6 +399,8 @@ def _verdict(data: dict[str, Any]) -> list[str]:
             out.append("changed: " + "; ".join(parts))
         elif change.get("changed") is False and data.get("action") != "do":
             out.append("changed: nothing")
+        elif change.get("changed") is None and change.get("node_count_before") is not None:
+            out.append("changed: not known, words in the picture were read only once")
     if data.get("observation_error") and data.get("note"):
         out.append(f"! {_said(data['note'])}")
     awaited = data.get("await_outcome")

@@ -2627,7 +2627,7 @@ def _flag_deeplink_that_did_not_land(self: Engine, result: ActionResult, uri: st
         `verified: false` does not, because it never claims the deeplink was wrong to no-op.
         """
     change = result.change if isinstance(result.change, dict) else None
-    if not change or change.get("activity_changed") is None:
+    if not change or change.get("activity_changed") is None or change.get("changed", False) is None:
         return  # no usable baseline — "could not tell" must stay untouched, not False
     if change.get("changed"):
         # A confirmed, real destination change: close the loop on the tri-state rather

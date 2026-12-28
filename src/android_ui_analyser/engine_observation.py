@@ -311,7 +311,7 @@ def _tap_changed_nothing(
         return False
     known = set(before_state.get("labels") or [])
     return not any(
-        label not in known
+        _label(label) not in known
         for element in obs.elements
         if element.source is Source.hierarchy
         and (label := (element.text or element.content_desc or "").strip())
@@ -1792,6 +1792,13 @@ def _app_logs(self: Engine, app_id: str) -> dict[str, Any] | None:
     }
 
 
+def _picture_was_read(self: Engine, frame: AnalyzeResult) -> bool:
+    readers = set(self.config.ocr.chain)
+    return any(e.source is Source.ocr for e in frame.elements) or bool(
+        frame.meta is not None and readers.intersection(frame.meta.providers_used)
+    )
+
+
 def _change_summary(
     self: Engine, before: dict[str, Any] | None, obs: AnalyzeResult
 ) -> dict[str, Any]:
@@ -1856,9 +1863,23 @@ def _change_summary(
         return out
 
     old_labels = dict.fromkeys(before["labels"])
-    new_labels = dict.fromkeys(after_labels)
-    added = [t for t in new_labels if t not in old_labels]
+    # The labels before are kept on one line each, so compare that and report the text itself.
+    new_labels = {_label(t): t for t in after_labels}
+    added = [text for line, text in new_labels.items() if line not in old_labels]
     removed = [t for t in old_labels if t not in new_labels]
+    count_before, count_after = before["count"], len(obs.elements)
+    focus_moved = before["focused"] != after_focus
+    picture_only = False
+    if before.get("picture_read") is not None and before["picture_read"] != self._picture_was_read(obs):
+        # Only one of the two frames has words from the picture. They are neither new nor gone.
+        app = [e for e in obs.elements if e.source is not Source.ocr]
+        now = dict.fromkeys(_label(label) for e in app if (label := (e.text or e.content_desc or "").strip()))
+        # A tree with other words is a real change, and then the picture's words help to read it.
+        if now.keys() == dict.fromkeys(before["named"]).keys():
+            picture_only = bool(added or removed)
+            added, removed = [], []
+            count_before, count_after = before["named_count"], len(app)
+            focus_moved = before["focused_key"] != next((e.published_id for e in app if e.focused), None)
     origin = before.get("source_frame")
     if origin is not None and not out["activity_changed"]:
         from .perf import selection_changes
@@ -1885,11 +1906,10 @@ def _change_summary(
     title = obs.meta.window_title if obs.meta is not None else None
     if title and before.get("window_title") and title != before["window_title"]:
         out["window_title"] = title
-    focus_moved = before["focused"] != after_focus
     out.update(
         {
-            "node_count_before": before["count"],
-            "node_count_delta": len(obs.elements) - before["count"],
+            "node_count_before": count_before,
+            "node_count_delta": count_after - count_before,
             "focus_moved": focus_moved,
             "text_added": added[:_CHANGE_TEXT_CAP],
             "text_removed": removed[:_CHANGE_TEXT_CAP],
@@ -1899,7 +1919,13 @@ def _change_summary(
         out["activity_changed"] or added or removed or out["node_count_delta"] or focus_moved
         or out.get("state_changed") or out.get("window_title")
     )
-    if not out["changed"]:
+    if not out["changed"] and picture_only:
+        out["changed"] = None
+        out["detail"] = (
+            "the app names nothing new, and words that only the picture shows could not be compared: "
+            "the picture was read on one side of the action only"
+        )
+    elif not out["changed"]:
         out["detail"] = (
             "nothing changed: same activity, same node count, no text added or removed, "
             "focus unmoved"
