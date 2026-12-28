@@ -128,7 +128,7 @@ class StepFailure(NamedTuple):
     """Why (and where) a step sequence stopped — the executor's divergence signal."""
 
     code: str  # destructive_step | input_required | input_not_applied | element_not_found |
-    #            unsupported_action | wait_timeout | assert_failed
+    #            unsupported_action | link_not_handled | wait_timeout | assert_failed
     at: int  # failing step index within the executed list
     step: RouteStep
     detail: str | None = None
@@ -1020,7 +1020,12 @@ def _run_steps(
         elif kind == "open-link":
             if not s.arg:
                 return StepFailure("unsupported_action", i, s), res
-            self.open_link(s.arg, observe=False)
+            try:
+                self.open_link(s.arg, package=s.package, observe=False)
+            except DeviceError as exc:
+                if exc.code != "link_not_handled":
+                    raise
+                return StepFailure("link_not_handled", i, s, f"{exc.message}. {exc.hint or ''}".strip()), res
         elif kind in ("menu", "app-window"):
             if not s.arg:
                 return StepFailure("unsupported_action", i, s), res

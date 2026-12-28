@@ -1793,7 +1793,7 @@ def recorded_step_blockers(steps: list[RouteStep], where: str = "") -> list[str]
         ),
         "open-link": (
             "open-link capture omits package-pinning and chooser policy; author "
-            "`open_link: {url: <deeplink>, package: <pkg>}` by hand"
+            "`open_link: {uri: <deeplink>, package: <pkg>}` by hand"
         ),
     }
     replayable = {

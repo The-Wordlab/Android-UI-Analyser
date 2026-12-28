@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .errors import UsageError
 from .http_match import parse_http_spec
+from .schema import Source
 
 if TYPE_CHECKING:
     from .schema import ActionResult, Element
@@ -29,6 +30,11 @@ def proved_unchanged(change: dict[str, Any] | None) -> bool:
 _FIELD = re.compile(
     r"text(field|area|box|input)$|edittext$|search(field|box)$|combobox$|autocomplete|^input$|^datefield$|^timefield$|^incrementor$"
 )
+
+
+def app_names_it(el: Element) -> bool:
+    """Whether the app itself reports this element. The others were found in the picture."""
+    return el.source in {Source.hierarchy, Source.webview}
 
 
 def is_field(el: Element) -> bool:

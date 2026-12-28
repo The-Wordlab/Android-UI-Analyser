@@ -63,6 +63,7 @@ from .engine_support import (
     _hierarchy_fingerprint,
     _label,
     _parse_await_terms,  # noqa: F401 (re-exported to command surfaces)
+    app_names_it,
     logger,
 )
 from .engine_waits import (
@@ -93,7 +94,6 @@ from .schema import (
     ElementId,
     ScreenSource,
     ShellResult,
-    Source,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -2406,7 +2406,7 @@ class Engine:
             label = (e.text or e.content_desc or "").strip()
             if label:
                 labels.append(_label(label))
-                if e.source is not Source.ocr:
+                if app_names_it(e):
                     named.append(_label(label))
             rid = _id_tail(e.resource_id)
             if rid:
@@ -2422,8 +2422,10 @@ class Engine:
             "labels": labels,
             "picture_read": self._picture_was_read(cached),
             "named": named,
-            "named_count": sum(e.source is not Source.ocr for e in cached.elements),
-            "focused_key": next((e.published_id for e in cached.elements if e.focused), None),
+            "named_count": sum(map(app_names_it, cached.elements)),
+            "named_focus": next(
+                (at for at, e in enumerate(filter(app_names_it, cached.elements)) if e.focused), None
+            ),
             "rids": rids,
             "arrival_identity": self._await_observation_identity(cached),
             "package": cached.screen.package,

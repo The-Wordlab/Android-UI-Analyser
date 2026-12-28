@@ -75,6 +75,8 @@ notes, so you can check for a newer version — and read what changed — withou
   middle of a text. The text arrived, but AuA said it could not be verified.
 - Opening an address that no Android app takes is now an error that says so. It used to answer `ok`.
 - `aua do "tap Search" "type TEXT"` waits for the field to take the cursor.
+- A flow stops at the `open_link` step when no app opens the address, and says so. Its `package:` is used
+  now; it was read but ignored.
 - A label of two lines no longer makes every action look like it changed the screen.
 - When Apple's picture reader fails, AuA reads the picture in a new process. It used to say
   that the picture had no words, and stayed that way until its daemon was restarted.

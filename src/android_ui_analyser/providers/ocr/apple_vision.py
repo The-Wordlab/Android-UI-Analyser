@@ -29,7 +29,7 @@ from ..registry import register_ocr
 logger = logging.getLogger(__name__)
 
 _PIXELS_PER_POINT = 2
-_FRESH_S = 120.0  # The first read on a busy Mac can take over a minute.
+_FRESH_S = 8.0  # A command must not outlive its answer for long, and it ends only after this.
 _FRESH = "from android_ui_analyser.providers.ocr.apple_vision import read_for_parent; read_for_parent()"
 # Languages without a Vision model of their own, and the one that reads the same script.
 _SAME_SCRIPT = {"fa": "ar", "ur": "ar", "ps": "ar", "ckb": "ar"}
@@ -73,6 +73,8 @@ def read_for_parent() -> None:
 class AppleVisionOcrProvider(OcrProvider):
     """macOS Vision framework OCR provider."""
 
+    _loading: subprocess.Popen[bytes] | None = None
+
     def is_available(self) -> Availability:
         if sys.platform != "darwin":
             return Availability(False, "apple_vision requires macOS (sys.platform != 'darwin')")
@@ -99,20 +101,29 @@ class AppleVisionOcrProvider(OcrProvider):
 
     def _read_afresh(self, image: ScreenImage) -> list[TextBox]:
         asked = {"settings": dict(self.settings), "logical_width": image.logical_width}
+        if self._loading is not None and self._loading.poll() is None:
+            raise VisionFailed("Vision is still loading in a new process")
         try:
-            ran = subprocess.run(
+            child = subprocess.Popen(
                 [sys.executable, "-P", "-c", _FRESH],
-                input=json.dumps(asked, default=str).encode() + b"\n" + image.png_bytes,
-                capture_output=True, timeout=_FRESH_S, check=False,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+            said, trouble = child.communicate(
+                json.dumps(asked, default=str).encode() + b"\n" + image.png_bytes, timeout=_FRESH_S
+            )
+        except subprocess.TimeoutExpired as exc:
+            # The first load on a busy Mac can take over a minute. It goes on without us and ends by
+            # itself, and the next read finds Vision loaded.
+            self._loading = child
+            raise VisionFailed("Vision failed here and is still loading in a new process") from exc
+        except OSError as exc:
             raise VisionFailed(f"Vision failed here and in a new process: {exc}") from exc
-        if ran.returncode:
-            said = ran.stderr.decode(errors="replace").strip().splitlines()[-1:]
-            raise VisionFailed(f"Vision failed here and in a new process: {' '.join(said)}")
+        if child.returncode:
+            last = trouble.decode(errors="replace").strip().splitlines()[-1:]
+            raise VisionFailed(f"Vision failed here and in a new process: {' '.join(last)}")
         return [
             TextBox(text=text, bounds=(x1, y1, x2, y2), confidence=confidence)
-            for text, (x1, y1, x2, y2), confidence in json.loads(ran.stdout)
+            for text, (x1, y1, x2, y2), confidence in json.loads(said)
         ]
 
     def read_here(self, image: ScreenImage) -> list[TextBox]:

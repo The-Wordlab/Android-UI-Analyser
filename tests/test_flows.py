@@ -1462,6 +1462,27 @@ steps:
     assert ("launch_app", ("com.example.app",)) in dev.calls
 
 
+def test_a_link_nobody_opens_stops_the_flow_at_its_step(tmp_path) -> None:
+    from android_ui_analyser.errors import DeviceError
+
+    dev = ScriptedDevice([HOME, HOME], package=P, serial="emu-flow-nolink")
+    asked: list[str | None] = []
+
+    def refuse(uri: str, *, package: str | None = None) -> None:
+        asked.append(package)
+        raise DeviceError("no app opens this address", code="link_not_handled", hint="Nothing was opened.")
+
+    dev.open_link = refuse
+    flow_file = tmp_path / "away.yaml"
+    flow_file.write_text(
+        "name: away\napp: com.example.app\nsteps:\n  - key: back\n"
+        "  - open_link: {uri: 'myapp://x', package: com.example.other}\n", encoding="utf-8",
+    )
+    out = _engine(tmp_path, dev).flow_run(file=str(flow_file))
+    assert out["ok"] is False and "link_not_handled" in json.dumps(out) and "no app opens" in json.dumps(out)
+    assert asked == ["com.example.other"], out
+
+
 def test_v2_map_without_playbook_loads(tmp_path) -> None:
     # Older maps have no deeplinks/recipes/notes/description — they must load fine.
     store = _store(tmp_path)

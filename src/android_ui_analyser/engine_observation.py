@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import read_budget
 from .config import PerfCfg
-from .engine_support import _hierarchy_fingerprint, _label, logger, proved_unchanged
+from .engine_support import _hierarchy_fingerprint, _label, app_names_it, logger, proved_unchanged
 from .errors import (
     AuaError,
     DeviceError,
@@ -859,7 +859,8 @@ def _observe(
                     and _same_words(self)
                 )
             ):
-                if result.action == "tap":  # elsewhere the detail names what ran
+                # Elsewhere the detail names what ran, and an unknown change is not "no change".
+                if result.action == "tap" and not (change and change.get("changed", False) is None):
                     result.detail = "no-change"
                 result.hint = unchanged_hint
             if caveat:
@@ -1793,9 +1794,11 @@ def _app_logs(self: Engine, app_id: str) -> dict[str, Any] | None:
 
 
 def _picture_was_read(self: Engine, frame: AnalyzeResult) -> bool:
-    readers = set(self.config.ocr.chain)
-    return any(e.source is Source.ocr for e in frame.elements) or bool(
-        frame.meta is not None and readers.intersection(frame.meta.providers_used)
+    if not all(map(app_names_it, frame.elements)):
+        return True
+    # A reader that only repaired broken labels did not publish what else it saw.
+    return frame.meta is not None and not frame.meta.ocr_repaired and bool(
+        set(self.config.ocr.chain).intersection(frame.meta.providers_used)
     )
 
 
@@ -1873,7 +1876,7 @@ def _change_summary(
     if before.get("picture_read") is not None and before["picture_read"] != self._picture_was_read(obs):
         # Only one of the two frames has words from the picture, so nobody knows whether those are
         # new. Only what the app itself names is sure. The frame still shows all of them.
-        app = [e for e in obs.elements if e.source is not Source.ocr]
+        app = [e for e in obs.elements if app_names_it(e)]
         now = {_label(label) for e in app if (label := (e.text or e.content_desc or "").strip())}
         named = set(before["named"])
         unsure = len(added) + len(removed)
@@ -1881,7 +1884,8 @@ def _change_summary(
         removed = [text for text in removed if text in named]
         picture_only = unsure > len(added) + len(removed)
         count_before, count_after = before["named_count"], len(app)
-        focus_moved = before["focused_key"] != next((e.published_id for e in app if e.focused), None)
+        # By place, because look-alike fields get a new id at every read.
+        focus_moved = before["named_focus"] != next((at for at, e in enumerate(app) if e.focused), None)
     origin = before.get("source_frame")
     if origin is not None and not out["activity_changed"]:
         from .perf import selection_changes

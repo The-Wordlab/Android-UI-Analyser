@@ -6,9 +6,9 @@ Persian words on screen gave none of them; titles came out as strings like ``)Ig
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,7 +17,7 @@ from android_ui_analyser.config import Config
 from android_ui_analyser.element_handles import HandleStore
 from android_ui_analyser.merge import merge_vision, reads_as_text
 from android_ui_analyser.platforms.identity import TargetRef
-from android_ui_analyser.providers.base import DetBox, ScreenImage, TextBox
+from android_ui_analyser.providers.base import Availability, DetBox, ScreenImage, TextBox
 from android_ui_analyser.providers.ocr.apple_vision import (
     AppleVisionOcrProvider,
     VisionFailed,
@@ -68,11 +68,34 @@ def test_the_language_is_found_by_itself_unless_named() -> None:
 
 
 def test_a_reader_that_failed_is_not_a_picture_without_words() -> None:
+    child = MagicMock(returncode=1)
+    child.communicate.return_value = (b"", b"no\nmodel gone\n")
     with (
-        patch("subprocess.run", return_value=SimpleNamespace(returncode=1, stderr=b"no\nmodel gone\n")),
+        patch("subprocess.Popen", return_value=child),
         pytest.raises(VisionFailed, match="here and in a new process: model gone"),
     ):
         request_for({}, answer=(False, "model did not load"))
+
+
+def test_a_new_process_that_is_slow_is_left_to_load_and_not_started_twice(monkeypatch) -> None:
+    def broken(self: AppleVisionOcrProvider, image: ScreenImage) -> list:
+        raise VisionFailed("model did not load")
+
+    monkeypatch.setattr(AppleVisionOcrProvider, "read_here", broken)
+    monkeypatch.setattr(AppleVisionOcrProvider, "is_available", lambda self: Availability(True, ""))
+    provider, image = AppleVisionOcrProvider({}), ScreenImage.from_pil(_blank(100, 50))
+    child = MagicMock(returncode=0)
+    child.poll.return_value = None
+    child.communicate.side_effect = subprocess.TimeoutExpired("python", 8)
+    with patch("subprocess.Popen", return_value=child) as started:
+        for _ in range(2):
+            with pytest.raises(VisionFailed, match="still loading"):
+                provider.recognize(image)
+        assert started.call_count == 1 and child.communicate.call_args.kwargs["timeout"] <= 10
+        child.kill.assert_not_called()
+        child.poll.return_value, child.communicate.side_effect = 0, None
+        child.communicate.return_value = (b'[["Hello", [1, 2, 3, 4], 0.9]]', b"")
+        assert [box.text for box in provider.recognize(image)] == ["Hello"]
 
 
 @on_a_mac

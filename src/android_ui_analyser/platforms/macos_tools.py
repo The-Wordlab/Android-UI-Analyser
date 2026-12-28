@@ -187,7 +187,7 @@ class MacTools:
             if command == "press" and "reports no focused element" in str(message).casefold():
                 raise DeviceError(
                     "Nothing in this window has the keyboard focus, so no key was sent.",
-                    code="input_not_sent",
+                    code="peekaboo_failed",  # scrolling by keys knows this one as unsent
                     hint="Tap a text field of the window first, then send the key again.",
                 )
             if command == "press" and "element frame is outside" in str(message).casefold():
