@@ -227,6 +227,32 @@ def _field(self: Engine, name: str) -> dict[str, Any]:
     return how  # Several fields: the ordinary lookup says so, with what is there.
 
 
+def _type_after_tap(self: Engine, text: str, name: str, patience: float) -> None:
+    """Type into the field that the step before tapped, where the platform never says what has the focus."""
+    try:
+        field = _until_found(lambda: _look(self, _field(self, name).get("element_id") or name), patience)
+    except ElementNotFoundError as exc:
+        exc.hint = exc.hint or 'Nothing was typed. Name the field: "type hello into Message".'
+        raise
+    if not is_field(field) or field.password:
+        raise UsageError(
+            f"{name!r} was tapped, but it is no text field", hint='Name the field: "type hello into Message".',
+        )
+    with self._acting("type"):
+        self.platform.runtime_capability("ui.input", self.device).send_text(text, clear=False)
+    end = time.monotonic() + 2.0
+    while True:
+        seen = self.analyze(source="hierarchy", with_ocr=False, record=False, with_image=False)
+        if any(is_field(el) and text in (el.text or "") for el in seen.elements):
+            return
+        if time.monotonic() >= end:
+            raise UsageError(
+                "no text field shows the text", code="input_unconfirmed",
+                hint="Look at the field before you type again.",
+            )
+        time.sleep(0.15)
+
+
 def _type_here(self: Engine, text: str, patience: float) -> None:
     """Type into the field that has the focus, when there is exactly one."""
     end = time.monotonic() + patience
@@ -336,7 +362,9 @@ def _wait_gone(self: Engine, what: str) -> None:
         time.sleep(0.2)
 
 
-def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> str | None:
+def _run(
+    self: Engine, step: QuickStep, *, guard: _Guard, patience: float, before: QuickStep | None = None
+) -> str | None:
     """Do one step. Says something when it led to a place that only the user may work in."""
     verb, what = step.verb, step.what
     if verb == "open":
@@ -363,6 +391,8 @@ def _run(self: Engine, step: QuickStep, *, guard: _Guard, patience: float) -> st
             _landed(_until_found(
                 lambda: self.input_text(text=what, **_field(self, step.into), observe=False), patience
             ))
+        elif before is not None and before.verb == "tap" and not self.platform.reports_focus:
+            _type_after_tap(self, what, before.what, patience)
         else:
             _type_here(self, what, patience)
     elif verb == "clear":
@@ -458,6 +488,7 @@ def _run_plan(
             left_to_user = _run(
                 self, step, guard=guard,
                 patience=_APPEAR_S if done else _FIRST_S,
+                before=plan[done - 1] if done else None,
             )
         except AuaError as exc:
             trouble = exc
@@ -508,7 +539,8 @@ def _run_plan(
         ok=False, action="do",
         detail=f"stopped at step {done + 1} of {len(plan)} ({failed}): {trouble.message}"
         + (f". Not run: {left}" if left else ""),
-        note=trouble.hint or "Steps before it are done. Do not repeat them.",
+        note="Steps before it are done. Do not repeat them.",
+        hint=trouble.hint,
     )
     # A name that was not found was looked for in the settled screen, and nothing was sent.
     looked = failed.verb in {"wait", "see", "wait gone"} or isinstance(

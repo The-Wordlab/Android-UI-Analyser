@@ -421,7 +421,7 @@ def _verdict(data: dict[str, Any]) -> list[str]:
             out.append("changed: not known, words in the picture were read only once")
     if data.get("observation_error") and data.get("note"):
         out.append(f"! {_said(data['note'])}")
-    elif ok is False and data.get("note"):
+    elif ok is False and data.get("note") and not str(data["note"]).startswith("No separate analyze"):
         out.append(f"note: {_said(data['note'])}")
     awaited = data.get("await_outcome")
     if awaited:

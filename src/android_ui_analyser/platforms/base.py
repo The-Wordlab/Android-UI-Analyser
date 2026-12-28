@@ -162,6 +162,8 @@ class PlatformAdapter(ABC):
     # A live tree can be queried immediately after dispatch. The caller's
     # explicit arrival condition can take the place of speculative settling.
     direct_arrival_wait: ClassVar[bool] = False
+    # Whether a read says which field has the cursor. The iOS simulator tools leave it out.
+    reports_focus: ClassVar[bool] = True
     # Pin links to the app on screen, so a second build cannot raise an app chooser.
     pins_links: ClassVar[bool] = True
 

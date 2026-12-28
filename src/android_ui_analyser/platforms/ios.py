@@ -54,6 +54,7 @@ _STATUS = {
 class IOSPlatform(PlatformAdapter):
     """iOS simulators through Apple's ``simctl`` and the AXe accessibility CLI."""
 
+    reports_focus = False
     capabilities = frozenset(
         {
             "app.install",

@@ -361,3 +361,32 @@ def test_text_waits_for_the_field_that_the_step_before_opened(engine: Any, monke
     sent: list[str] = []
     monkeypatch.setattr(engine.device, "send_text", lambda text, *, clear=True: sent.append(text), raising=False)
     assert engine.do_steps(["tap New", "type battery"]).ok and sent == ["battery"]
+
+
+@pytest.mark.parametrize("lands", [True, False])
+def test_text_goes_into_the_tapped_field_where_no_cursor_is_reported(engine: Any, monkeypatch, lands: bool) -> None:
+    monkeypatch.setattr(type(engine.platform), "reports_focus", False)
+    monkeypatch.setattr("android_ui_analyser.engine_quick.time.sleep", lambda _: None)
+    clock = iter(range(10_000))
+    monkeypatch.setattr("android_ui_analyser.engine_quick.time.monotonic", lambda: next(clock) / 10)
+    shown = [_element(7, "TextField", "Search"), _element(3, "Button", "New")]
+    monkeypatch.setattr(type(engine), "analyze", lambda self, **kw: SimpleNamespace(elements=list(shown)))
+    monkeypatch.setattr(type(engine), "_resolve_action_key", lambda self, key: shown[0])
+    monkeypatch.setattr(type(engine), "resolve_selector", lambda self, **kw: shown[1])
+    sent: list[tuple[str, bool]] = []
+
+    def send(text: str, *, clear: bool = True) -> None:
+        sent.append((text, clear))
+        if lands:
+            shown[0] = _element(7, "TextField", text)
+
+    monkeypatch.setattr(engine.device, "send_text", send, raising=False)
+    result = engine.do_steps(["tap Search", "type battery"])
+    assert result.ok is lands and sent == [("battery", False)]  # typed once, and nothing was cleared
+    if not lands:
+        assert "no text field shows the text" in result.detail and result.hint
+    # What was tapped is no field, or nothing was tapped: then nothing says where the text belongs.
+    sent.clear()
+    for steps in (["tap New", "type battery"], ["type battery"]):
+        refused = engine.do_steps(steps)
+        assert not refused.ok and "into Message" in refused.hint and sent == []
