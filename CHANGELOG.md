@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-28
+
 ### Changed
 
 - `--format text` (and the Mac tools over MCP) now also answers in a few words for `session start`,
@@ -3295,5 +3297,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.71.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.71.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.71.1...HEAD
 [0.71.1]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.71.1
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.72.0
