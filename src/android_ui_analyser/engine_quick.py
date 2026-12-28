@@ -539,14 +539,18 @@ def _run_plan(
         ok=False, action="do",
         detail=f"stopped at step {done + 1} of {len(plan)} ({failed}): {trouble.message}"
         + (f". Not run: {left}" if left else ""),
-        note="Steps before it are done. Do not repeat them.",
+        note="Steps before it are done. Do not repeat them." if done else None,
         hint=trouble.hint,
     )
     # A name that was not found was looked for in the settled screen, and nothing was sent.
     looked = failed.verb in {"wait", "see", "wait gone"} or isinstance(
         trouble, (ElementNotFoundError, SelectorNotFoundError)
     )
-    return self._observe(result, observe, with_image, settle=not looked)
+    advice = result.note
+    answer = self._observe(result, observe, with_image, settle=not looked)
+    if not answer.observation_error and str(answer.note or "").startswith("Action dispatched"):
+        answer.note = advice  # nobody knows here that this step was sent, only that it failed
+    return answer
 
 
 __all__ = ["QuickStep", "do_steps", "parse_quick_step"]

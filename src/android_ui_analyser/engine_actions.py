@@ -2709,7 +2709,13 @@ def key(
 def menu_find(self: Engine, words: str) -> dict[str, Any]:
     """Menu commands of the current app that match ``words``. Nothing runs."""
     menus = self.platform.runtime_capability("app.menu", self.device).find_menu(words)
-    return {"ok": True, "action": "menu-find", "count": len(menus), "items": menus[:40]}
+    found: dict[str, Any] = {"ok": True, "action": "menu-find", "count": len(menus), "items": menus[:40]}
+    if any(item.get("enabled") is False for item in menus[:40]):
+        found["hint"] = (
+            "An app behind other windows can call a command off that works. Running it tells: AuA then "
+            "brings the app forward for a moment."
+        )
+    return found
 
 
 def menu(

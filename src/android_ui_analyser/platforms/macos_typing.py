@@ -488,6 +488,12 @@ class Typist:
         self._host.set(field, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, wanted))
         return until(lambda: self._cursor(field) == wanted, 0.4)
 
+    def to_edge(self, pid: int, window: Any, *, end: bool) -> bool:
+        """Put the cursor before or after all the text of the focused field. False when it did not move there."""
+        field = self.field(pid, window)
+        letters = self._host.get(field, "AXNumberOfCharacters") if field is not None else None
+        return isinstance(letters, int) and self._select(field, (letters if end else 0, 0))
+
     def _select_all(self, pid: int, window: Any, field: Any, shown: str) -> str:
         """Select the whole text and read back that it is selected. A page must be in front.
 

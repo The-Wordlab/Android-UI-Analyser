@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..errors import DeviceError, InterruptedInputError
+from ..errors import DeviceError, InterruptedInputError, UsageError
 from ..mcp_http import PUBLIC_URL_ENV, WORKSPACE_ENV
 from .ios_tools import CommandResult, CommandRunner
 
@@ -189,6 +189,13 @@ class MacTools:
                     "Nothing in this window has the keyboard focus, so no key was sent.",
                     code="peekaboo_failed",  # scrolling by keys knows this one as unsent
                     hint="Tap a text field of the window first, then send the key again.",
+                )
+            if command == "press" and str(message).startswith("Invalid chord"):
+                name = str(message).removeprefix("Invalid chord").strip(" .")
+                raise UsageError(
+                    f"no key is called {name}", code="unknown_key",
+                    hint="Nothing was sent. Keys are return, tab, escape, space, delete, up, down, left, right, "
+                    "home, end, pageup, pagedown and f1 to f12, alone or like cmd+shift+n.",
                 )
             if command == "press" and "element frame is outside" in str(message).casefold():
                 raise DeviceError(

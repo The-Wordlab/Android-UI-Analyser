@@ -282,7 +282,10 @@ class MenuBar:
             # Within its own app a window can come forward without taking the user's focus.
             host.set(window, "AXMain", True)
             host.perform(window, "AXRaise")
-        if host.get(item.element, "AXEnabled"):
+        # Close works on the window with the keyboard focus, and an app behind has none. Its menu can
+        # still say "on" from the last time it was in front.
+        behind = item.key == "cmd+w" and host.front() != self._pid
+        if host.get(item.element, "AXEnabled") and not behind:
             self._press(item)
             return 0.0
         beside = self._siblings(item)

@@ -148,6 +148,9 @@ _SCROLL_SETTLE_S = 0.25  # an animated page finishes before the window is read a
 _SCROLL_LOAD_S = 0.6  # more rows can still be loading at the end of a list
 
 
+_BOXES = frozenset({"AXWindow", "AXList", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea"})
+
+
 def key_chord(name: str) -> str:
     key = name.strip().casefold()
     return KEYS.get(key, key)
@@ -982,14 +985,23 @@ class MacRuntime(TargetRuntime):
         if not (0 <= x < width and 0 <= y < height):
             raise UsageError("Point outside the current Mac window.", code="unsafe_action_target")
         px, py = observed.geometry.to_native((x, y))
+
+        def holds(node: dict[str, Any]) -> bool:
+            rect = macos_tree.native_rect(node)
+            return rect is not None and rect[0] <= px <= rect[2] and rect[1] <= py <= rect[3]
+
+        # Finder calls the list around its icons disabled, though every icon in it works.
+        works = any(
+            node.get("is_enabled") is True and node.get("ax_role") not in _BOXES and holds(node)
+            for node in observed.elements
+        )
         for node in observed.elements:
             secure = macos_tree.is_secure(node)
-            if not secure and node.get("is_enabled") is not False:
-                continue
-            rect = macos_tree.native_rect(node)
-            if (secure and not rect) or (
-                rect and rect[0] <= px <= rect[2] and rect[1] <= py <= rect[3]
+            if not secure and (
+                node.get("is_enabled") is not False or (works and node.get("ax_role") in _BOXES)
             ):
+                continue
+            if holds(node) or (secure and macos_tree.native_rect(node) is None):
                 raise UsageError("Protected or disabled Mac control.", code="unsafe_action_target")
 
     def _check_prompt_button(self, observed: _Observation, node: dict[str, Any] | None) -> None:
@@ -1393,6 +1405,8 @@ class MacRuntime(TargetRuntime):
         point = observed.geometry.to_native((x, y))
         self._expect_windows()
         self._acted()
+        host = self._maybe_host()
+        front = host.front() if host is not None else None
         refusal = self._tools.mouse_click(
             pid=observed.pid, window_id=observed.window_id, screen=point,
             window=(point[0] - observed.window[0], point[1] - observed.window[1]), clicks=clicks,
@@ -1402,6 +1416,8 @@ class MacRuntime(TargetRuntime):
                 f"No click was sent: {refusal}", code="input_not_sent",
                 hint="Look at the window again before you retry.",
             )
+        if host is not None:
+            self._watch_front(front, _MENU_WATCH_S)  # Finder comes forward when a folder opens
         return True
 
     def long_click(self, x: int, y: int, duration_ms: int = 600) -> None:
@@ -2089,6 +2105,11 @@ class MacRuntime(TargetRuntime):
                 )
         self._expect_windows()
         hands = self._hands() if plain_key(chord) else None
+        if chord in {"cmd+up", "cmd+down"}:
+            # In a long text the field is larger than its window, and Peekaboo then sends no key.
+            typist = self._hands()
+            if typist is not None and typist[0].to_edge(*typist[1:], end=chord == "cmd+down"):
+                return None
         if hands is not None and self._press_in_page(hands, chord):
             return None
         if hands is not None and hands[0].press(hands[1], hands[2], chord):

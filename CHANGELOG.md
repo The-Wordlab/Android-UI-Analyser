@@ -18,6 +18,15 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ### Fixed
 
+- Mac: a folder shown as an icon in Finder can be double-clicked. AuA refused it, because Finder calls the
+  list around its icons disabled.
+- Mac: when a mouse click makes an app come forward, as Finder does for a folder, the front goes back to the
+  app you were in.
+- Mac: `key close-window` closes a window that AuA has just used in front. It did nothing.
+- Mac: `key cmd+down` and `key cmd+up` move the cursor to the end or the start of a long text.
+- Mac: a key that does not exist is refused with the names of the keys, and `menu-and-analyze --find` says
+  that "off now" can be out of date for an app behind other windows.
+- A failed `aua do` step no longer says that the action was dispatched.
 - Mac: an app that you open yourself from Spotlight, Raycast or Alfred right after AuA used it stays in
   front. AuA took it for an app that had come forward by itself, and sent you back.
 - iOS simulator: `aua do "tap Search" "type battery"` types into the field that was tapped, and checks that

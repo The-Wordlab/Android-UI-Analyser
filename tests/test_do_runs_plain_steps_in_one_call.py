@@ -390,3 +390,16 @@ def test_text_goes_into_the_tapped_field_where_no_cursor_is_reported(engine: Any
     for steps in (["tap New", "type battery"], ["type battery"]):
         refused = engine.do_steps(steps)
         assert not refused.ok and "into Message" in refused.hint and sent == []
+
+
+def test_a_failed_step_does_not_claim_that_something_was_sent(engine: Any, monkeypatch) -> None:
+    def observed(self: Engine, result: ActionResult, *rest: Any, **kw: Any) -> ActionResult:
+        result.note = "Action dispatched. The destination is unconfirmed."
+        return result
+
+    monkeypatch.setattr(type(engine), "_observe", observed)
+    monkeypatch.setattr(type(engine), "has", lambda self, *_, **__: SimpleNamespace(found=False))
+    first = engine.do_steps(["see Nowhere"])
+    assert not first.ok and first.note is None and first.hint is None
+    later = engine.do_steps(["tap New", "see Nowhere"])
+    assert not later.ok and later.note == "Steps before it are done. Do not repeat them."
