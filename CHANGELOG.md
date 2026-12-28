@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-28
+
 ### Added
 
 - Open a file in the Mac app you name: `open-and-analyze ~/plan.txt --in textedit`, or the step
@@ -3267,5 +3269,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.69.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.69.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.70.0...HEAD
 [0.70.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.70.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.71.0
