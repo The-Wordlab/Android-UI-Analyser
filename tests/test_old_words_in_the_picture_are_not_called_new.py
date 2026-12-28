@@ -1,6 +1,7 @@
-"""A tap in a drawn app said ``new "Join plain"`` about a button that had been there all along.
+"""Words that only one of two frames could show are not called new.
 
-The frame before the tap came from the app's tree alone. The one after it also had the picture.
+The frame before an action can come from the app's tree alone while the one after it also has the
+words read in the picture. Those words may have been there all along.
 """
 
 from __future__ import annotations
