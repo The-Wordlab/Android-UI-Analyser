@@ -760,6 +760,11 @@ class AndroidPlatform(PlatformAdapter):
             version_code=state.version_code,
         )
 
+    def installed_app_matches(
+        self, runtime: TargetRuntime, app_id: str, bundle: Path
+    ) -> bool | None:
+        return android_apk.installed_copy_matches(runtime.serial, app_id, bundle)
+
     def install_app_bundle(
         self,
         runtime: TargetRuntime,

@@ -2343,7 +2343,7 @@ Run `aua --help`, or `aua <command> --help` for any command. Global flags (`--fo
 | `aua inspect <id>` | Dump full details for one element |
 | `aua app exists\|status <package>` | Read package presence/version from the leased target (`exists` exits 1 when absent) |
 | `aua app launch\|stop\|kill\|clear\|grant` | App control (`launch --clear` = clearState) |
-| `aua install <app.apk> [--launch]` | Install a build (skips the push when that version is already there); `--reinstall` keeps data, `--fresh --yes` wipes it |
+| `aua install <app.apk> [--launch]` | Install a build (skips the push when that build is already there); `--reinstall` keeps data, `--fresh --yes` wipes it |
 | `aua shell COMMAND…` | Bounded read-only diagnostic on the leased target; argv is remote-shell-quoted, unknown/mutating verbs are refused, and each output stream is capped at 256 KiB |
 | `aua db list\|schema\|query` | Structured private SQLite inspection for debuggable apps |
 | `aua db execute\|backup\|backups\|restore` | Confirmed, backed-up data mutation and rollback |

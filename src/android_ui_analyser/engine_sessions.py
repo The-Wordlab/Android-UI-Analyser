@@ -42,6 +42,21 @@ _ANIMATION_GOAL_RE = re.compile(
 )
 
 
+def _targets_not_named(self: Engine, definition: str) -> set[str]:
+    """Running targets that are not the virtual target called *definition*."""
+    if not self.platform.supports("virtual_targets"):
+        return set()
+    wanted = definition.casefold()
+    return {
+        target.serial
+        for target in self._list_targets()
+        if target.serial
+        and wanted not in {
+            name.casefold() for name in (target.serial, *self.platform.target_names(target))
+        }
+    }
+
+
 def _recover_pending_boot(self: Engine, prepared: dict[str, Any]) -> dict[str, Any]:
     """Carry a refused provision's exact boot into its same-caller fallback session."""
     from . import leases

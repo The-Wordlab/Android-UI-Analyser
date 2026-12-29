@@ -159,6 +159,26 @@ def test_the_same_version_already_present_is_left_alone(tmp_path) -> None:
     assert "install" not in [name for name, _ in platform.calls]
 
 
+@pytest.mark.parametrize(
+    ("same_build", "reason"),
+    [(False, "build-differs"), (True, "already-present"), (None, "already-present")],
+)
+def test_a_rebuild_with_the_same_version_is_installed(
+    tmp_path, monkeypatch, same_build: bool | None, reason: str
+) -> None:
+    engine, platform, _ = make_engine(
+        tmp_path,
+        present=InstalledApp("com.example.app", True, version_name="2.1.0", version_code="7"),
+    )
+    monkeypatch.setattr(platform, "installed_app_matches", lambda *_args: same_build)
+
+    result = engine.install_app(apk(tmp_path))
+
+    assert result.app_install is not None
+    assert result.app_install["reason"] == reason
+    assert result.app_install["pushed"] is (same_build is False)
+
+
 def test_a_different_version_still_installs_under_if_needed(tmp_path) -> None:
     engine, platform, _ = make_engine(
         tmp_path,

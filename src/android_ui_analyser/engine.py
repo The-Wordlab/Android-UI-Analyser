@@ -259,6 +259,8 @@ class Engine:
         # Lease context: which agent this engine speaks for, what it needs, and what it got.
         # Set by the CLI/MCP layer before the device is first touched.
         self._flows_cache: dict[str, list[str]] = {}
+        # Unlike config.device.serial, this never holds the target a session picked by itself.
+        self._configured_serial = config.device.serial
         self._lease_owner: str | None = None
         self._lease_needs: list[str] | None = None
         self._lease_serial: str | None = None
@@ -811,7 +813,8 @@ class Engine:
         """Select/claim a compatible target, provisioning one only when the pool has none.
 
         *avoid_targets* are serials this session must not use, such as the emulator a failed run
-        just broke on; with no other compatible target free, AUA provisions a new one.
+        just broke on; with no other compatible target free, AUA provisions a new one. A named
+        definition is the only one this session takes: any other running target is left alone.
         """
 
         if (
@@ -863,6 +866,20 @@ class Engine:
             required_app = None
         excluded_for_missing_app: set[str] = set()
         avoided = {str(serial) for serial in avoid_targets if str(serial).strip()}
+        if requested_definition and not self.config.device.serial:
+            others = self._targets_not_named(requested_definition)
+            avoided |= others
+            if all(target.serial in others for target in self._list_targets()):
+                self._lease_wait_s = 0.0  # it is not running, so there is nothing to wait for
+        from . import leases
+
+        owner = leases.resolve_owner(self._lease_owner)
+        for serial in leases.held_by(self._lease_registry_dir, owner, platform=self.platform.name):
+            if serial in avoided:
+                raise UsageError(
+                    f"{owner} still holds {serial}, which this session must not use",
+                    hint=f"Finish its session, or run `aua lease release {serial}`, then retry.",
+                )
         selection_error: DeviceLeasedError | None = None
         try:
             while True:
@@ -2789,6 +2806,7 @@ class Engine:
     _session_observation = engine_sessions._session_observation
     _goal_session_plan = engine_sessions._goal_session_plan
     session_start = engine_sessions.session_start
+    _targets_not_named = engine_sessions._targets_not_named
     _phase_recommended_call = engine_sessions._phase_recommended_call
     session_mark_phase = engine_sessions.session_mark_phase
     _complete_contract_phase_from_observation = engine_sessions._complete_contract_phase_from_observation

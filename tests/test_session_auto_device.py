@@ -145,6 +145,59 @@ def test_session_skips_a_target_the_caller_must_avoid(tmp_path: Path, monkeypatc
         )
 
 
+@pytest.mark.parametrize("running", [True, False])
+def test_a_named_avd_is_the_only_one_a_session_takes(
+    tmp_path: Path, monkeypatch: Any, running: bool
+) -> None:
+    engine = Engine(make_config(lease={"registry_dir": str(tmp_path / "coordination")}))
+    engine._lease_owner = "session-agent"
+    names = {"emulator-5554": "shared", "emulator-5556": "mine"}
+    online = [DeviceInfo(serial="emulator-5554", state="device")]
+    if running:
+        online.append(DeviceInfo(serial="emulator-5556", state="device"))
+    monkeypatch.setattr(engine, "_list_targets", lambda: list(online))
+    monkeypatch.setattr(engine.platform, "target_preference", lambda info: info.serial)
+    monkeypatch.setattr(engine.platform, "target_names", lambda target: [names[target.serial]])
+    booted: list[str | None] = []
+
+    def provision(definition: str | None, **_: Any) -> dict[str, Any]:
+        booted.append(definition)
+        online.append(DeviceInfo(serial="emulator-5556", state="device"))
+        return {"target_id": "emulator-5556", "definition_id": definition}
+
+    monkeypatch.setattr(engine, "virtual_target_provision", provision)
+
+    # The wait is for a device in use. One that is not running is started at once.
+    prepared = engine._prepare_session_target(
+        wait_for_lease_s=600, start_emulator=True, headed=False, audio=False, avd="Mine",
+    )
+
+    assert prepared["serial"] == "emulator-5556"
+    assert booted == ([] if running else ["Mine"])
+    assert leases.holder(tmp_path / "coordination", "emulator-5554") is None
+
+
+def test_a_target_this_agent_still_holds_is_named_when_the_session_rules_it_out(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from android_ui_analyser.errors import UsageError
+
+    registry = tmp_path / "coordination"
+    engine = Engine(make_config(lease={"registry_dir": str(registry)}))
+    engine._lease_owner = "session-agent"
+    assert leases.acquire(registry, "emulator-5554", owner="session-agent")
+    online = [DeviceInfo(serial="emulator-5554", state="device")]
+    monkeypatch.setattr(engine, "_list_targets", lambda: online)
+    monkeypatch.setattr(engine.platform, "target_names", lambda _target: ["shared"])
+
+    with pytest.raises(UsageError, match="still holds emulator-5554") as refused:
+        engine._prepare_session_target(
+            wait_for_lease_s=0, start_emulator=True, headed=False, audio=False, avd="mine",
+        )
+
+    assert "aua lease release emulator-5554" in str(refused.value.hint)
+
+
 def test_busy_app_pool_provisions_without_connecting_to_the_foreign_target(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

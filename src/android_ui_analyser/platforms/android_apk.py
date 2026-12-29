@@ -21,7 +21,9 @@ that never landed, so every path here parses the output too.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import shlex
 import struct
 import subprocess
 import time
@@ -252,6 +254,27 @@ def installed_app(serial: str, package: str, *, timeout_s: float = 30.0) -> Inst
         version_name=name.group(1) if name else None,
         version_code=code.group(1) if code else None,
     )
+
+
+def installed_copy_matches(
+    serial: str, package: str, bundle: Path, *, timeout_s: float = 60.0
+) -> bool | None:
+    """Whether the device's copy of *package* is byte for byte *bundle*; ``None`` if unknown."""
+
+    listed = _adb(serial, "shell", "pm", "path", package, timeout_s=timeout_s)
+    paths = [
+        line.strip().removeprefix("package:")
+        for line in (listed.stdout or "").splitlines()
+        if line.strip().startswith("package:")
+    ]
+    if len(paths) != 1:
+        return None  # split APKs: no single file to compare with
+    hashed = _adb(serial, "shell", "sha256sum", shlex.quote(paths[0]), timeout_s=timeout_s)
+    digest = (hashed.stdout or "").split(" ", 1)[0].strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return None
+    with bundle.open("rb") as handle:
+        return digest == hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def uninstall(serial: str, package: str, *, timeout_s: float = 120.0) -> None:

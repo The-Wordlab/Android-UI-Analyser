@@ -37,7 +37,10 @@ _COVERAGE_TOLERANCE_S = 2.0
 
 
 def destination(requested: str | None) -> str:
-    root = f"{requested or '/sdcard/aua'}.aua-recording-{uuid.uuid4().hex}"
+    prefix = requested or "aua"
+    if not prefix.startswith("/"):
+        prefix = f"/sdcard/{prefix}"
+    root = f"{prefix}.aua-recording-{uuid.uuid4().hex}"
     _validate_root(root)
     return root
 
@@ -346,7 +349,11 @@ def start(dev: Uiautomator2Device, root: str, *, time_limit_s: int) -> str:
         "&& echo AUA_CREATED"
     )
     if created.strip() != "AUA_CREATED":
-        raise DeviceError("recording directory already exists or cannot be created")
+        raise DeviceError(
+            f"recording folder {root} cannot be created on the device",
+            hint="The path given to record start is a folder on the device. Leave it out, and "
+            "give the file to keep to record stop.",
+        )
     dev.shell(f"printf %s {shlex.quote(supervisor_script())} > {quoted}/supervisor.sh")
     launched = dev.shell(
         # Establish HUP protection BEFORE the background fork: legacy shell PTY

@@ -619,6 +619,13 @@ class PlatformAdapter(ABC):
             code="unsupported_capability",
         )
 
+    def installed_app_matches(
+        self, runtime: TargetRuntime, app_id: str, bundle: Path
+    ) -> bool | None:
+        """Whether the installed app is this exact *bundle*; ``None`` when that is unknown."""
+
+        return None
+
     def install_app_bundle(
         self,
         runtime: TargetRuntime,
