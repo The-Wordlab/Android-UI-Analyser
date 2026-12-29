@@ -11,6 +11,8 @@ notes, so you can check for a newer version — and read what changed — withou
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-29
+
 ### Changed
 
 - `session start --avd NAME` (MCP `avd`, or `virtual_target`) uses that virtual device and no other.
@@ -3339,5 +3341,7 @@ of the first tag rather than a reconstruction of the untagged versions it passed
 
 [0.72.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.72.0
 
-[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.73.0...HEAD
 [0.73.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.73.0
+
+[Unreleased]: https://github.com/The-Wordlab/Android-UI-Analyser/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/The-Wordlab/Android-UI-Analyser/releases/tag/v0.74.0
